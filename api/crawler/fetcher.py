@@ -375,6 +375,49 @@ async def fetch_page(
                 continue
             logger.warning("fetch_error", extra={"url": url, "error": str(exc)})
             return FetchResult(url=url, final_url=url, status_code=0, error=str(exc))
+        except httpx.InvalidURL as exc:
+            # LX1 (2026-10-07). Deterministic, and NOT a statement about the
+            # destination: we never managed to issue a request. The URL as
+            # written cannot be built into one — a control character, or an
+            # unclosed attribute quote in the page's HTML that let the href
+            # swallow hundreds of characters of surrounding markup.
+            #
+            # This handler is load-bearing, not defensive. `httpx.InvalidURL`
+            # subclasses bare `Exception` — NOT `HTTPError` and NOT
+            # `RequestError` — so it matched neither of the handlers above and
+            # escaped this module entirely. It surfaced in whichever
+            # `except Exception` was furthest up: the job-failure handler in
+            # `routers/crawl.py`. One malformed href on one page of
+            # kcfamilysystems.org therefore aborted the whole audit *after*
+            # 109 pages had been crawled, and discarded every finding.
+            #
+            # Not retried: the URL cannot become valid between attempts.
+            logger.warning("fetch_invalid_url", extra={"url": url, "error": str(exc)})
+            return FetchResult(url=url, final_url=url, status_code=0,
+                               error=f"INVALID_URL: {exc}")
+        except (httpx.StreamError, httpx.HTTPError) as exc:
+            # The rest of httpx's own taxonomy, covered together because the
+            # reason is the same: these derive from neither `RequestError` nor
+            # from anything `fetch_page` is contracted to let out, so each one
+            # is a latent abort of the whole crawl (LX1).
+            #
+            #   * `StreamError` (StreamClosed/StreamConsumed/...) — the response
+            #     stream was read or used after `client.stream` closed it. The
+            #     `with` block below already carries a comment warning that a
+            #     refactor can reach this; this is where it lands.
+            #   * `HTTPError` / `HTTPStatusError` — `raise_for_status`, unused
+            #     on this path today. Listed so the hole cannot be reopened by
+            #     introducing one.
+            #
+            # `httpx.CookieConflict` / `RequestNotRead` are deliberately left to
+            # the per-link guard in the engine (LX2): they cannot arise from
+            # this code path, so catching them here would hide a real defect
+            # rather than contain a library failure.
+            logger.warning("fetch_httpx_error",
+                           extra={"url": url, "error": str(exc),
+                                  "error_class": type(exc).__name__})
+            return FetchResult(url=url, final_url=url, status_code=0,
+                               error=f"{type(exc).__name__.upper()}: {exc}")
 
         # Got a response. Retry transient 5xx responses and rate limits (EL3).
         _transient = (500 <= result.status_code <= 599

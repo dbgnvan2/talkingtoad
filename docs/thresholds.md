@@ -263,6 +263,7 @@ Matrix): 180-day technical-improvement staleness and 20% traffic-decay drop.
 > rows and compares them to the live constants, so the numbers and this prose cannot move apart.
 | Image dimension pass — assumed size when HEAD gives none | 150 KB | `api/crawler/engine.py` |
 | Broken-link source pages listed per issue | 50 | `TT_BROKEN_LINK_SOURCE_CAP` env, `api/crawler/engine.py`, `api/crawler/checkers/links.py` |
+| Malformed href shown in a finding | 120 chars (flattened; true length stated) | `api/crawler/engine.py` `_MALFORMED_HREF_DISPLAY_LIMIT` / `_display_href()`. LX3 (2026-10-07): an unclosed attribute quote in a page's HTML makes the href swallow the rest of the document — the live case is 317 characters with embedded newlines. Only the human-readable copy is bounded; the stored link record keeps the real value. |
 | Performance-data staleness (report presentation) | 60 days | `TT_PERF_STALE_DAYS` env, `api/services/page_priority.py` |
 | Prevalence tier "systemic" | share >= 0.30 AND >= 20 pages | `api/config/prevalence.json` |
 | Prevalence tier "widespread" | share >= 0.10 AND >= 10 pages | `api/config/prevalence.json` |

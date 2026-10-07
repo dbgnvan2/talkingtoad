@@ -152,6 +152,26 @@ _EXTERNAL_LINK_CAP_PER_JOB = 500
 # every surface can say "showing 50 of 120" instead of implying 50 is all there is.
 _BROKEN_LINK_SOURCE_CAP = int(os.getenv("TT_BROKEN_LINK_SOURCE_CAP", "50"))
 
+# LX3 (2026-10-07) — how much of a malformed href is carried into a finding.
+# An unclosed attribute quote makes the href swallow the rest of the document:
+# the live example is 317 characters of markup with embedded newlines and tabs.
+# That value must never reach a finding, a log line, a PDF or the UI raw — its
+# line breaks and length corrupt the layout of every surface that renders it.
+_MALFORMED_HREF_DISPLAY_LIMIT = 120
+
+
+def _display_href(href: str) -> str:
+    """Return a one-line, length-bounded rendering of *href* for display.
+
+    Whitespace and control characters are collapsed to single spaces and the
+    result is truncated, with the true length stated when it was. Used only for
+    the copy a human reads; the scoring and link records keep the real value.
+    """
+    flat = " ".join("".join(c if c.isprintable() else " " for c in href).split())
+    if len(flat) <= _MALFORMED_HREF_DISPLAY_LIMIT:
+        return flat
+    return flat[:_MALFORMED_HREF_DISPLAY_LIMIT] + f"… ({len(href)} characters total)"
+
 
 def _broken_link_extra(
     *,
@@ -1090,6 +1110,43 @@ async def run_crawl(
                 return ""
 
         async def _check_one(ext: dict) -> tuple[dict, FetchResult | None]:
+            """LX2 (2026-10-07). No single third-party link may abort the audit.
+
+            Every OTHER call site of `fetch_page` in this module already carries
+            a bare guard — the page loop (`fetch_exception`, ~line 768), the
+            HTTPS/WWW/llms.txt probes (`except Exception: pass`), the AMP link
+            loop. This phase checks up to `_EXTERNAL_LINK_CAP_PER_JOB` (500)
+            third-party URLs and was the one call site without one, so it was
+            where the failure landed: an `httpx.InvalidURL` from a single
+            malformed href on kcfamilysystems.org propagated out of
+            `asyncio.as_completed`, killed `run_crawl`, and made the router mark
+            a job `failed` — discarding 109 pages of completed findings.
+
+            LX1 closes the specific hole. This closes the CLASS of hole: the
+            guard is deliberately on `Exception`, not on the type that happened
+            to bite us, so the next unanticipated exception from any third-party
+            host — or from anywhere in `_check_external_link` — degrades one
+            link to "not verified" instead of losing the whole audit.
+
+            A link that fails here emits no finding and is logged, not silently
+            dropped: it is counted as checked, and `external_links_checked`
+            reaching `external_links_total` is what the progress surface reads.
+            Reporting an unattempted request as a broken or slow destination
+            remains a separate, owner-gated decision (LX3).
+            """
+            try:
+                return await _check_one_unguarded(ext)
+            except Exception as exc:  # noqa: BLE001 — see docstring
+                log.warning(
+                    "external_check_exception",
+                    extra={"url": ext.get("target_url"),
+                           "source_url": ext.get("source_url"),
+                           "error": str(exc),
+                           "error_class": type(exc).__name__},
+                )
+                return ext, None
+
+        async def _check_one_unguarded(ext: dict) -> tuple[dict, FetchResult | None]:
             host = _host_of(ext["target_url"])
             host_sem = _host_sems.setdefault(host, asyncio.Semaphore(_EXT_PER_HOST_CONCURRENCY))
             # Host semaphore FIRST, then the global one: a task queued behind its
@@ -1160,7 +1217,40 @@ async def run_crawl(
                             link_type=link_type,
                         ))
 
-                if result.status_code == 0 and result.error:
+                if result.status_code == 0 and (result.error or "").startswith("INVALID_URL"):
+                    # LX3 (2026-10-07). The address written in the page's HTML
+                    # cannot be turned into a request at all, so we never
+                    # contacted anyone. Filing this under EXTERNAL_LINK_TIMEOUT
+                    # would tell the reader "the destination may be slow or
+                    # unavailable" — a claim about a third party we never asked
+                    # (P14, the same mislabel R0.4 removed from PAGE_TIMEOUT).
+                    #
+                    # Filed as EXTERNAL_LINK_SKIPPED instead: impact 0, so the
+                    # site is not charged for a link the tool could not check,
+                    # and the finding stays visible with the offending address
+                    # attached rather than vanishing (P2).
+                    #
+                    # Whether this deserves its own catalogue entry — it is a
+                    # genuine editorial defect (here: an unclosed attribute quote
+                    # that also corrupts the rendered page) — is LX3(a), left
+                    # open for the owner; it needs the registry, scoring,
+                    # confidence label and citation that the Architect owns.
+                    issue = make_issue("EXTERNAL_LINK_SKIPPED", source_url)
+                    issue.extra = _broken_link_extra(
+                        target_url=_display_href(target), sources=source_urls,
+                        first_source=source_url, anchor_texts=anchor_texts,
+                    )
+                    issue.extra["status_code"] = None
+                    issue.extra["not_checked_reason"] = "malformed_url"
+                    issue.extra["href_length"] = len(target)
+                    issue.description = (
+                        "Link not checked — the address written on this page is not "
+                        "a usable URL, so no request was sent. It usually means the "
+                        "link's HTML is malformed (for example a missing quote)."
+                    )
+                    all_issues.append(issue)
+                    _record(None)
+                elif result.status_code == 0 and result.error:
                     issue = make_issue("EXTERNAL_LINK_TIMEOUT", source_url)
                     issue.extra = _broken_link_extra(
                         target_url=target, sources=source_urls,

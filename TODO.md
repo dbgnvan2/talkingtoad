@@ -358,12 +358,42 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Parked — needs a decision, not a fix (6)
+## Parked — needs a decision, not a fix (8)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML
      asset fix; pre-existing, not caused by it, and not swept into it. -->
 
 
+- [ ] **Does a malformed href deserve its own issue code? (LX3(a), raised 2026-10-07.)** The
+  kcfamilysystems.org fix files an unbuildable URL as `EXTERNAL_LINK_SKIPPED` (impact 0):
+  honest — we could not verify it — but the code's own help text explains itself as "the
+  destination blocks automated checks ... answers automated requests differently from real
+  visitors", which is not what happened. Nothing was ever sent. The underlying defect is a
+  genuine editorial one the nonprofit should fix: an unclosed attribute quote on
+  `/other-bowen-organizations/` swallowed 317 characters of surrounding markup into the href
+  and corrupts that rendered list too. A `LINK_HREF_MALFORMED` code would name it, but a new
+  code is the full registry path — `_CATALOGUE` + `_ISSUE_SCORING` + a confidence label +
+  `authority.yaml` citation + `frontend/src/data/issueHelp.json` + generated
+  `docs/issue-codes.md` + parity tests — and the confidence/citation choices are the
+  Architect's, not a side effect of a bug fix. Two smaller alternatives recorded with the
+  original analysis: reuse an existing code (rejected — invents a status we never received) or
+  skip with a disclosed count. Analysis and the exact reproduction:
+  `LEARNINGS.md` fix log 2026-10-07; behaviour as shipped: `docs/functional-specification.md`
+  §4.3 (LX1–LX3).
+- [ ] **A failed crawl tells the operator nothing.** `Progress.jsx:103` renders
+  *"The crawl failed. Please try again."* and never the job's `error_message`. This is why the
+  kcfamilysystems.org failure needed a SQLite query to diagnose — the reason existed only in
+  the `crawl_jobs` row. Surfacing it is small, but it touches the GUI structure, which
+  CLAUDE.md says needs an explicit instruction first. Flagged by the 2026-10-07 fix, not
+  bundled into it.
+- [ ] **An issue's evidence keys can be silently dropped by the per-page collapse.**
+  `checkers/links.py::collapse` rebuilds `extra` as `{**(first.extra or {})}` — from the
+  *first* member of the `(page, code)` group only — so any per-issue key (e.g.
+  `not_checked_reason`, `status_code` on a skipped link) survives only when that issue happens
+  to be first. Measured live: the malformed href's tag was lost because four other links on the
+  page were also skipped. Merging as a union rather than taking the first is the obvious fix
+  and changes shared scoring behaviour, so it needs its own review. Raised 2026-10-07; the
+  shipped behaviour guarantees only that the offending href survives in `affected_targets`.
 - [ ] **The 200 KB image limit is a literal in three places, and `thresholds.md` points at a
   line that has none of them.** Verified 2026-09-08: `registry.py:2614`
   (`_IMAGE_SIZE_LIMIT_KB`), `engine.py:280` (`CrawlSettings.img_size_limit_kb`) and

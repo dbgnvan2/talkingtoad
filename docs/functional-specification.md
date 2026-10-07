@@ -761,6 +761,61 @@ This was found while investigating a batch of `BROKEN_LINK_503` findings and is
 bot-block handling below. Both are recorded so neither is mistaken for the other.
 → `tests/test_external_link_politeness.py`
 
+**A URL the fetcher cannot build must not be able to abort a crawl (LX1–LX3, 2026-10-07).**
+`kcfamilysystems.org` could not be scanned at all. Two jobs reached
+`checking_external_links` having crawled 109 pages, then died with
+`Invalid non-printable ASCII character in URL, '\n' at position 80.` and were
+written as `failed`; `crawled_pages` held **zero rows for both**, so the whole
+audit was discarded after it had already succeeded.
+
+- **LX1 — the fetcher must never raise on a URL it cannot build.**
+  `httpx.InvalidURL` subclasses bare `Exception`: not `HTTPError`, not
+  `RequestError`. `fetch_page` caught only `TooManyRedirects` and `RequestError`,
+  so the error left the module and surfaced in the job-failure handler.
+  `fetch_page` now also handles `InvalidURL`, `StreamError` and `HTTPError`,
+  returning the same `FetchResult(status_code=0, error=...)` shape every caller
+  already handles, so the contract holds for callers not yet written.
+  `tests/test_unfetchable_url_does_not_abort_crawl.py` asserts the whole of
+  httpx's exported exception taxonomy against the handlers actually present in
+  the shipped function (read with `ast`), so a future httpx release adding a
+  sibling fails the suite rather than reopening the hole.
+- **LX2 — no single third-party link may abort a job.** Every other `fetch_page`
+  call site in the engine already carried a guard (the page loop, the HTTPS/WWW/
+  llms.txt probes, the AMP loop); the external-link phase — the only one that
+  fetches up to `_EXTERNAL_LINK_CAP_PER_JOB` third-party URLs — was the one
+  without. It now degrades a single link to "not verified" and continues, guarded
+  on `Exception` rather than on the type that bit us, so the *next* unanticipated
+  failure from a third-party host costs one link instead of the audit.
+- **LX3 — an unattempted request is not a slow destination.** An unbuildable URL
+  arrives with `status_code = 0`, where it used to fall into
+  `EXTERNAL_LINK_TIMEOUT` and be described as *"did not respond — destination may
+  be slow or unavailable"*. No request was sent, so that is a claim about a third
+  party we never asked (P14 — the same mislabel R0.4 removed from
+  `PAGE_TIMEOUT`). It is filed as `EXTERNAL_LINK_SKIPPED` (impact 0, so the site
+  is not charged for a link the tool could not check) carrying the offending href.
+  The href is truncated and flattened by `_display_href` before it reaches any
+  finding, log line or PDF: the live value is 317 characters of swallowed markup
+  with embedded newlines, which corrupts the layout of every surface that renders
+  it raw.
+- **Verified end to end on the live site:** 109 pages, 1754 findings, 217 external
+  links checked, `cancelled == False`, and **0 `EXTERNAL_LINK_TIMEOUT` findings
+  site-wide**. Two mutations, each red on the named test: disabling the
+  `InvalidURL` handler turns six red, disabling the per-link guard turns exactly
+  one red (the case that raises a novel `RuntimeError` rather than the type that
+  caused the incident).
+- **Not remotely triggerable.** A server cannot inject this through a redirect
+  `Location` containing a control character: httpcore rejects it at the wire
+  (`illegal header line`), which arrives as `httpx.RemoteProtocolError`, a
+  `RequestError` that was already handled. The defect needs malformed markup on
+  the audited site's own page.
+- **Known limitation.** The per-page collapse in `checkers/links.py` rebuilds an
+  issue's `extra` from the *first* member of its `(page, code)` group, so a
+  per-issue key such as `not_checked_reason` survives only when that issue is
+  first. When several links on one page are unverified, the malformed one does not
+  carry its own reason tag — what is guaranteed, and tested, is that its href
+  remains in `affected_targets`.
+→ `tests/test_unfetchable_url_does_not_abort_crawl.py`.
+
 **A destination that blocks bots is unverified, not broken (BB1–BB4, 2026-09-03).**
 A scan produced 9 `BROKEN_LINK_503` findings, all resolving to `amazon.ca` — 7
 directly, 2 via a shortener's own `www` hop. Amazon answers automated clients
