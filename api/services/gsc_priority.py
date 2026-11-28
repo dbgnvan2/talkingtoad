@@ -26,20 +26,6 @@ class PriorityUploadError(ValueError):
     """The uploaded file is unusable (wrong shape, or no rows for this domain)."""
 
 
-def _int(v) -> int:
-    try:
-        return int(float(v))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _float(v) -> float:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 def _int_or_none(v):
     """Nullable coercion — absent/None/unparseable stays None. Used for GSC numeric
     fields where a *missing* value must not be written as a definitive 0 (which

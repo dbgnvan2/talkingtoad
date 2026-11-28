@@ -214,35 +214,3 @@ def estimate_optimized_size(
         return 0.0
 
 
-def validate_batch(
-    image_paths: list[Path],
-    require_gps: bool = True,
-    max_size_kb: float = DEFAULT_MAX_SIZE_KB,
-) -> dict[str, ValidationResult]:
-    """
-    Validate multiple images for batch upload.
-
-    Args:
-        image_paths: List of image paths to validate
-        require_gps: Whether GPS EXIF is required
-        max_size_kb: Maximum allowed file size in KB
-
-    Returns:
-        Dictionary mapping path string to ValidationResult
-    """
-    results: dict[str, ValidationResult] = {}
-
-    for path in image_paths:
-        path = Path(path)
-        results[str(path)] = validate_for_upload(
-            path,
-            require_gps=require_gps,
-            max_size_kb=max_size_kb,
-        )
-
-    valid_count = sum(1 for r in results.values() if r.is_valid)
-    logger.info(
-        f"Batch validation: {valid_count}/{len(results)} images passed"
-    )
-
-    return results

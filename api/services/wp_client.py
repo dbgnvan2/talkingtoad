@@ -405,16 +405,6 @@ class WPClient:
                 break
         return all_items
 
-    async def delete_media(self, media_id: int, force: bool = True) -> bool:
-        """Delete a media item from WordPress.
-
-        Args:
-            media_id: The ID of the media item to delete.
-            force: Whether to bypass the trash and delete permanently.
-        """
-        r = await self.delete(f"media/{media_id}?force={'true' if force else 'false'}")
-        return r.status_code == 200
-
     async def upload_media(
         self,
         file_path: str | Path,
