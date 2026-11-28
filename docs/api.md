@@ -677,7 +677,7 @@ All endpoints require `Authorization: Bearer <token>`.
 | GET | `/api/gsc/callback?code=...&state=...` | OAuth callback — exchanges code for credentials. |
 | GET | `/api/gsc/status` | Connection status + list of GSC properties. |
 | POST | `/api/gsc/disconnect` | Remove stored GSC credentials. |
-| POST | `/api/gsc/ingest?site_url=...&job_id=...&days=30` | Fetch GSC data and store as PerformanceRecords. |
+| POST | `/api/gsc/ingest?site_url=...&job_id=...&period=YYYY-MM` | Fetch one whole calendar month of GSC data and store as PerformanceRecords. |
 | GET | `/api/gsc/performance?url=...&health_score=50` | Get performance ledger rows + ReviewFlag for a URL. |
 
 ### GET `/api/wp/connection`
@@ -738,12 +738,16 @@ Not-yet-linked (env configured, no stored creds): `{"connected": false, "propert
 
 ### POST `/api/gsc/ingest`
 
-Query params: `site_url` (required), `job_id` (required), `days` (optional, default 30).
+Query params: `site_url` (required), `job_id` (required), `period` (optional,
+`YYYY-MM`).
 
 ```json
 {
   "ingested": 40,
   "period": "2026-06",
+  "coverage_start": "2026-06-01",
+  "coverage_end": "2026-06-30",
+  "period_settled": true,
   "received": 45,
   "matched": 42,
   "unmatched_urls": ["https://example.org/never-crawled"],
@@ -752,6 +756,20 @@ Query params: `site_url` (required), `job_id` (required), `days` (optional, defa
                                             "https://example.org/a"]}
 }
 ```
+
+**One pull covers one whole calendar month.** Omit `period` and it is the most
+recent month Search Console has finished settling (`GSC_SETTLE_LAG_DAYS`, see
+`docs/thresholds.md`). A malformed or future `period` is a 400, and nothing is
+written. This replaced a `days` rolling window on 2026-11-28: the Performance
+Ledger is `PRIMARY KEY (url, period)`, so the label decides which row a pull
+overwrites, and a window ending today cannot be labelled with one month
+honestly — a pull on the 10th filed twenty days of the previous month under
+this month's key, and a later pull in the same month overwrote it.
+
+`coverage_start` / `coverage_end` are the inclusive days queried; they always
+span the whole of `period`. `period_settled` is `false` when Search Console has
+not finished every day in the month — the figures are real but incomplete, and
+the caller must say so rather than render them as a full month.
 
 `received` is what the GSC API returned; `matched` is how many of those resolved to a
 crawled page; `ingested` is how many ledger rows were written — fewer than `matched` when

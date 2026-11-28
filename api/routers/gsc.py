@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import time
 from datetime import date, datetime, timezone
 from typing import Optional
 
@@ -25,7 +24,8 @@ from pydantic import BaseModel
 from api.models.performance import PerformanceRecord
 from api.services.auth import require_auth
 from api.services.gsc_client import (build_flow, fetch_page_performance,
-                                     google_libraries_available, list_properties)
+                                     google_libraries_available, list_properties,
+                                     period_is_settled, resolve_period_window)
 from api.services.perf_join import (
     build_crawled_key_map,
     fold_performance_rows,
@@ -290,6 +290,13 @@ class IngestResponse(BaseModel):
     """
     ingested: int              # ledger rows written (matched URLs, after folding)
     period: str
+    # 2.3 — the days the figures actually cover, and whether GSC had finished
+    # settling them. `period` alone cannot say either: it used to be the clock's
+    # month while the query was a rolling 30-day window, so the label and the
+    # data disagreed with nothing on the surface to show it.
+    coverage_start: str = ""   # inclusive YYYY-MM-DD
+    coverage_end: str = ""     # inclusive YYYY-MM-DD
+    period_settled: bool = True  # False = GSC has not finished this month
     received: int = 0          # URLs the GSC API returned
     matched: int = 0           # of those, URLs that resolved to a crawled page
     unmatched_urls: list[str] = []   # held out, NOT stored under an orphan key
@@ -298,9 +305,20 @@ class IngestResponse(BaseModel):
 
 
 @router.post("/ingest")
-async def gsc_ingest(site_url: str, job_id: str, days: int = 30):
-    """Fetch GSC data and store as PerformanceRecords in the ledger."""
+async def gsc_ingest(site_url: str, job_id: str, period: Optional[str] = None):
+    """Fetch one whole calendar month of GSC data into the ledger.
+
+    `period` is a `YYYY-MM` label; omitted, it is the most recent month GSC has
+    finished settling. It replaced a `days` rolling window (2.1/2.2): the ledger
+    is keyed `(url, period)`, so a window that does not line up with the label
+    writes one real month into two rows and overwrites itself.
+    """
     _require_gsc_configured()
+
+    try:
+        period, start_date, end_date = resolve_period_window(period)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     creds_json = _load_creds()
     if not creds_json:
@@ -310,12 +328,12 @@ async def gsc_ingest(site_url: str, job_id: str, days: int = 30):
     creds = Credentials.from_authorized_user_info(json.loads(creds_json))
 
     try:
-        rows = await fetch_page_performance(creds, site_url, days=days)
+        rows = await fetch_page_performance(
+            creds, site_url, start_date=start_date, end_date=end_date)
     except Exception as e:
         logger.error("GSC fetch failed: %s", e)
         raise HTTPException(status_code=502, detail=f"GSC API error: {str(e)}")
 
-    period = time.strftime("%Y-%m")
     store = _get_store()
     # CLN4: store rows under the crawled-page key (the key the page-priority
     # consumer reads by), joining GSC URLs through the shared www/scheme/slash-
@@ -366,6 +384,9 @@ async def gsc_ingest(site_url: str, job_id: str, days: int = 30):
     return IngestResponse(
         ingested=len(records),
         period=period,
+        coverage_start=start_date,
+        coverage_end=end_date,
+        period_settled=period_is_settled(period),
         received=len(rows),
         matched=len(resolved),
         unmatched_urls=sorted(set(unmatched)),

@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import importlib.util
@@ -558,7 +557,17 @@ class TestGscIngest:
         assert resp.status_code == 200
         data = resp.json()
         assert data["ingested"] == 2
-        assert data["period"] == time.strftime("%Y-%m")
+        # Phase 2: the period is the month the DATA covers, not the month of
+        # the pull. This assertion used to read `time.strftime("%Y-%m")`, which
+        # pinned the defect: the ledger is keyed (url, period), so the clock's
+        # month sent a rolling 30-day window to whichever row today happened to
+        # name. The default is the latest month GSC has finished settling.
+        from api.services.gsc_client import period_is_settled, resolve_period_window
+        expected_period, start, end = resolve_period_window()
+        assert data["period"] == expected_period
+        assert (data["coverage_start"], data["coverage_end"]) == (start, end)
+        assert data["period_settled"] is True
+        assert period_is_settled(data["period"])
 
         # Verify records were actually stored
         records = await gsc_store.get_performance_records(

@@ -100,6 +100,66 @@ describe('GSCInsightsPanel', () => {
     })
   })
 
+  it('names the month the ingest covered, not just "successfully"', async () => {
+    // Phase 2. The banner said "Performance data ingested successfully" and
+    // nothing else, while the figures beneath it are per-month. A pull of a
+    // finished September looked identical to a pull of an unfinished November.
+    const mockProperties = [
+      { site_url: 'https://example.com/', permission_level: 'siteOwner' },
+    ]
+    global.fetch.mockImplementation((url) =>
+      String(url).includes('/api/gsc/ingest')
+        ? mockFetchResponse({
+            ingested: 1, period: '2026-10', coverage_start: '2026-10-01',
+            coverage_end: '2026-10-31', period_settled: true,
+          })
+        : mockFetchResponse({ connected: true, properties: mockProperties, configured: true })
+    )
+
+    renderWithProviders(<GSCInsightsPanel jobId="test-job" />)
+    await waitFor(() =>
+      expect(screen.getByText('Ingest Performance Data')).toBeInTheDocument()
+    )
+    await userEvent.setup().click(screen.getByText('Ingest Performance Data'))
+
+    await waitFor(() => {
+      expect(screen.getByText('2026-10')).toBeInTheDocument()
+      expect(
+        screen.getByText(/2026-10-01 to 2026-10-31/)
+      ).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/has not finished this month/)).toBeNull()
+  })
+
+  it('says so when the month is not finished settling', async () => {
+    // P12 — an incomplete period rendered as a complete one. The adversarial
+    // case for the test above: a truthy coverage block that reports nothing
+    // about completeness would pass that test and still mislead.
+    const mockProperties = [
+      { site_url: 'https://example.com/', permission_level: 'siteOwner' },
+    ]
+    global.fetch.mockImplementation((url) =>
+      String(url).includes('/api/gsc/ingest')
+        ? mockFetchResponse({
+            ingested: 1, period: '2026-11', coverage_start: '2026-11-01',
+            coverage_end: '2026-11-30', period_settled: false,
+          })
+        : mockFetchResponse({ connected: true, properties: mockProperties, configured: true })
+    )
+
+    renderWithProviders(<GSCInsightsPanel jobId="test-job" />)
+    await waitFor(() =>
+      expect(screen.getByText('Ingest Performance Data')).toBeInTheDocument()
+    )
+    await userEvent.setup().click(screen.getByText('Ingest Performance Data'))
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/has not finished this month, so these\s+figures are incomplete/)
+      ).toBeInTheDocument()
+    )
+  })
+
   it('dropdown options show permission-level labels', async () => {
     const mockProperties = [
       { site_url: 'https://example.com', permission_level: 'siteOwner' },

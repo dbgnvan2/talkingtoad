@@ -1007,6 +1007,18 @@ All ai_readiness codes carry a confidence label per the spec:
 TalkingToad integrates with Google Search Console (GSC) to correlate structural health with real-world search performance. This "reality-check layer" helps prioritise SEO fixes based on impact.
 
 - **GSC Data Ingest:** An OAuth-based service (`GSCClient`) that fetches per-page performance metrics: clicks, impressions, CTR, and average position. Supports exponential backoff and 12-hour caching.
+  - **One pull covers one whole calendar month (2026-11-28).** `POST /api/gsc/ingest`
+    takes an optional `period` (`YYYY-MM`); omitted, it is the most recent month
+    Search Console has finished settling (`GSC_SETTLE_LAG_DAYS`, `docs/thresholds.md`).
+    The response discloses `coverage_start`, `coverage_end` and `period_settled`,
+    and the ingest banner names the month it covered.
+    *Why:* the Performance Ledger is `PRIMARY KEY (url, period)`, so the period
+    label is not a caption — it decides which row a pull overwrites. The ingest
+    previously queried a rolling 30-day window ending today and labelled it with
+    the clock's month, which filed part of one month under another month's key
+    and let a second pull in the same month overwrite the first. Both ingest
+    paths now mean the same thing by `period`: the month the data covers. A
+    malformed or future `period` is a 400 and writes nothing.
 - **Authority Matrix:** Correlation of per-page HealthScore with GSC performance metrics categorises pages into a 2x2 matrix:
   - **Vulnerable Stars:** High performance / Low HealthScore. Top priority for structural remediation.
   - **Hidden Gems:** Low performance / High HealthScore. Structurally sound but potentially mismatched for search intent.

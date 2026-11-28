@@ -2,6 +2,7 @@
 
 Provides:
   - build_flow(): OAuth flow from env-based client config (no JSON file).
+  - resolve_period_window(): the whole calendar month a pull covers.
   - fetch_page_performance(): GSC searchanalytics query with exponential backoff.
   - list_properties(): Enumerate verified GSC properties.
 
@@ -10,9 +11,11 @@ Tokens/creds are NEVER logged or returned in API responses.
 
 from __future__ import annotations
 
+import calendar
 import os
 import time
 import logging
+from datetime import date, timedelta
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:  # names used only in annotations, which are lazy here
@@ -131,20 +134,118 @@ def build_flow(state: Optional[str] = None) -> Flow:
     return flow
 
 
+# Google Search Console finalises Search-performance data on a lag: the most
+# recent days of any query come back incomplete, and a month is only whole once
+# that lag has passed its last day. Treating a partial month as a whole one is
+# the same defect as reporting an unmeasured score as 100 — a figure that looks
+# complete and is not. Canonical value: docs/thresholds.md.
+GSC_SETTLE_LAG_DAYS = 3
+
+
+def resolve_period_window(
+    period: Optional[str] = None,
+    *,
+    today: Optional[date] = None,
+    lag_days: int = GSC_SETTLE_LAG_DAYS,
+) -> tuple[str, str, str]:
+    """Return ``(period, start_date, end_date)`` for ONE WHOLE calendar month.
+
+    `period` is a ``YYYY-MM`` label; omitted, it is the most recent month that
+    GSC has finished settling (see GSC_SETTLE_LAG_DAYS).
+
+    Why whole months rather than the rolling 30-day window this replaced:
+    `performance_ledger` is ``PRIMARY KEY (url, period)``, so the label is not a
+    caption — it decides which row a pull overwrites. A rolling window ending
+    today cannot be labelled with a single month honestly. Before this, a pull
+    on the 10th sent twenty days of the previous month to the ledger under this
+    month's key, and a second pull later in the same month overwrote it with a
+    different twenty days. Both the label and the arithmetic were wrong, and the
+    ledger could not show that anything had been lost.
+
+    `today` is injectable so the behaviour is testable without the wall clock —
+    the clock dependency is what let a test pass in September and fail in
+    November.
+
+    Raises ValueError on a malformed or future `period`, rather than silently
+    pulling some other month.
+    """
+    today = today or date.today()
+    settled_through = today - timedelta(days=lag_days)
+
+    if period is None:
+        # The latest month every one of whose days is settled. Phrased as the
+        # month containing `settled_through` when that month has also ENDED by
+        # then, else the one before it. The simpler "always the month before"
+        # rule is a day too conservative on the boundary: with a 3-day lag, a
+        # 30-day November is whole on 3 December and that rule still withheld
+        # it. It also keeps this function and `period_is_settled` in agreement
+        # by construction — the default is settled, never merely probably so.
+        cand_first = settled_through.replace(day=1)
+        cand_last = date(
+            cand_first.year, cand_first.month,
+            calendar.monthrange(cand_first.year, cand_first.month)[1])
+        last_whole = cand_last if cand_last <= settled_through else (
+            cand_first - timedelta(days=1))
+        period = f"{last_whole.year:04d}-{last_whole.month:02d}"
+
+    try:
+        year_s, month_s = period.split("-")
+        year, month = int(year_s), int(month_s)
+        first = date(year, month, 1)
+    except (ValueError, AttributeError) as e:
+        raise ValueError(
+            f"period must be YYYY-MM, got {period!r}"
+        ) from e
+    if len(month_s) != 2 or len(year_s) != 4:
+        raise ValueError(f"period must be YYYY-MM, got {period!r}")
+
+    last = date(year, month, calendar.monthrange(year, month)[1])
+    if first > today:
+        raise ValueError(
+            f"period {period} has not started yet (today is {today.isoformat()})"
+        )
+    return period, first.isoformat(), last.isoformat()
+
+
+def period_is_settled(
+    period: str,
+    *,
+    today: Optional[date] = None,
+    lag_days: int = GSC_SETTLE_LAG_DAYS,
+) -> bool:
+    """True when GSC has finished settling every day in `period`.
+
+    The caller discloses this rather than hiding it: an incomplete month shown
+    as a complete one is the P12 pattern.
+    """
+    today = today or date.today()
+    _, _, end_date = resolve_period_window(period, today=today, lag_days=lag_days)
+    return date.fromisoformat(end_date) <= today - timedelta(days=lag_days)
+
+
 async def fetch_page_performance(
-    creds: Credentials, site_url: str, *, days: int = 30
+    creds: Credentials,
+    site_url: str,
+    *,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
 ) -> list[dict]:
     """Fetch GSC performance data for pages, with exponential backoff.
+
+    `start_date`/`end_date` are inclusive ``YYYY-MM-DD`` bounds; omitted, they
+    default to the whole calendar month `resolve_period_window` resolves. The
+    caller that writes to the ledger resolves the window itself, so the label it
+    stores and the days it asked for are the same decision.
 
     Returns list of dicts with keys: url, clicks, impressions, ctr, position.
     Retries up to 5 times on 429/5xx with exponential delay.
     """
     _google()
     service = build("searchconsole", "v1", credentials=creds, cache_discovery=False)
-    end_date = time.strftime("%Y-%m-%d")
-    start_date = time.strftime(
-        "%Y-%m-%d", time.localtime(time.time() - days * 86400)
-    )
+    if start_date is None or end_date is None:
+        _, default_start, default_end = resolve_period_window()
+        start_date = start_date or default_start
+        end_date = end_date or default_end
 
     request_body = {
         "startDate": start_date,

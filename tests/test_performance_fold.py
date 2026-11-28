@@ -5,6 +5,10 @@ Measured before the fix. One crawled page (`https://e.com/about`), three GSC
 rows: two URL variants that fold onto it (100 clicks and 50) and one URL no crawl
 contains.
 
+(The `'period': '2026-09'` below is what the GSC path returned when this file
+was written, in September 2026 — it stamped the clock's month. Phase 2 derives
+it from the month the data covers; see tests/test_gsc_period_coverage.py.)
+
     POST /api/gsc/ingest -> {'ingested': 3, 'period': '2026-09'}
       ledger[/about]         = [(50, 500)]
       ledger[/never-crawled] = [(9, 90)]
@@ -349,7 +353,19 @@ class TestTheGscPathAdoptsItsSiblingsContract:
         assert r.status_code == 200, r.text
         assert r.json()["folded_urls"] == {
             PAGE: ["http://www.e.com/about", "https://e.com/about/"]}
-        recs = await test_store.get_performance_records(url=PAGE)
+        # Scoped to the bundle's own period. The GSC half of this test wrote the
+        # same page under a DIFFERENT month, and the ledger is keyed
+        # (url, period), so an unscoped read sees both rows.
+        #
+        # Until Phase 2 this read was unscoped and still passed — because the
+        # GSC path stamped `time.strftime("%Y-%m")`, which in September 2026
+        # equalled the "2026-09" literal in the bundle above. The ledger has
+        # held one row per real month all along; what changed in November was
+        # the clock, and this assertion failed for a reason that had nothing to
+        # do with the fold it is named for. Two months of data producing two
+        # rows is the ledger working.
+        recs = [x for x in await test_store.get_performance_records(url=PAGE)
+                if x.period == "2026-09"]
         assert [(x.gsc_clicks_mo, x.gsc_impressions_mo) for x in recs] == [(150, 1500)], (
             "the bundle path still last-wins the fold"
         )

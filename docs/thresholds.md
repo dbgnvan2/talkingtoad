@@ -231,11 +231,24 @@ codes; all other page-scoped codes on that page contribute 0. See functional-spe
 | Threshold | Value | Source |
 |---|---|---|
 | Performance-bundle staleness window | 35 days | `api/services/performance_freshness.py` `STALENESS_DAYS_DEFAULT` |
+| GSC settling lag | 3 days | `api/services/gsc_client.py` `GSC_SETTLE_LAG_DAYS` |
 
 Bundle data whose `generated_at` is older than this window is flagged `stale` on
 ingest (PB8). Chosen as "older than roughly one monthly refresh cycle" given GSC's
 ~2–3-day reporting lag. Distinct from the Refresh-Trigger constants (Authority
 Matrix): 180-day technical-improvement staleness and 20% traffic-decay drop.
+
+**GSC settling lag (2026-11-28).** Search Console finalises Search-performance
+data on a lag, so the most recent days of any query come back incomplete. A
+calendar month counts as whole only once this many days have passed since its
+last day. `/api/gsc/ingest` uses it twice: to pick the default month (the latest
+whole one) and to set `period_settled` on the response, so a month still
+settling is never rendered as a complete one. 3 days is the upper end of
+Google's documented ~2–3-day lag — the conservative choice, because the cost of
+waiting a day is a day, and the cost of being wrong is a month of traffic
+reported short. One pull covers one whole month, because `performance_ledger`
+is `PRIMARY KEY (url, period)` and a rolling window cannot be labelled with a
+single month honestly.
 
 ---
 

@@ -41,6 +41,9 @@ function GSCInsightsPanel({ jobId }) {
   const [error, setError] = useState(null)
   const [ingesting, setIngesting] = useState(false)
   const [ingestDone, setIngestDone] = useState(false)
+  // What the last pull covered: {period, coverage_start, coverage_end,
+  // period_settled} from /api/gsc/ingest. Null until a pull returns.
+  const [ingestCoverage, setIngestCoverage] = useState(null)
   const [selectedProperty, setSelectedProperty] = useState(null)
   const [performanceData, setPerformanceData] = useState({})
   const [showExplainer, setShowExplainer] = useState(false)
@@ -82,7 +85,11 @@ function GSCInsightsPanel({ jobId }) {
     setIngesting(true)
     setError(null)
     try {
-      await gscIngest(selectedProperty.site_url, jobId)
+      // Phase 2: keep what the pull covered. "Ingested successfully" named no
+      // month, so a pull of September's data looked the same as a pull of an
+      // unfinished November — and the figures beneath it are per-month.
+      const result = await gscIngest(selectedProperty.site_url, jobId)
+      setIngestCoverage(result || null)
       setIngestDone(true)
     } catch (err) {
       setError(err.message)
@@ -217,7 +224,23 @@ function GSCInsightsPanel({ jobId }) {
 
         {ingestDone && Object.keys(performanceData).length === 0 && (
           <div className="p-3 bg-green-50 border border-green-200 rounded text-sm text-green-700">
-            Performance data ingested successfully. Use the page audit panel to view per-page GSC metrics.
+            <div>
+              Performance data ingested successfully. Use the page audit panel to view per-page GSC metrics.
+            </div>
+            {ingestCoverage?.period && (
+              <div className="mt-1 text-xs">
+                Covers <span className="font-medium">{ingestCoverage.period}</span>
+                {ingestCoverage.coverage_start && ingestCoverage.coverage_end
+                  ? ` (${ingestCoverage.coverage_start} to ${ingestCoverage.coverage_end})`
+                  : ''}
+                {ingestCoverage.period_settled === false && (
+                  <span className="text-amber-700">
+                    {' '}&mdash; Search Console has not finished this month, so these
+                    figures are incomplete.
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
 
