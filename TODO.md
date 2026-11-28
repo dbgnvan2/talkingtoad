@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Parked — needs a decision, not a fix (8)
+## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML
      asset fix; pre-existing, not caused by it, and not swept into it. -->
@@ -434,6 +434,40 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
   oversight.
 - [ ] **Playwright render budget vs the per-request guard** — not measurable without Playwright
   in the loop, so there is nothing to test against today.
+
+<!-- Adjacent issues found, not fixed. Surfaced by the 2026-11-28 dead-code sweep
+     (B1/B2 of docs/pending/2026-11-28_dashboard-accuracy-remediation.md). B1's 22
+     genuinely-dead functions were deleted in that batch; these 13 were not, because
+     deleting them and wiring them up are both defensible and the code does not say
+     which the owner wants. -->
+
+- [ ] **13 functions reachable only from tests — delete, or wire up? (B2, raised 2026-11-28.)**
+  Each has a real implementation and a real test, and no production caller. The sweep deleted
+  the 22 functions that were dead with no argument either way; these 13 are a product-intent
+  question, so they were left in place rather than silently deleted (a sweeping diff) or
+  silently ignored. Each needs its own answer:
+  - `supports_vision` (`api/services/ai_analyzer.py`) — **looks like it should gate the vision
+    call.** Today image AI analysis is attempted regardless of whether the configured model can
+    see; a model that cannot returns a parse failure, which Phase 5 of the remediation spec will
+    surface as "could not analyse". Wiring this in would say "this model has no vision" instead.
+  - `cleanup_expired_jobs` (`api/services/sqlite_store.py`) — **looks like it should be a retention
+    job.** Nothing calls it, so no crawl is ever reaped; the local DB grows without bound. Either
+    schedule it or drop the retention pretence.
+  - `is_heuristic`, `all_codes`, `variant_count` (registry/normaliser) — introspection helpers.
+    Plausibly useful to the V4 education layer; otherwise test scaffolding that should be inlined
+    into the tests that use it.
+  - `is_bot_current`, `get_deprecated_bots` (AI-bot config) — the deprecated-bot list is editorial
+    config with no reader. Either the AI-readiness checker should consult it, or the list is stale
+    and should go.
+  - `get_batch`, `cleanup_old_batches` (`api/services/batch_optimizer.py`) — batch lifecycle with
+    no endpoint. `cleanup_old_batches` is the same unbounded-growth question as above.
+  - `get_cited_domains` (AI-readiness) — computed, never rendered (P25-shaped).
+  - `extract_gps_coordinates` (`api/services/exif_injector.py`) — the read half of the GPS pair;
+    only the write half is wired. A verification path would use it.
+  - `bulk_optimize` (`api/services/wp_image_fixer.py`) — superseded by the Workflow A/B batch
+    optimiser, or the missing bulk entry point. Check before deleting.
+  - `suggest_seo_keyword` (`api/services/image_processor.py`) — feeds SEO renaming, which the UI
+    does not expose.
 
 ## Dropped (and why)
 
