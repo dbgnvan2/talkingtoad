@@ -8,6 +8,11 @@
 #
 # tests/test_declared_environment.py fails if the installed set stops
 # satisfying this file. Update the pin when you upgrade — do not silence it.
+#
+# 2026-10-25: security realignment after the ProjectsMini1 dependency scan —
+# pypdf, Pillow, starlette and soupsieve moved to their fixed releases. Full
+# suite re-run: 5,592 passed / 1 skipped, the only red being the pre-existing
+# test_performance_fold failure.
 
 # Web framework
 # v2.3 (M0.8 P7) — pinned to compatible-release (~=) so cold container builds
@@ -15,6 +20,11 @@
 # in particular have had breaking changes between minors; the ~= operator
 # allows patch updates only.
 fastapi~=0.136.0
+# Starlette is the ASGI layer fastapi sits on. It was resolving to 1.0.0, which
+# carries the Host/authority-poisoning CVEs and the StaticFiles UNC-path SSRF
+# (fixed 1.1.0–1.3.1). Floored explicitly so a cold rebuild cannot drift back
+# to a vulnerable version — fastapi itself only says starlette>=0.46.0.
+starlette>=1.3.1,<2
 # Declared explicitly rather than relied on transitively via fastapi:
 # every api/models module imports it at module level.
 pydantic~=2.7
@@ -34,6 +44,9 @@ httpx~=0.28.0
 
 # HTML parsing
 beautifulsoup4~=4.14.0
+# Selector engine under bs4 — pinned to a floor, not a patch range, because the
+# CVEs are ReDoS/OOM in the selector parser itself: fixed in 2.8.4 and 2.9.0.
+soupsieve>=2.9
 lxml~=6.1.0
 
 # Logging
@@ -53,10 +66,13 @@ cryptography~=50.0.1
 python-dotenv~=1.2.0
 
 # PDF parsing
-pypdf~=6.10.0
+# 6.10.0 carried a batch of CVEs (fixed in 6.21.x); pin follows the upgrade.
+pypdf~=6.21.0
 
 # Image processing
-Pillow~=12.2.0
+# 12.2.0 carried the 2026 Pillow CVE batch; the remaining decoder CVEs
+# (TIFF/BMP/…) are only fixed in 13.0.0, so the pin tracks that major.
+Pillow~=13.0.0
 piexif~=1.1.3
 python-multipart~=0.0.9
 

@@ -73,3 +73,7 @@ Advisor-Report_*.pdf
 # Playwright (Phase 3 E2E)
 frontend/playwright-report/
 frontend/test-results/
+
+# --- security scan 2026-10-25: .env.bak-<TAG> was not matched by *.bak ---
+.env.bak-*
+*.bak-*
