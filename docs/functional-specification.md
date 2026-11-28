@@ -2164,6 +2164,55 @@ re-check, not by editing the database.
 → `tests/test_non_html_asset_checks.py` (18 cases: the checker, the router
 boundary, and the crawl, plus the dual-path agreement assertion).
 
+### 4.19 Parser fidelity — six silent drops (2026-11-28)
+
+Each of these made a real page look clean, and each was proven by executing
+`parse_page` rather than by reading it.
+
+| Input | Was reported as | Now |
+|---|---|---|
+| `<meta name="robots" content="none">` | indexable | not indexable |
+| `X-Robots-Tag: none` | indexable | not indexable |
+| `<meta name="Description" content="…">` | missing description | the description |
+| `<link rel="Canonical" href="…">` | no canonical | the canonical |
+| `<base href="https://example.org/shop/">` + `href="product/1"` | `…/landing/product/1` | `…/shop/product/1` |
+| Yoast `@graph` with `datePublished` / `dateModified` | no dates | both dates |
+| a page with 301+ CTA elements | **dropped from the crawl** | audited, cap announced |
+
+- **Robots directives are a token list, not a substring haystack.** `none` is
+  Google's documented equivalent of `noindex, nofollow` and contains no
+  "noindex" substring. `is_indexable` gates roughly thirty downstream checks, so
+  one missed token silently disabled a third of the catalogue for that page.
+  Both the meta tag and the `X-Robots-Tag` header use the one rule.
+- **HTML attribute names are case-insensitive.** `<meta name="Description">`
+  and `<link rel="Canonical">` are valid and several CMS themes emit them. The
+  comparisons fold case but still match whole tokens: `rel="canonicalize"`
+  declares no canonical, and `content="indexnone"` forbids nothing.
+- **`<base href>` retargets every relative reference on the page.** Resolved
+  once per page and threaded to each extractor as `base_href`, kept distinct
+  from `page_url`, which continues to decide internal-vs-external and whether
+  the page is https — a cross-domain `<base href>` changes resolution and
+  neither of those. Only the first `<base>` counts, per the HTML spec, and an
+  empty href is ignored.
+- **JSON-LD dates see inside `@graph`.** `_extract_schema_blocks` already
+  flattened Yoast-style `@graph` arrays; the two date extractors walked the raw
+  JSON-LD and saw only top-level dicts. They now share one `_jsonld_field`
+  helper, and the `<meta>` fallback still applies when JSON-LD carries no date.
+- **The CTA cap no longer crashes.** `_MAX_CTA_ELEMENTS = 300` is deliberate and
+  announces what it dropped (P9) — and the announcement named `log` where the
+  module binds `logger`. `engine.py` caught the `NameError`, incremented
+  `pages_links_unread` and continued, so the page never reached `all_pages`: a
+  large page was dropped from the crawl by a typo in a log line, and the owner
+  saw a smaller site rather than an error.
+
+**Effect on existing scans.** A page carrying `content="none"`, or a page with a
+`<base href>`, will produce different findings from before — fewer in the first
+case (the checks the owner's own directive excludes), different URLs in the
+second. Re-run the scan; stored findings are not rewritten in place.
+
+→ `tests/test_parser_silent_drops.py` (49 cases, including an over-match guard
+per fix and a mutation check per fix).
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

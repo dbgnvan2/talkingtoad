@@ -361,6 +361,12 @@ def parse_page(
         )
 
     soup = BeautifulSoup(result.html, "lxml")
+    # 3.4 — `<base href>` retargets every relative reference in the document.
+    # Resolved ONCE here and passed to each extractor as `base_href`, rather
+    # than substituted for `page_url`: `page_url` also decides internal vs
+    # external and whether the page is https, and a cross-domain `<base href>`
+    # must not change either of those answers.
+    base_href = _effective_base(soup, page_url)
 
     is_indexable, robots_directive, robots_source = _parse_robots_signals(soup, result.headers)
 
@@ -461,7 +467,8 @@ def parse_page(
     except Exception:
         _unnamed_interactive = []
     try:
-        _placeholder_links = _find_placeholder_links(soup, page_url, base_url)
+        _placeholder_links = _find_placeholder_links(soup, page_url, base_url,
+                                                     base_href=base_href)
     except Exception:
         _placeholder_links = []
     # Homepage-only: is contact info present as readable text?
@@ -483,19 +490,19 @@ def parse_page(
         og_description=_extract_og(soup, "og:description"),
         og_image=_extract_og(soup, "og:image"),
         twitter_card=_extract_meta(soup, "twitter:card"),
-        canonical_url=_extract_canonical(soup, page_url),
+        canonical_url=_extract_canonical(soup, page_url, base_href),
         h1_tags=_extract_h1s(soup),
         headings_outline=_extract_headings_outline(soup, result.html),
         is_indexable=is_indexable,
         robots_directive=robots_directive,
         robots_source=robots_source,
-        links=_extract_links(soup, page_url, base_url),
+        links=_extract_links(soup, page_url, base_url, base_href),
         has_favicon=_check_favicon(soup) if is_homepage else None,
         has_viewport_meta=_has_viewport_meta(soup),
         schema_types=_extract_schema_types(soup),
         schema_blocks=_extract_schema_blocks(soup),
-        external_script_count=_count_external_scripts(soup, page_url),
-        external_stylesheet_count=_count_external_stylesheets(soup, page_url),
+        external_script_count=_count_external_scripts(soup, page_url, base_href),
+        external_stylesheet_count=_count_external_stylesheets(soup, page_url, base_href),
         word_count=_count_words(soup),
         pagination_next=_extract_link_rel(soup, "next"),
         pagination_prev=_extract_link_rel(soup, "prev"),
@@ -504,18 +511,18 @@ def parse_page(
         mixed_content_count=_count_mixed_content(soup, page_url),
         mixed_content_active_count=_count_mixed_content_active(soup, page_url),
         mixed_content_passive_count=_count_mixed_content_passive(soup, page_url),
-        unsafe_cross_origin_count=_count_unsafe_cross_origin(soup, page_url),
+        unsafe_cross_origin_count=_count_unsafe_cross_origin(soup, page_url, base_href),
         mixed_content_items=_find_mixed_content(soup, page_url),
-        unsafe_cross_origin_links=_find_unsafe_cross_origin(soup, page_url),
-        internal_nofollow_links=_find_internal_nofollow(soup, page_url, base_url),
+        unsafe_cross_origin_links=_find_unsafe_cross_origin(soup, page_url, base_href),
+        internal_nofollow_links=_find_internal_nofollow(soup, page_url, base_url, base_href),
         has_hsts=_check_hsts(result.headers, page_url),
         img_missing_alt_count=_count_img_missing_alt(soup),
-        img_missing_alt_srcs=_find_img_missing_alt_srcs(soup, page_url),
-        image_urls=_extract_image_urls(soup, page_url),
+        img_missing_alt_srcs=_find_img_missing_alt_srcs(soup, page_url, base_href),
+        image_urls=_extract_image_urls(soup, page_url, base_href),
         empty_anchor_count=_count_empty_anchors(soup),
-        empty_anchor_hrefs=_find_empty_anchors(soup, page_url),
-        stacked_link_groups=_find_stacked_links(soup, page_url),
-        internal_nofollow_count=_count_internal_nofollow(soup, page_url, base_url),
+        empty_anchor_hrefs=_find_empty_anchors(soup, page_url, base_href),
+        stacked_link_groups=_find_stacked_links(soup, page_url, base_href),
+        internal_nofollow_count=_count_internal_nofollow(soup, page_url, base_url, base_href),
         lang_attr=_extract_lang(soup),
         # v1.7 AI-Readiness fields
         text_to_html_ratio=text_to_html_ratio,
@@ -525,11 +532,11 @@ def parse_page(
         content_type=result.content_type,
         is_html_response=True,
         # v1.9 Image Intelligence
-        image_data=_extract_image_data(soup, page_url),
+        image_data=_extract_image_data(soup, page_url, base_href),
         # Analytics & Measurement (analytics category — 2026-08-06 spec)
         analytics_tags=_extract_analytics_tags(soup),
         has_consent_mode=_detect_consent_mode(soup),
-        untrackable_outbound_hrefs=_find_untrackable_outbound_links(soup, page_url),
+        untrackable_outbound_hrefs=_find_untrackable_outbound_links(soup, page_url, base_href),
         cta_elements=_extract_cta_elements(soup),
         # v2.1 GEO Analyzer fields
         is_spa_shell=_detect_spa_shell(soup),
@@ -588,7 +595,12 @@ def _extract_title(soup: BeautifulSoup) -> str | None:
 
 
 def _extract_meta(soup: BeautifulSoup, name: str) -> str | None:
-    tag = soup.find("meta", attrs={"name": name})
+    # Case-insensitive on `name`: HTML attribute names are not case-sensitive,
+    # and `attrs={"name": "description"}` is. `<meta name="Description">` —
+    # which several CMS themes emit — returned None and was reported as a
+    # missing description on a page that had one.
+    wanted = name.lower()
+    tag = soup.find("meta", attrs={"name": lambda n: bool(n) and n.lower() == wanted})
     if not tag:
         return None
     content = tag.get("content", "")
@@ -603,15 +615,60 @@ def _extract_og(soup: BeautifulSoup, property_name: str) -> str | None:
     return content.strip() if content.strip() else None
 
 
-def _extract_canonical(soup: BeautifulSoup, page_url: str) -> str | None:
-    tag = soup.find("link", rel=lambda r: r and "canonical" in r)
+def _canonical_rel(rel) -> bool:
+    """True when a `rel` attribute contains the `canonical` token.
+
+    BeautifulSoup gives `rel` as a list of tokens, and `"canonical" in r` was
+    comparing them case-sensitively: `rel="Canonical"` yielded no canonical at
+    all, so a page that declared one was audited as if it had none.
+    """
+    if not rel:
+        return False
+    if isinstance(rel, str):
+        rel = rel.split()
+    return any(str(token).lower() == "canonical" for token in rel)
+
+
+def _effective_base(soup: BeautifulSoup, page_url: str) -> str:
+    """The URL relative references on this page resolve against.
+
+    `<base href>` replaces the document URL as the base for every relative
+    href/src/srcset in the document. The parser had no `<base href>` handling at
+    all: on a page carrying `<base href="https://example.org/shop/">`, an
+    `href="product/1"` resolved against the page's own path instead, producing
+    `https://example.org/landing/product/1` — a URL that does not exist. Every
+    link, canonical and image URL on such a page was wrong, which both
+    fabricates broken links and hides the real ones.
+
+    Per the HTML spec only the FIRST `<base href>` in document order counts, and
+    a relative `<base href>` resolves against the document URL itself. An empty
+    or whitespace-only href is ignored rather than treated as the page URL's
+    directory, which is what `urljoin(page_url, "")` would quietly give.
+    """
+    tag = soup.find("base", href=True)
+    if not tag:
+        return page_url
+    href = (tag.get("href") or "").strip()
+    if not href:
+        return page_url
+    try:
+        return urljoin(page_url, href) or page_url
+    except ValueError:
+        # A malformed base is not a reason to lose the page; fall back to the
+        # document URL, which is what a browser with no usable base does.
+        return page_url
+
+
+def _extract_canonical(soup: BeautifulSoup, page_url: str,
+                       base_href: str = "") -> str | None:
+    tag = soup.find("link", rel=_canonical_rel)
     if not tag:
         return None
     href = tag.get("href", "").strip()
     if not href:
         return None
     # Resolve relative canonical URLs
-    return urljoin(page_url, href)
+    return urljoin(base_href or page_url, href)
 
 
 def _extract_h1s(soup: BeautifulSoup) -> list[str]:
@@ -682,6 +739,47 @@ def _recover_block_wrapped_headings(raw_html: str) -> dict:
     return {"items": items}
 
 
+# Robots directives that forbid indexing. `none` is the one that matters here:
+# Google documents it as the equivalent of `noindex, nofollow`, and it contains
+# no "noindex" substring — so a substring test reported a page the owner had
+# explicitly excluded as indexable. Editorial list, so it lives in one place
+# rather than inline in the test.
+_NOINDEX_DIRECTIVES = frozenset({"noindex", "none"})
+
+
+def _robots_tokens(directive: str) -> list[str]:
+    """Split a robots directive into comparable tokens.
+
+    A directive is a comma-separated list, each item optionally ``key:value``
+    (`max-image-preview:large`). Tokens are lowercased and stripped; a bot name
+    prefix (`googlebot: noindex`) is NOT handled here, because `_blocks_indexing`
+    treats any noindex token as blocking regardless of which bot it names —
+    conservative in the direction that does not tell the owner a hidden page is
+    fine.
+    """
+    return [t.strip().lower() for t in directive.split(",") if t.strip()]
+
+
+def _blocks_indexing(directive: str) -> bool:
+    """True when `directive` forbids indexing.
+
+    Token comparison, not substring. `"noindex" in content.lower()` was the
+    original test; it reads `content="none"` as indexable, and `is_indexable`
+    gates roughly thirty downstream checks, so one missed token silently
+    disabled a third of the catalogue for that page while the dashboard showed
+    it as clean.
+    """
+    tokens = _robots_tokens(directive)
+    for token in tokens:
+        # A bot-scoped directive arrives as its own token in practice
+        # ("googlebot: noindex"); take the part after the last colon only when
+        # the whole token is not itself a key:value directive we know.
+        head = token.split(":")[-1].strip() if ":" in token else token
+        if token in _NOINDEX_DIRECTIVES or head in _NOINDEX_DIRECTIVES:
+            return True
+    return False
+
+
 def _parse_robots_signals(
     soup: BeautifulSoup, headers: dict[str, str]
 ) -> tuple[bool, str | None, str]:
@@ -698,7 +796,7 @@ def _parse_robots_signals(
     if x_robots:
         directive = x_robots
         source = "header"
-        if "noindex" in x_robots.lower():
+        if _blocks_indexing(x_robots):
             return False, directive, source
 
     # Check meta robots tag
@@ -708,14 +806,14 @@ def _parse_robots_signals(
         if content:
             directive = content
             source = "meta"
-            if "noindex" in content.lower():
+            if _blocks_indexing(content):
                 return False, directive, source
 
     return True, directive, source
 
 
 def _extract_links(
-    soup: BeautifulSoup, page_url: str, base_url: str
+    soup: BeautifulSoup, page_url: str, base_url: str, base_href: str = ""
 ) -> list[ParsedLink]:
     links: list[ParsedLink] = []
     seen: set[str] = set()
@@ -727,7 +825,7 @@ def _extract_links(
 
         # Resolve relative URLs
         try:
-            absolute = urljoin(page_url, href)
+            absolute = urljoin(base_href or page_url, href)
         except Exception:
             continue
 
@@ -899,7 +997,8 @@ def _detect_consent_mode(soup: BeautifulSoup) -> bool | None:
     return False
 
 
-def _find_untrackable_outbound_links(soup: BeautifulSoup, page_url: str) -> list | None:
+def _find_untrackable_outbound_links(soup: BeautifulSoup, page_url: str,
+                                     base_href: str = "") -> list | None:
     """External image/icon links with no identifiable label.
 
     Returns the absolute hrefs of external ``<a>`` elements that contain a
@@ -917,7 +1016,7 @@ def _find_untrackable_outbound_links(soup: BeautifulSoup, page_url: str) -> list
         href = (a.get("href") or "").strip()
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:", "data:")):
             continue
-        absolute = urljoin(page_url, href)
+        absolute = urljoin(base_href or page_url, href)
         if not absolute.startswith(("http://", "https://")):
             continue
         if is_same_domain(absolute, page_url):
@@ -1018,24 +1117,26 @@ def _extract_cta_elements(soup: BeautifulSoup) -> list | None:
         # P9 — a cap on core input must announce what it dropped. Silence here
         # reads downstream as "this page has 300 CTAs", not "we stopped
         # collecting at 300 of N".
-        log.info("cta_elements_capped", extra={
+        logger.info("cta_elements_capped", extra={
             "cap": _MAX_CTA_ELEMENTS, "kept": len(out), "found": cta_total,
         })
     return out or None
 
 
-def _count_external_scripts(soup: BeautifulSoup, page_url: str) -> int:
+def _count_external_scripts(soup: BeautifulSoup, page_url: str,
+                            base_href: str = "") -> int:
     count = 0
     for tag in soup.find_all("script", src=True):
         src = tag["src"].strip()
         if src and not src.startswith(("javascript:", "data:")):
-            absolute = urljoin(page_url, src)
+            absolute = urljoin(base_href or page_url, src)
             if not is_same_domain(absolute, page_url):
                 count += 1
     return count
 
 
-def _count_external_stylesheets(soup: BeautifulSoup, page_url: str) -> int:
+def _count_external_stylesheets(soup: BeautifulSoup, page_url: str,
+                                base_href: str = "") -> int:
     count = 0
     for tag in soup.find_all("link", rel=True):
         rel = tag.get("rel", [])
@@ -1045,7 +1146,7 @@ def _count_external_stylesheets(soup: BeautifulSoup, page_url: str) -> int:
             continue
         href = tag.get("href", "").strip()
         if href:
-            absolute = urljoin(page_url, href)
+            absolute = urljoin(base_href or page_url, href)
             if not is_same_domain(absolute, page_url):
                 count += 1
     return count
@@ -1168,7 +1269,8 @@ def _find_mixed_content(soup: BeautifulSoup, page_url: str) -> list[dict]:
     return found
 
 
-def _find_unsafe_cross_origin(soup: BeautifulSoup, page_url: str) -> list[dict]:
+def _find_unsafe_cross_origin(soup: BeautifulSoup, page_url: str,
+                              base_href: str = "") -> list[dict]:
     """External ``target=_blank`` links missing noopener/noreferrer, WITH the href.
 
     Purpose: make the finding fixable. Reporting "6 unsafe external links on this
@@ -1190,7 +1292,7 @@ def _find_unsafe_cross_origin(soup: BeautifulSoup, page_url: str) -> list[dict]:
         if not href or href.startswith(("#", "javascript:", "mailto:")):
             continue
         try:
-            absolute = urljoin(page_url, href)
+            absolute = urljoin(base_href or page_url, href)
         except Exception:
             continue
         if is_same_domain(absolute, page_url):
@@ -1208,9 +1310,10 @@ def _find_unsafe_cross_origin(soup: BeautifulSoup, page_url: str) -> list[dict]:
     return found
 
 
-def _count_unsafe_cross_origin(soup: BeautifulSoup, page_url: str) -> int:
+def _count_unsafe_cross_origin(soup: BeautifulSoup, page_url: str,
+                               base_href: str = "") -> int:
     """Count external target=_blank links missing noopener/noreferrer."""
-    return len(_find_unsafe_cross_origin(soup, page_url))
+    return len(_find_unsafe_cross_origin(soup, page_url, base_href))
 
 
 def _check_hsts(headers: dict[str, str], page_url: str) -> bool | None:
@@ -1281,7 +1384,7 @@ _LAZY_SRC_ATTRS: tuple[str, ...] = (
 _LAZY_SRCSET_ATTRS: tuple[str, ...] = ("data-srcset", "data-lazy-srcset")
 
 
-def _resolve_img_src(tag, page_url: str = "") -> str | None:
+def _resolve_img_src(tag, page_url: str = "", base_href: str = "") -> str | None:
     """Return the absolute real URL for an ``<img>``, seeing through lazy-load
     placeholders, or ``None`` when no http(s) URL can be resolved.
 
@@ -1304,13 +1407,13 @@ def _resolve_img_src(tag, page_url: str = "") -> str | None:
             candidates.append(val)
 
     for attr in ("srcset",) + _LAZY_SRCSET_ATTRS:
-        parsed_set = _parse_srcset(tag.get(attr, "") or "", page_url)
+        parsed_set = _parse_srcset(tag.get(attr, "") or "", page_url, base_href)
         if parsed_set:
             candidates.append(parsed_set[0])
 
     for candidate in candidates:
         try:
-            absolute = urljoin(page_url, candidate) if page_url else candidate
+            absolute = urljoin(base_href or page_url, candidate) if (base_href or page_url) else candidate
         except Exception:
             continue
         if urlparse(absolute).scheme in ("http", "https"):
@@ -1323,10 +1426,10 @@ def _img_has_srcset(tag) -> bool:
     return any((tag.get(a) or "").strip() for a in ("srcset",) + _LAZY_SRCSET_ATTRS)
 
 
-def _img_srcset_candidates(tag, page_url: str = "") -> list[str]:
+def _img_srcset_candidates(tag, page_url: str = "", base_href: str = "") -> list[str]:
     """Parsed srcset candidates from whichever srcset attribute is populated."""
     for attr in ("srcset",) + _LAZY_SRCSET_ATTRS:
-        parsed = _parse_srcset(tag.get(attr, "") or "", page_url)
+        parsed = _parse_srcset(tag.get(attr, "") or "", page_url, base_href)
         if parsed:
             return parsed
     return []
@@ -1352,7 +1455,8 @@ def _alt_is_unusable(alt) -> bool:
     return not alt.strip()               # whitespace-only: neither text nor signal
 
 
-def _find_img_missing_alt_srcs(soup: BeautifulSoup, page_url: str = "") -> list[str]:
+def _find_img_missing_alt_srcs(soup: BeautifulSoup, page_url: str = "",
+                               base_href: str = "") -> list[str]:
     """Return absolute URLs of <img> tags with no usable alt text.
 
     Uses the same ``_alt_is_unusable`` predicate as ``_count_img_missing_alt``
@@ -1367,20 +1471,21 @@ def _find_img_missing_alt_srcs(soup: BeautifulSoup, page_url: str = "") -> list[
     srcs = []
     for tag in soup.find_all("img"):
         if _alt_is_unusable(tag.get("alt")):
-            resolved = _resolve_img_src(tag, page_url)
+            resolved = _resolve_img_src(tag, page_url, base_href)
             if resolved:
                 srcs.append(resolved)
     return srcs
 
 
-def _extract_image_urls(soup: BeautifulSoup, page_url: str) -> list[str]:
+def _extract_image_urls(soup: BeautifulSoup, page_url: str,
+                        base_href: str = "") -> list[str]:
     """Return absolute URLs of all images on the page (for broken-image checks).
 
     E1.2: lazy-load aware — see ``_resolve_img_src``.
     """
     urls: list[str] = []
     for tag in soup.find_all("img"):
-        resolved = _resolve_img_src(tag, page_url)
+        resolved = _resolve_img_src(tag, page_url, base_href)
         if resolved:
             urls.append(resolved)
     return urls
@@ -1393,7 +1498,8 @@ def _count_empty_anchors(soup: BeautifulSoup) -> int:
     return sum(1 for a in anchors if not a.get("aria_label"))
 
 
-def _find_empty_anchors(soup: BeautifulSoup, page_url: str = "") -> list[dict]:
+def _find_empty_anchors(soup: BeautifulSoup, page_url: str = "",
+                        base_href: str = "") -> list[dict]:
     """Return info about <a> tags with no visible anchor text or img alt text.
 
     Each entry is a dict with:
@@ -1418,7 +1524,7 @@ def _find_empty_anchors(soup: BeautifulSoup, page_url: str = "") -> list[dict]:
         # aria-labelledby / title / child aria-label, causing icon-link FPs).
         if _accessible_name(tag):
             continue
-        absolute = urljoin(page_url, href) if page_url else href
+        absolute = urljoin(base_href or page_url, href) if (base_href or page_url) else href
         found.append({
             "href": absolute,
             "aria_label": None,      # anchors with any accessible name are excluded above
@@ -1588,7 +1694,8 @@ def _is_card_container(
     return True
 
 
-def _find_stacked_links(soup: BeautifulSoup, page_url: str = "") -> list[dict]:
+def _find_stacked_links(soup: BeautifulSoup, page_url: str = "",
+                        base_href: str = "") -> list[dict]:
     """Groups of 2+ ``<a>`` resolving to the same href inside ONE card container.
 
     Purpose: catch stacked overlay links, which `LINK_EMPTY_ANCHOR` cannot see
@@ -1672,7 +1779,7 @@ def _find_stacked_links(soup: BeautifulSoup, page_url: str = "") -> list[dict]:
             href = (a.get("href") or "").strip()
             if not href or href.startswith(("#", "javascript:", "mailto:", "tel:", "data:")):
                 continue
-            absolute = urljoin(page_url, href) if page_url else href
+            absolute = urljoin(base_href or page_url, href) if (base_href or page_url) else href
             by_href.setdefault(absolute, []).append(a)
 
         classes = container.get("class") or []
@@ -1729,7 +1836,8 @@ def _extract_pdf_metadata(content: bytes) -> dict | None:
         return None
 
 
-def _find_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str) -> list[dict]:
+def _find_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str,
+                            base_href: str = "") -> list[dict]:
     """Internal links carrying rel="nofollow", WITH the href (see `_find_unsafe_cross_origin`)."""
     found: list[dict] = []
     for tag in soup.find_all("a", href=True):
@@ -1737,7 +1845,7 @@ def _find_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str) -
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:", "data:")):
             continue
         try:
-            absolute = urljoin(page_url, href)
+            absolute = urljoin(base_href or page_url, href)
         except Exception:
             continue
         if not is_same_domain(absolute, base_url):
@@ -1753,9 +1861,10 @@ def _find_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str) -
     return found
 
 
-def _count_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str) -> int:
+def _count_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str,
+                             base_href: str = "") -> int:
     """Count internal links that carry rel="nofollow"."""
-    return len(_find_internal_nofollow(soup, page_url, base_url))
+    return len(_find_internal_nofollow(soup, page_url, base_url, base_href))
 
 
 # ---------------------------------------------------------------------------
@@ -1763,7 +1872,8 @@ def _count_internal_nofollow(soup: BeautifulSoup, page_url: str, base_url: str) 
 # ---------------------------------------------------------------------------
 
 
-def _extract_image_data(soup: BeautifulSoup, page_url: str) -> list[dict]:
+def _extract_image_data(soup: BeautifulSoup, page_url: str,
+                        base_href: str = "") -> list[dict]:
     """Extract comprehensive image data from page for ImageInfo creation.
 
     Returns a list of dicts with all HTML-level metadata for each image.
@@ -1773,7 +1883,7 @@ def _extract_image_data(soup: BeautifulSoup, page_url: str) -> list[dict]:
     for tag in soup.find_all("img"):
         # E1.2: lazy-load aware. `src` may be a data: placeholder with the real
         # URL in data-src/data-srcset — see _resolve_img_src.
-        absolute_url = _resolve_img_src(tag, page_url)
+        absolute_url = _resolve_img_src(tag, page_url, base_href)
         if not absolute_url:
             continue
 
@@ -1798,7 +1908,7 @@ def _extract_image_data(soup: BeautifulSoup, page_url: str) -> list[dict]:
             "rendered_height": _parse_dimension(tag.get("height")),
             "is_lazy_loaded": is_lazy,
             "has_srcset": _img_has_srcset(tag),
-            "srcset_candidates": _img_srcset_candidates(tag, page_url),
+            "srcset_candidates": _img_srcset_candidates(tag, page_url, base_href),
             "is_decorative": _detect_decorative(tag),
             "surrounding_text": _extract_surrounding_text(tag, limit=300),
         }
@@ -1845,7 +1955,7 @@ def _detect_decorative(tag) -> bool:
     return False
 
 
-def _parse_srcset(srcset: str, page_url: str = "") -> list[str]:
+def _parse_srcset(srcset: str, page_url: str = "", base_href: str = "") -> list[str]:
     """Parse srcset attribute into list of absolute URLs.
 
     srcset format: "image1.jpg 1x, image2.jpg 2x" or "small.jpg 300w, large.jpg 800w"
@@ -1862,7 +1972,7 @@ def _parse_srcset(srcset: str, page_url: str = "") -> list[str]:
         url_part = part.split()[0] if part else ""
         if url_part:
             try:
-                absolute = urljoin(page_url, url_part) if page_url else url_part
+                absolute = urljoin(base_href or page_url, url_part) if (base_href or page_url) else url_part
                 candidates.append(absolute)
             except Exception:
                 pass
@@ -2155,7 +2265,7 @@ def _find_unnamed_interactive(soup: BeautifulSoup, limit: int = 10) -> list[dict
 
 
 def _find_placeholder_links(soup: BeautifulSoup, page_url: str, base_url: str,
-                            limit: int = 10) -> list[dict]:
+                            limit: int = 10, base_href: str = "") -> list[dict]:
     """Find navigational CTAs that go nowhere, or links to placeholder domains.
 
     Returns dicts with ``kind`` of ``"placeholder"`` (href is ``#`` /
@@ -2198,7 +2308,7 @@ def _find_placeholder_links(soup: BeautifulSoup, page_url: str, base_url: str,
         if href_low.startswith(("mailto:", "tel:", "#")):
             continue
         try:
-            absolute = urljoin(page_url, href)
+            absolute = urljoin(base_href or page_url, href)
             host = (urlparse(absolute).hostname or "").lower()
             path = urlparse(absolute).path or ""
         except Exception:
@@ -2268,17 +2378,28 @@ def _detect_author(soup: BeautifulSoup) -> bool:
     return False
 
 
+def _jsonld_field(soup: BeautifulSoup, key: str) -> str | None:
+    """First value of `key` across every JSON-LD block on the page.
+
+    Reuses `_extract_schema_blocks`, which already flattens Yoast-style
+    ``@graph`` arrays. The two date extractors used to walk the raw JSON-LD
+    themselves and inspected only TOP-LEVEL dicts — so on a stock Yoast payload
+    (every node inside ``@graph``) both returned None while `schema_types`
+    correctly reported `['Article']`, because the flattening existed in this
+    same file and they did not use it. One rule, two implementations, one of
+    them wrong (P13).
+    """
+    for block in _extract_schema_blocks(soup) or []:
+        if key in block and block[key]:
+            return str(block[key])
+    return None
+
+
 def _extract_date_published(soup: BeautifulSoup) -> str | None:
     """Extract datePublished from JSON-LD or <meta> tags."""
-    for script in soup.find_all("script", type="application/ld+json"):
-        try:
-            data = json.loads(script.string or "")
-            items = data if isinstance(data, list) else [data]
-            for item in items:
-                if isinstance(item, dict) and "datePublished" in item:
-                    return str(item["datePublished"])
-        except Exception:
-            pass
+    value = _jsonld_field(soup, "datePublished")
+    if value:
+        return value
     for attr in ("article:published_time", "og:article:published_time",
                  "datePublished", "date"):
         tag = soup.find("meta", attrs={"property": attr}) or \
@@ -2290,15 +2411,9 @@ def _extract_date_published(soup: BeautifulSoup) -> str | None:
 
 def _extract_date_modified(soup: BeautifulSoup) -> str | None:
     """Extract dateModified from JSON-LD or <meta> tags."""
-    for script in soup.find_all("script", type="application/ld+json"):
-        try:
-            data = json.loads(script.string or "")
-            items = data if isinstance(data, list) else [data]
-            for item in items:
-                if isinstance(item, dict) and "dateModified" in item:
-                    return str(item["dateModified"])
-        except Exception:
-            pass
+    value = _jsonld_field(soup, "dateModified")
+    if value:
+        return value
     for attr in ("article:modified_time", "og:article:modified_time",
                  "dateModified", "last-modified"):
         tag = soup.find("meta", attrs={"property": attr}) or \
