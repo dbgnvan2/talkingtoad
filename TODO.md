@@ -358,6 +358,20 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
+## Adjacent — found while fixing, deliberately not swept in (2)
+
+Both are redundant imports with no behaviour attached. Flagged rather than
+fixed, because a cleanup diff inside a correctness fix hides the fix.
+
+- [ ] **`api/services/sqlite_store.py` imports from `datetime` twice** (lines 7 and 9; line 9 is
+  a superset of line 7). Pre-existing, found while adding `before=` to `list_jobs_by_domain`
+  (Phase 4.2).
+- [ ] **`api/routers/crawl.py` has a function-local import block that re-imports module-level
+  names** (`import json`, `from urllib.parse import urlparse`, inside the WP-data endpoint
+  around line 3690). `json` became redundant when Phase 4.1 added it at module scope;
+  `urlparse` already was. `Path` in the same block is *not* redundant — the module binds
+  `Path as _PathLib` — which is why the block is left whole rather than half-cleaned.
+
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML

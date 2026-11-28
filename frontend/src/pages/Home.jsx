@@ -197,6 +197,16 @@ export default function Home() {
     setSingleError(null)
     try {
       const result = await scanPage(finalUrl)
+      // 4.1 — a scan that could not read the page returns status "failed"
+      // with a reason. Sending the operator to /results for it would show an
+      // empty dashboard for a page nobody audited: zero issues, which reads
+      // as a clean bill of health. The reason belongs in the error slot that
+      // already exists here, beside the box they typed the URL into.
+      if (result.status === 'failed' || result.page_unreadable) {
+        setSingleError(result.reason || 'The page could not be read.')
+        setSingleLoading(false)
+        return
+      }
       navigate(`/results/${result.job_id}`)
     } catch (err) {
       setSingleError(err.message || 'Scan failed')

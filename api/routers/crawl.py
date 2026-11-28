@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import json
 import logging
 import math
 from dataclasses import dataclass, field
@@ -637,6 +638,60 @@ def _rescan_is_conclusive(status_code: int) -> bool:
     if status_code in (404, 410):
         return True
     return status_code < 400
+
+
+def _unreadable_page_reason(status_code: int) -> str:
+    """Why a fetch told us nothing about the page, in the operator's words.
+
+    Editorial copy, so it lives in one place rather than inline at the call
+    site. Every branch says what the operator can do about it, because the
+    actionable difference between these is whether re-running helps.
+    """
+    # No branch for status 0. `_fetch_and_check_page` returns a JSONResponse
+    # for a failed request, with its own already-operator-facing message
+    # ("Page timed out after 30s …"), and the caller propagates that message
+    # verbatim — so a branch here would be unreachable editorial copy.
+    if status_code == 401:
+        return ("The page requires a login (HTTP 401), so nothing about its "
+                "content could be read. Scan a published URL, or connect "
+                "WordPress credentials to scan a draft.")
+    if status_code == 403:
+        return ("The server refused the request (HTTP 403). This is usually a "
+                "firewall or bot protection such as Cloudflare blocking "
+                "automated requests; the page may be perfectly fine for "
+                "visitors.")
+    if status_code == 405:
+        return ("The server rejected the request method (HTTP 405), so the "
+                "page could not be read.")
+    if status_code == 429:
+        return ("The server rate-limited the request (HTTP 429). This is "
+                "temporary — wait a few minutes and scan again.")
+    if status_code == 451:
+        return ("The server withheld the page for legal reasons (HTTP 451), "
+                "so its content could not be read.")
+    if status_code >= 500:
+        return (f"The server returned an error (HTTP {status_code}). This is "
+                "usually temporary — try again shortly.")
+    return (f"The page could not be read (HTTP {status_code}), so there is "
+            "nothing to report about its content.")
+
+
+def _message_from_error_response(resp: JSONResponse) -> str:
+    """Pull the operator-facing message back out of an `_err` JSONResponse.
+
+    `_err` is the repo's single error shape -- {"error": {"code", "message",
+    "http_status"}} -- and its message is written for a person, so storing it
+    as the job's `error_message` needs no rewording. Falls back to a generic
+    phrase only if the body is not that shape, rather than raising inside a
+    failure path.
+    """
+    try:
+        body = json.loads(bytes(resp.body).decode("utf-8"))
+        message = body["error"]["message"]
+    except Exception:
+        return "The page could not be fetched or parsed."
+    return message if isinstance(message, str) and message else (
+        "The page could not be fetched or parsed.")
 
 
 def _checks_a_single_page_scan_cannot_run() -> list[str]:
@@ -2354,7 +2409,20 @@ async def _run_single_page_scan(
                            else _IMAGE_SIZE_LIMIT_KB),
     )
     if isinstance(check, JSONResponse):
-        await store.update_job(job_id, status="failed", error_message="Fetch/parse failed")
+        # 4.1 — "Fetch/parse failed" discarded the one thing the operator
+        # needed. `_fetch_and_check_page` already composed a specific,
+        # operator-facing reason ("Page timed out after 30s — the site may be
+        # slow", "Could not sign in to WordPress to read this page: …"), and
+        # this line replaced it with a phrase that names neither the cause nor
+        # whether re-running helps. The reason is stored, so the status
+        # endpoint and Progress.jsx can show it.
+        await store.update_job(
+            job_id,
+            status="failed",
+            error_message=_message_from_error_response(check),
+            pages_crawled=0,
+            pages_total=1,
+        )
         return check
 
     page = check.page
@@ -2486,6 +2554,43 @@ async def _run_single_page_scan(
         await store.save_issues(new_issues)
     if all_images:
         await store.save_images(all_images)
+
+    # 4.1 — a page we could not READ is not a clean page. This path set
+    # status="complete", pages_crawled=1 unconditionally and never consulted
+    # `check.page_unreadable`, which `_fetch_and_check_page` sets for every 4xx
+    # that yields no issue of its own (401, 403, 405, 429, 451 …). Both sibling
+    # paths already gate on `_rescan_is_conclusive`; this one did not, so a
+    # Cloudflare block or a rate limit was stored as a successfully scanned page
+    # with no issues. A 429 is transient, which makes it the worst case: a
+    # temporary block became a permanent clean result the operator cannot tell
+    # apart from a genuinely clean page (P1).
+    #
+    # 404 and 410 stay conclusive — the page is gone, and that IS a finding.
+    if not _rescan_is_conclusive(result.status_code):
+        reason = _unreadable_page_reason(result.status_code)
+        await store.update_job(
+            job_id,
+            status="failed",
+            error_message=reason,
+            # Not 1: nothing about this page was audited. Claiming a crawled
+            # page is what let an unreadable URL render as a finished scan.
+            pages_crawled=0,
+            pages_total=1,
+            robots_txt_found=robots_found,
+            robots_txt_rules=robots_rules,
+        )
+        logger.warning("scan_page_inconclusive", extra={
+            "job_id": job_id, "url": url, "status": result.status_code,
+        })
+        return {
+            "job_id": job_id,
+            "status": "failed",
+            "url": url,
+            "page_unreadable": True,
+            "status_code": result.status_code,
+            "issues": 0,
+            "reason": reason,
+        }
 
     await store.update_job(
         job_id,
@@ -2854,10 +2959,15 @@ async def get_crawl_comparison(
         return _err("JOB_NOT_FOUND", f"No job with id {job_id}", 404)
 
     domain = urlparse(job.target_url).netloc
-    previous_jobs = await store.list_jobs_by_domain(domain, limit=2)
-
-    # Filter out the current job
-    previous = [j for j in previous_jobs if j.job_id != job_id]
+    # 4.2 — the baseline is the newest scan STRICTLY OLDER than this one. The
+    # old form asked for the newest two jobs for the domain and took whichever
+    # was not this one, with no ordering predicate: open the older of two scans
+    # and the NEWER one became the baseline, which inverts every delta and
+    # renders improvements as regressions. Asking the database for "before this
+    # scan" is the only form that cannot depend on which job you opened.
+    previous = await store.list_jobs_by_domain(domain, limit=1,
+                                               before=job.started_at)
+    previous = [j for j in previous if j.job_id != job_id]
     if not previous:
         return {"comparison_available": False, "message": "No previous crawl found for this domain."}
 

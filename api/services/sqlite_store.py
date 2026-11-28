@@ -165,6 +165,9 @@ class SQLiteJobStore:
             ("how_to_fix",         "TEXT"),
             ("extra",              "TEXT"),
             ("fixability",         "TEXT NOT NULL DEFAULT 'developer_needed'"),
+            # 4.3 — nullable, no default: an existing row has no recorded tier
+            # and must not be given one.
+            ("confidence_label",   "TEXT"),
         ]
         for col, col_type in issue_columns:
             try:
@@ -372,12 +375,31 @@ class SQLiteJobStore:
                 out.append(job)
         return out
 
-    async def list_jobs_by_domain(self, domain: str, limit: int = 10) -> list[CrawlJob]:
-        """Return completed jobs for URLs containing the given domain, newest first."""
-        async with self._db.execute(
-            "SELECT * FROM crawl_jobs WHERE target_url LIKE ? AND status = 'complete' ORDER BY started_at DESC LIMIT ?",
-            (f"%{domain}%", limit),
-        ) as cursor:
+    async def list_jobs_by_domain(self, domain: str, limit: int = 10,
+                                  before: datetime | None = None) -> list[CrawlJob]:
+        """Return completed jobs for URLs containing the given domain, newest first.
+
+        `before` restricts the result to jobs that started STRICTLY earlier than
+        the given instant. The comparison endpoint needs that: it used to ask for
+        the newest two jobs and take "the other one" as the baseline, with no
+        ordering predicate at all, so opening an older scan made a NEWER scan the
+        baseline and inverted every delta — improvements rendered as regressions
+        (4.2). "The previous scan" is a question about time, and it has to be
+        asked of the database rather than inferred from a window.
+
+        `started_at` is stored as an ISO-8601 string in a TEXT column, always
+        UTC-offset, so lexicographic ordering is chronological — the same
+        comparison `cleanup_expired_jobs` already relies on.
+        """
+        sql = ("SELECT * FROM crawl_jobs WHERE target_url LIKE ? "
+               "AND status = 'complete'")
+        params: list = [f"%{domain}%"]
+        if before is not None:
+            sql += " AND started_at < ?"
+            params.append(before.isoformat())
+        sql += " ORDER BY started_at DESC LIMIT ?"
+        params.append(limit)
+        async with self._db.execute(sql, tuple(params)) as cursor:
             rows = await cursor.fetchall()
         return [_row_to_job(dict(r)) for r in rows]
 
@@ -519,8 +541,8 @@ class SQLiteJobStore:
                 issue_id, job_id, page_id, page_url, link_id, category, severity,
                 issue_code, description, recommendation, impact, priority_rank,
                 effort, human_description, what_it_is, impact_desc, how_to_fix, extra,
-                fixability
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                fixability, confidence_label
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
@@ -2279,6 +2301,12 @@ def _issue_to_row(i: Issue) -> tuple:
         i.how_to_fix,
         json.dumps(i.extra) if i.extra else None,
         i.fixability,
+        # 4.3 — this was produced by the registry, carried through the router
+        # and never written: no column, no write, no read. Every consumer
+        # therefore received None, so report_generator.py never printed its
+        # "Evidence:" line and excel_generator.py emitted a blank column. A
+        # field computed and never rendered is evidence nobody can check (P25).
+        i.confidence_label,
     )
 
 
@@ -2315,6 +2343,10 @@ def _row_to_issue(row: dict) -> Issue:
         # silently relabel it. Same class as the image score reads above.
         fixability=(row["fixability"]
                     if row.get("fixability") is not None else "developer_needed"),
+        # No `or`: None means "no tier recorded" (a row written before 4.3),
+        # and "" would be a stored tier of empty string. Collapsing them would
+        # hide which rows predate the column.
+        confidence_label=row.get("confidence_label"),
     )
 
 

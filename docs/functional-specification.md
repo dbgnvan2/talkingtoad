@@ -2213,6 +2213,65 @@ second. Re-run the scan; stored findings are not rewritten in place.
 → `tests/test_parser_silent_drops.py` (49 cases, including an over-match guard
 per fix and a mutation check per fix).
 
+### 4.20 Scan-status honesty — a scan that learned nothing is not a finished scan (2026-11-28)
+
+Three defects, one subject: the job record, and the dashboard built from it,
+stated things the crawl had not established.
+
+**A single-page scan of an unreadable page now fails, with a reason.**
+`_fetch_and_check_page` has always computed `page_unreadable` for the 4xx
+statuses that carry no finding of their own — 401, 403, 405, 429, 451 — and both
+sibling paths gate on `_rescan_is_conclusive`. `_run_single_page_scan` consulted
+neither, and set `status="complete", pages_crawled=1` unconditionally. A
+Cloudflare block or a rate limit was therefore stored as a successfully scanned
+page with zero issues, and zero issues is what a perfect page looks like. 429 is
+the worst of them, because it is transient: a temporary block became a permanent
+clean result (P1).
+
+Such a scan now records `status="failed"`, `pages_crawled=0`, and an
+`error_message` naming the status and whether re-running helps — a 401 needs
+credentials, a 403 needs the firewall opened, a 429 needs a wait. 404 and 410
+remain **conclusive**: "this page does not exist" is an answer, and a true one,
+so those scans still complete and still produce their `BROKEN_LINK_4XX`
+finding.
+
+The reason is also no longer discarded on the way to the reader. The
+fetch-failure path wrote `error_message="Fetch/parse failed"` over a message
+that already said "Page timed out after 30s — the site may be slow", and
+`Progress.jsx` printed "The crawl failed. Please try again." over whatever was
+stored. Both now carry the specific reason; the generic sentence survives only
+as the fallback for a job that failed before any reason was recorded. On the
+home page, a failed single-page scan shows its reason in the error slot beside
+the URL box instead of opening a Results dashboard that would report zero issues
+for a page nobody read.
+
+**The comparison baseline is the previous scan.** `/comparison` asked for the
+newest two jobs for the domain and took whichever was not the one being viewed,
+with no ordering predicate at all. Open the older of two scans and the *newer*
+one became the baseline, which inverts the sign of every delta: a site that got
+worse read as improved. `list_jobs_by_domain` now takes an optional `before`,
+and the endpoint asks for the newest completed job strictly older than
+`job.started_at`. The first scan of a domain correctly has no baseline rather
+than being compared against its own future.
+
+**`confidence_label` reaches the reader.** The registry produced it, the router
+carried it, and it was written to a column that did not exist — no column, no
+write in `_issue_to_row`, no read in `_row_to_issue`. Every consumer therefore
+received `None`, so `report_generator.py`'s "Evidence: <tier>" line had never
+once been printed and `excel_generator.py`'s Confidence column was always blank
+(P25). It is now persisted, nullable with no default: `None` means "no tier was
+recorded", which is what every row written before this change honestly is, and a
+column default would have made each of them claim a tier nobody measured (P12).
+
+**Effect on existing data.** Jobs already stored as `complete` for an
+unreadable page are not rewritten; re-scan to get the honest status. Issues
+stored before this change carry `confidence_label = NULL` and print no evidence
+line, which is correct — the tier was not recorded for them.
+
+→ `tests/test_scan_status_honesty.py` (33 cases),
+`frontend/src/pages/__tests__/ScanFailureIsVisible.test.jsx` (6 cases). Each of
+the five fixes was mutation-checked: reverting it turns 2–8 of these red.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

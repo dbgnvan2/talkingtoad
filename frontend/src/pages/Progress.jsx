@@ -100,9 +100,16 @@ export default function Progress() {
             <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">{cancelError}</p>
           )}
 
+          {/* 4.1 — the status endpoint has always returned `error_message`,
+              and this element discarded it in favour of "please try again",
+              which is wrong advice for half the reasons a crawl fails: a 401
+              needs credentials, a 403 needs the firewall opened, a timeout
+              needs a slower retry. Showing the stored reason is the whole
+              point of storing it. The fallback keeps the old sentence for a
+              job that failed before any reason was recorded. */}
           {status?.status === 'failed' && (
             <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">
-              The crawl failed. Please try again.
+              {status.error_message || 'The crawl failed. Please try again.'}
             </p>
           )}
 

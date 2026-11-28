@@ -695,6 +695,10 @@ CREATE TABLE IF NOT EXISTS issues (
     how_to_fix           TEXT,
     extra                TEXT,
     fixability           TEXT NOT NULL DEFAULT 'developer_needed',
+    -- 4.3: nullable with no default. "We did not record an evidence tier" and
+    -- "the evidence tier is X" are different facts, and a DEFAULT here would
+    -- make every pre-existing row claim a tier nobody measured (P12).
+    confidence_label     TEXT,
     FOREIGN KEY (job_id) REFERENCES crawl_jobs(job_id)
 );
 
