@@ -809,11 +809,18 @@ CREATE TABLE IF NOT EXISTS images (
     is_decorative         INTEGER NOT NULL DEFAULT 0,
     surrounding_text      TEXT,
     content_hash          TEXT,
-    performance_score     REAL NOT NULL DEFAULT 100.0,
-    accessibility_score   REAL NOT NULL DEFAULT 100.0,
-    semantic_score        REAL NOT NULL DEFAULT 100.0,
-    technical_score       REAL NOT NULL DEFAULT 100.0,
-    overall_score         REAL NOT NULL DEFAULT 100.0,
+    -- Nullable, and deliberately WITHOUT a default: NULL is the only way to
+    -- say "not measured". These shipped as REAL NOT NULL DEFAULT 100.0, which
+    -- made that unsayable -- a bound None was silently stored as 100.0 by
+    -- INSERT OR REPLACE (plain INSERT raises; OR REPLACE substitutes the
+    -- default), so the AF6 fix that returns technical_score=None for an
+    -- unmeasurable image was written to the database as a perfect score.
+    -- Remediation spec 2026-11-28, items 1.2/1.3.
+    performance_score     REAL,
+    accessibility_score   REAL,
+    semantic_score        REAL,
+    technical_score       REAL,
+    overall_score         REAL,
     issues                TEXT,
     data_source           TEXT NOT NULL DEFAULT 'html_only',
     long_description      TEXT,

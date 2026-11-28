@@ -192,6 +192,8 @@ class SQLiteJobStore:
                 # Column already exists
                 pass
 
+        await self._migrate_image_score_nullability()
+
         # Performance-ledger migrations (2026-08-06 spec, PB1) — GA4 + index.
         perf_columns = [
             ("ga4_sessions_mo",             "INTEGER"),
@@ -227,6 +229,66 @@ class SQLiteJobStore:
         await self.close()
 
     # ── Job CRUD ───────────────────────────────────────────────────────────
+
+    async def _migrate_image_score_nullability(self) -> None:
+        """Drop NOT NULL/DEFAULT 100.0 from the five image score columns.
+
+        Remediation spec 2026-11-28, items 1.2/1.3. The columns shipped as
+        ``REAL NOT NULL DEFAULT 100.0``, which made "not measured"
+        unrepresentable: `save_images` uses INSERT OR REPLACE, and OR REPLACE
+        SUBSTITUTES THE COLUMN DEFAULT for a bound NULL rather than raising the
+        way a plain INSERT does. So `technical_score=None` -- returned
+        deliberately by the AF6 fix for an image whose dimensions were never
+        collected -- was written to the database as 100.0, a perfect score.
+
+        SQLite cannot drop a NOT NULL constraint with ALTER TABLE, so the table
+        is rebuilt once. Guarded by PRAGMA: a no-op on a database already
+        created from the current DDL, and it runs at most once on an old one.
+
+        The replacement table is built from the CREATE statement in ``SCHEMA``
+        rather than from a copy pasted here, so a migrated database and a fresh
+        one cannot drift apart (P13).
+
+        Existing rows keep whatever value they hold. A stored 100.0 written
+        before this migration cannot be told apart from a real 100.0 -- the
+        information was destroyed at write time and this migration does not
+        invent it. Only scans run after the migration can report "not
+        measured" truthfully.
+        """
+        async with self._db.execute("PRAGMA table_info(images)") as cur:
+            info = [dict(r) for r in await cur.fetchall()]
+        if not info:
+            return  # no images table yet; the DDL will create it correctly
+        if not any(c["name"] == "performance_score" and c["notnull"] for c in info):
+            return  # already nullable
+
+        create_stmt = _images_create_statement()
+        old_cols = [c["name"] for c in info]
+        # Copy only columns the new table also has, by name. A positional copy
+        # would silently shift every value one column left if the two
+        # definitions ever differ in width.
+        new_cols = _column_names_of(create_stmt)
+        shared = [c for c in old_cols if c in new_cols]
+        cols_sql = ", ".join(shared)
+
+        logger.info("migrating_image_score_nullability",
+                    extra={"columns_copied": len(shared)})
+        await self._db.execute("PRAGMA foreign_keys=OFF")
+        try:
+            await self._db.execute("ALTER TABLE images RENAME TO images_pre_nullable")
+            await self._db.executescript(create_stmt)
+            await self._db.execute(
+                f"INSERT INTO images ({cols_sql}) "
+                f"SELECT {cols_sql} FROM images_pre_nullable"
+            )
+            await self._db.execute("DROP TABLE images_pre_nullable")
+            await self._db.commit()
+        except Exception:
+            await self._db.rollback()
+            logger.exception("image_score_nullability_migration_failed")
+            raise
+        finally:
+            await self._db.execute("PRAGMA foreign_keys=ON")
 
     async def create_job(self, job: CrawlJob) -> None:
         await self._db.execute(
@@ -1143,35 +1205,6 @@ class SQLiteJobStore:
         await db.execute("DELETE FROM fixes WHERE job_id = ?", (job_id,))
         await db.commit()
 
-    async def get_wp_post_cache(self, urls: list[str]) -> dict[str, dict]:
-        """Return cached {url: {id, type}} entries for the given URLs."""
-        if not urls:
-            return {}
-        db = self._db
-        assert db is not None
-        placeholders = ",".join("?" * len(urls))
-        async with db.execute(
-            f"SELECT page_url, wp_post_id, wp_post_type FROM wp_post_cache WHERE page_url IN ({placeholders})",
-            urls,
-        ) as cursor:
-            rows = await cursor.fetchall()
-        return {r["page_url"]: {"id": r["wp_post_id"], "type": r["wp_post_type"]} for r in rows}
-
-    async def save_wp_post_cache(self, entries: dict[str, dict]) -> None:
-        """Persist URL→post_id mappings. Safe to call repeatedly."""
-        if not entries:
-            return
-        db = self._db
-        assert db is not None
-        await db.executemany(
-            """
-            INSERT OR REPLACE INTO wp_post_cache (page_url, wp_post_id, wp_post_type)
-            VALUES (?, ?, ?)
-            """,
-            [(url, info["id"], info["type"]) for url, info in entries.items()],
-        )
-        await db.commit()
-
     # ── Verified links ─────────────────────────────────────────────────────
 
     async def get_verified_links(self) -> list[dict]:
@@ -1530,7 +1563,13 @@ class SQLiteJobStore:
             (job_id,),
         ) as cursor:
             row = await cursor.fetchone()
-        avg_score = row[0] if row and row[0] else 100
+        # None, not 100. The AVG above is restricted to
+        # `file_size_bytes IS NOT NULL`, so a scan that collected images but
+        # weighed none -- an HTML-only scan, which is the common case -- got
+        # NULL here and reported a perfect 100. The zero-image branch above
+        # already returns None for this and cites P2/E7.4b; this is its
+        # sibling, one branch down. Remediation spec 2026-11-28, item 1.4.
+        avg_score = row[0] if row and row[0] is not None else None
         avg_load_time = row[1] if row and row[1] else 0
 
         # Total size (all images, including those analyzed during crawl)
@@ -1576,12 +1615,12 @@ class SQLiteJobStore:
             "total_images": total_images,
             "images_analyzed": images_analyzed,
             "images_with_metadata": images_with_metadata,
-            "image_health_score": round(avg_score),
+            "image_health_score": None if avg_score is None else round(avg_score),
             "by_issue": by_issue,
             "by_format": by_format,
             "total_size_kb": round(total_size_bytes / 1024) if total_size_bytes else 0,
             "avg_load_time_ms": round(avg_load_time) if avg_load_time else 0,
-            "avg_score": round(avg_score, 1),
+            "avg_score": None if avg_score is None else round(avg_score, 1),
             # E1.4 — coverage disclosure (see the zero-image branch above).
             "images_seen_total": seen_total,
             "images_collected": collected,
@@ -2051,6 +2090,39 @@ class SQLiteJobStore:
 # Row ↔ Model conversion helpers
 # ---------------------------------------------------------------------------
 
+
+def _images_create_statement() -> str:
+    """The `CREATE TABLE ... images (...)` statement out of SCHEMA.
+
+    Taken from SCHEMA rather than duplicated so the rebuilt table and a fresh
+    one are the same table.
+    """
+    marker = "CREATE TABLE IF NOT EXISTS images ("
+    start = SCHEMA.index(marker)
+    # The statement ends at the first ");" at the start of a line after it.
+    end = SCHEMA.index("\n);", start) + len("\n);")
+    return SCHEMA[start:end]
+
+
+def _column_names_of(create_stmt: str) -> set[str]:
+    """Column names declared in a CREATE TABLE statement."""
+    body = create_stmt[create_stmt.index("(") + 1:create_stmt.rindex(")")]
+    names = set()
+    for raw in body.split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("--"):
+            continue
+        # Prefix match, not token equality: `UNIQUE(job_id, url)` has no space
+        # after the keyword, so its first token is "UNIQUE(job_id," and an
+        # equality check lets a table constraint through as a column name.
+        upper = line.upper()
+        if any(upper.startswith(kw) for kw in
+               ("FOREIGN", "UNIQUE", "PRIMARY KEY (", "CHECK", "CONSTRAINT")):
+            continue
+        names.add(line.split()[0].strip(","))
+    return names
+
+
 def _row_to_job(row: dict) -> CrawlJob:
     settings_data = json.loads(row.get("settings_json") or "{}")
     return CrawlJob(
@@ -2238,7 +2310,11 @@ def _row_to_issue(row: dict) -> Issue:
         impact_desc=row.get("impact_desc") or "",
         how_to_fix=row.get("how_to_fix") or "",
         extra=extra,
-        fixability=row.get("fixability") or "developer_needed",
+        # Explicit None check, not `or`: the column is NOT NULL DEFAULT
+        # 'developer_needed', so `or` could only fire on a stored "" and would
+        # silently relabel it. Same class as the image score reads above.
+        fixability=(row["fixability"]
+                    if row.get("fixability") is not None else "developer_needed"),
     )
 
 
@@ -2253,20 +2329,6 @@ def _link_to_row(lk: Link) -> tuple:
         lk.status_code,
         int(lk.is_broken),
         int(lk.check_skipped),
-    )
-
-
-def _row_to_link(row: dict) -> Link:
-    return Link(
-        link_id=row["link_id"],
-        job_id=row["job_id"],
-        source_url=row["source_url"],
-        target_url=row["target_url"],
-        link_text=row["link_text"],
-        link_type=row["link_type"],
-        status_code=row["status_code"],
-        is_broken=bool(row["is_broken"]),
-        check_skipped=bool(row["check_skipped"]),
     )
 
 
@@ -2345,28 +2407,40 @@ def _row_to_image(row: dict) -> ImageInfo:
         page_url=row["page_url"],
         alt=row.get("alt"),
         title=row.get("title"),
-        filename=row.get("filename") or "",
-        format=row.get("format") or "unknown",
+        # `or <default>` here read a stored "" as the default, which is the
+        # same defect as the scores below in a field where it matters less.
+        # An explicit None check keeps the legacy-row behaviour (a column that
+        # predates the field is NULL and still gets the default) while letting
+        # a deliberately stored empty value survive.
+        filename=row["filename"] if row.get("filename") is not None else "",
+        format=row["format"] if row.get("format") is not None else "unknown",
         width=row.get("width"),
         height=row.get("height"),
         rendered_width=row.get("rendered_width"),
         rendered_height=row.get("rendered_height"),
         file_size_bytes=row.get("file_size_bytes"),
         load_time_ms=row.get("load_time_ms"),
-        http_status=row.get("http_status") or 0,
+        http_status=row["http_status"] if row.get("http_status") is not None else 0,
         is_lazy_loaded=bool(row.get("is_lazy_loaded")),
         has_srcset=bool(row.get("has_srcset")),
         srcset_candidates=srcset,
         is_decorative=bool(row.get("is_decorative")),
-        surrounding_text=row.get("surrounding_text") or "",
+        surrounding_text=(row["surrounding_text"]
+                          if row.get("surrounding_text") is not None else ""),
         content_hash=row.get("content_hash"),
-        performance_score=row.get("performance_score") or 100.0,
-        accessibility_score=row.get("accessibility_score") or 100.0,
-        semantic_score=row.get("semantic_score") or 100.0,
-        technical_score=row.get("technical_score") or 100.0,
-        overall_score=row.get("overall_score") or 100.0,
+        # Read what is stored. `or 100.0` could only ever fire on a genuine
+        # stored 0.0 -- the columns were NOT NULL DEFAULT 100.0, so NULL was
+        # impossible -- which inverted the worst possible score into the best
+        # one. Zero is reachable: the alt-text penalties alone reach it.
+        # Remediation spec 2026-11-28, item 1.1.
+        performance_score=row.get("performance_score"),
+        accessibility_score=row.get("accessibility_score"),
+        semantic_score=row.get("semantic_score"),
+        technical_score=row.get("technical_score"),
+        overall_score=row.get("overall_score"),
         issues=issues,
-        data_source=row.get("data_source") or "html_only",
+        data_source=(row["data_source"]
+                     if row.get("data_source") is not None else "html_only"),
         long_description=row.get("long_description"),
         geo_entities_detected=geo_entities,
         geo_location_used=row.get("geo_location_used"),

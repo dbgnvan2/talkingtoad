@@ -43,12 +43,18 @@ class ImageInfo:
     http_status: int = 0  # HTTP response status
     content_hash: str | None = None  # MD5 hash for duplicate detection
 
-    # ── Computed scores (0-100) ─────────────────────────────────────────────
-    performance_score: float = 100.0
-    accessibility_score: float = 100.0
-    semantic_score: float = 100.0
-    technical_score: float = 100.0
-    overall_score: float = 100.0
+    # ── Computed scores (0-100), or None for "not measured" ─────────────────
+    # None is a first-class value here, not an oversight. These defaulted to
+    # 100.0, so an image nobody scored claimed a perfect score, and the column
+    # behind them was NOT NULL DEFAULT 100.0, so a deliberate None was written
+    # to the database as 100.0 as well. Remediation spec 2026-11-28, item 1.2.
+    # Every consumer must handle None — see ScoreBar in ImageAnalysisPanel.jsx,
+    # which renders "not measured" rather than a zero-width bar.
+    performance_score: float | None = None
+    accessibility_score: float | None = None
+    semantic_score: float | None = None
+    technical_score: float | None = None
+    overall_score: float | None = None
 
     # ── Issue tracking ──────────────────────────────────────────────────────
     issues: list[str] = field(default_factory=list)  # Issue codes flagged for this image

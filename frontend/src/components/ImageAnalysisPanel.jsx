@@ -816,7 +816,12 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
     }
   }
 
-  const scoreColor = image.overall_score >= 80 ? 'bg-green-500' :
+  // `overall_score` may be null ("not measured"). `null >= 80` is false, so
+  // the unguarded chain painted an unmeasured image red and Math.round(null)
+  // printed 0 beside it.
+  const scoreMeasured = image.overall_score !== null && image.overall_score !== undefined
+  const scoreColor = !scoreMeasured ? 'bg-gray-300' :
+                     image.overall_score >= 80 ? 'bg-green-500' :
                      image.overall_score >= 60 ? 'bg-amber-500' : 'bg-red-500'
 
   const hasIssues = image.issues && image.issues.length > 0
@@ -858,7 +863,11 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
           </p>
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             <span className={`w-3 h-3 rounded-full ${scoreColor}`} />
-            <span className="text-lg font-black text-gray-800">{Math.round(image.overall_score)}</span>
+            <span className={scoreMeasured
+                ? "text-lg font-black text-gray-800"
+                : "text-xs font-bold text-gray-400"}>
+              {scoreMeasured ? Math.round(image.overall_score) : 'not scored'}
+            </span>
             {isPartialAnalysis && (
               <span className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded font-bold" title="Partial analysis - not all checks run">
                 {dataSource === 'html_only' ? 'HTML' : 'CRAWL'}
@@ -1012,18 +1021,12 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
           <div>
             <p className="text-xs font-black text-gray-400 uppercase tracking-widest mb-2">Score Breakdown</p>
             <div className="grid grid-cols-2 gap-2">
+              {/* AF6 and the 2026-11-28 remediation: any of these may be null,
+                  meaning the component was never measured. ScoreBar renders
+                  that case itself, so the four read alike here. */}
               <ScoreBar label="Performance" score={image.performance_score} />
               <ScoreBar label="Accessibility" score={image.accessibility_score} />
-              {/* AF6: null means the dimensions were never measured (the scan is
-                  HEAD-only). Drawing a 0 bar reads as "terrible" for something
-                  we never looked at. */}
-              {image.technical_score === null || image.technical_score === undefined ? (
-                <div className="flex items-center justify-between text-xs text-gray-400 py-1">
-                  <span>Technical</span><span>not measured</span>
-                </div>
-              ) : (
-                <ScoreBar label="Technical" score={image.technical_score} />
-              )}
+              <ScoreBar label="Technical" score={image.technical_score} />
               <ScoreBar label="Semantic" score={image.semantic_score} />
             </div>
           </div>
@@ -1204,6 +1207,19 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
 }
 
 function ScoreBar({ label, score }) {
+  // null/undefined means the component was never measured. Falling through to
+  // the bar would render it as a red zero, because `null >= 80` is false and
+  // `Math.round(null)` is 0 — "not measured" drawn as "terrible" (P31). The
+  // AF6 fix made this case reachable for Technical; the 2026-11-28
+  // remediation makes it reachable for Performance and Semantic too, so the
+  // check belongs here rather than at each call site.
+  if (score === null || score === undefined) {
+    return (
+      <div className="flex items-center justify-between text-xs text-gray-400 py-1">
+        <span>{label}</span><span>not measured</span>
+      </div>
+    )
+  }
   const color = score >= 80 ? 'bg-green-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500'
   return (
     <div>

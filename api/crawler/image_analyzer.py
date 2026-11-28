@@ -504,7 +504,12 @@ def _calculate_scores(img: ImageInfo, issues: list[Issue], cfg: dict) -> dict:
             perf -= 10
         perf = max(0, perf)
     else:
-        perf = 0  # No data = no score
+        # None, not 0 -- the same rule the technical branch below already
+        # applies (AF6). An image whose size was never fetched has no
+        # performance score, and 0 draws a failing bar for something nobody
+        # measured (P31). These two branches sat three lines apart stating
+        # opposite rules. Remediation spec 2026-11-28, item 1.5.
+        perf = None
 
     # Accessibility score - always calculable (based on alt text)
     access = 100
@@ -543,31 +548,36 @@ def _calculate_scores(img: ImageInfo, issues: list[Issue], cfg: dict) -> dict:
         # Tests: tests/test_image_scores.py
         tech = None
 
-    # Semantic score - defaults to 100 (placeholder for AI analysis)
-    # Will be updated when AI analysis is run
-    semantic = 100
+    # Semantic is NOT measured at scan time. It is set only when AI image
+    # analysis runs -- api/routers/crawl.py assigns image.semantic_score from
+    # the analyser's result. It was hardcoded to 100 here and then given its
+    # full 0.20 weight unconditionally, which put a floor under every image:
+    # measured 2026-11-28, the worst image this function can describe scored
+    # 23.0 out of 100. Remediation spec 2026-11-28, item 1.6.
+    semantic = None
 
-    # Overall weighted score - only include scores where we have data
-    # Accessibility (30%) - always included
-    # Performance (30%) - only if we have file size/load time data
-    # Semantic (20%) - always 100 for now (placeholder)
-    # Technical (20%) - only if we have dimensions
-    weights = [0.30]  # Accessibility always included
-    scores = [access]
-
-    if has_perf_data:
-        weights.append(0.30)
-        scores.append(perf)
-
-    weights.append(0.20)  # Semantic always included (100 by default)
-    scores.append(semantic)
-
-    if has_tech_data:
-        weights.append(0.20)
-        scores.append(tech)
-
-    total_weight = sum(weights)
-    overall = sum(w * s for w, s in zip(weights, scores)) / total_weight if total_weight > 0 else 0
+    # Overall weighted score -- MEASURED COMPONENTS ONLY, renormalised over
+    # whatever was measured. Accessibility is always calculable (it is derived
+    # from alt text, which is always present or always absent), so there is
+    # always at least one component and `overall` is never None in practice.
+    #
+    # Renormalising rather than treating an unmeasured component as 0 is the
+    # same choice the previous code made for performance and technical; the
+    # only change is that semantic now follows the same rule instead of being
+    # exempt from it.
+    components = (
+        (0.30, access),     # accessibility — always measured
+        (0.30, perf),       # performance   — needs file_size_bytes
+        (0.20, semantic),   # semantic      — needs AI analysis
+        (0.20, tech),       # technical     — needs width/height
+    )
+    measured = [(w, sc) for w, sc in components if sc is not None]
+    total_weight = sum(w for w, _ in measured)
+    overall = (
+        sum(w * sc for w, sc in measured) / total_weight
+        if total_weight > 0
+        else None
+    )
 
     return {
         "performance_score": perf,

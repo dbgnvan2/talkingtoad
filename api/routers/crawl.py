@@ -4026,9 +4026,18 @@ async def export_ai_analysis_pdf(
             pdf.cell(0, 8, f'{idx}. {filename}', ln=True)
 
             pdf.set_font('Arial', '', 9)
-            sem_score = int(img.semantic_score)
-            overall_score = int(img.overall_score)
-            pdf.cell(0, 6, f'   Semantic: {sem_score}/100  Overall: {overall_score}/100', ln=True)
+            # A score may be None ("not measured") since the 2026-11-28
+            # remediation; int(None) raises, and printing 0 would state a
+            # measurement that was never taken.
+            def _score_text(value) -> str:
+                return "not measured" if value is None else f"{int(value)}/100"
+
+            pdf.cell(
+                0, 6,
+                f'   Semantic: {_score_text(img.semantic_score)}  '
+                f'Overall: {_score_text(img.overall_score)}',
+                ln=True,
+            )
 
             alt_text = clean_text(img.alt or "(none)")[:80]
             pdf.cell(0, 6, f'   Alt: {alt_text}', ln=True)
