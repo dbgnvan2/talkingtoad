@@ -18,6 +18,7 @@ import asyncio
 import logging
 import re
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -86,12 +87,28 @@ async def detect_seo_plugin(wp: WPClient) -> str | None:
 # URL → WP post resolution
 # ---------------------------------------------------------------------------
 
+class OrphanedMediaResult(NamedTuple):
+    """What the orphan comparison found, and the population it compared against.
+
+    ``total_media`` exists because the Orphaned Images tab shows "Total WP
+    Media" and "In Use" beside the orphan count, and before 2026-11-29 it
+    computed both from the orphan list alone — which can only ever yield
+    ``count`` and ``0``. The library size is already in hand here
+    (``len(wp_media)``); returning only the orphans threw it away and left the
+    UI to invent it (P31). Spec: §4.26 of docs/functional-specification.md.
+    """
+
+    orphaned: list[dict]
+    total_media: int
+
+
 async def find_orphaned_media(
     wp: WPClient,
     job_id: str,
     store: SQLiteJobStore
-) -> list[dict]:
-    """Return a list of media items from WordPress not found in the crawl.
+) -> OrphanedMediaResult:
+    """Return the media items from WordPress not found in the crawl, and the
+    size of the library they were drawn from.
 
     Compares WP Media Library against all image URLs found on crawled pages.
     Handles WordPress size variants (e.g. -600x403.jpg) in both directions:
@@ -106,7 +123,9 @@ async def find_orphaned_media(
     # 1. Fetch all media from WordPress
     wp_media = await wp.list_media()
     if not wp_media:
-        return []
+        # An empty library genuinely has nothing in it: 0 is a measurement
+        # here, not a default.
+        return OrphanedMediaResult(orphaned=[], total_media=0)
 
     # 2. Fetch all image URLs found during the crawl
     pages = await store.get_pages(job_id)
@@ -164,7 +183,7 @@ async def find_orphaned_media(
             "admin_url": f"{wp.site_url.rstrip('/')}/wp-admin/post.php?post={item.get('id')}&action=edit",
         })
 
-    return orphans
+    return OrphanedMediaResult(orphaned=orphans, total_media=len(wp_media))
 
 
 async def find_post_by_url(wp: WPClient, page_url: str) -> dict | None:
@@ -501,6 +520,7 @@ __all__ = [
     # Plugin detection
     "detect_seo_plugin",
     # Post resolution
+    "OrphanedMediaResult",
     "find_orphaned_media",
     "find_post_by_url",
     # Values

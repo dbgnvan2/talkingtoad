@@ -358,9 +358,9 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (2)
+## Adjacent — found while fixing, deliberately not swept in (3)
 
-Both are redundant imports with no behaviour attached. Flagged rather than
+Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 - [ ] **`api/services/sqlite_store.py` imports from `datetime` twice** (lines 7 and 9; line 9 is
@@ -371,6 +371,20 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   around line 3690). `json` became redundant when Phase 4.1 added it at module scope;
   `urlparse` already was. `Path` in the same block is *not* redundant — the module binds
   `Path as _PathLib` — which is why the block is left whole rather than half-cleaned.
+
+- [ ] **`create_job`'s INSERT is a fixed column list, and silently drops nine model fields**
+  (`api/services/sqlite_store.py`). A `CrawlJob` constructed with `phase`, `orphan_detection`,
+  `robots_txt_found`, `sitemap_found`, `sitemap_url_count`, `external_links_total`,
+  `external_links_checked`, `executive_summary` or `llms_txt_custom` set comes back from the
+  store with all nine at their defaults, with no error. `update_job`'s allowlist does persist
+  them. **No production read path is affected today:** both callers
+  (`api/routers/crawl.py:1229`, `:2383`) pass none of the nine on the model and write what they
+  need through `update_job` immediately afterwards, each with a comment saying why. Found while
+  building a fixture for the orphaned-media tiles (2026-11-29), where constructing the job
+  fully formed produced a job with `orphan_detection=None` and sent the request past its
+  coverage check. Left as it is: making the INSERT dynamic touches the store's hottest write
+  path and belongs in its own micro-spec, and the silent-drop class is what §4.23 (N1/N2) is
+  about — this is the write-side half of it.
 
 ## Parked — needs a decision, not a fix (9)
 

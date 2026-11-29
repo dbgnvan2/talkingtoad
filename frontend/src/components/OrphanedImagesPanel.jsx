@@ -79,29 +79,37 @@ export default function OrphanedImagesPanel({ jobId, domain }) {
         <div className="space-y-4">
           {/* Stats bar */}
           <div className="grid grid-cols-3 gap-4">
-            {/* Phase 7.3: these two read `orphaned_media`, a key this endpoint
-                never returns, so the expressions collapsed and "Total WP Media"
-                showed the ORPHAN count while "In Use" rendered a NEGATIVE
-                number. The key is corrected here, which removes the negative.
-                Both tiles are still wrong — with the key right the arithmetic
-                reduces to `data.count` and `0`, because the response carries no
-                library total to compute them from. That is a fabricated
-                measurement (P31) and a separate defect from the three in the
-                approved Phase 7 spec; CLAUDE.md reserves changes to how data is
-                displayed for the owner, so it is specified for approval in
-                docs/pending/2026-11-29_orphaned-media-tiles.md rather than
-                fixed silently here. */}
+            {/* Two of these three tiles are the library total and its
+                complement, and until 2026-11-29 both were derived from the
+                orphan list alone — which can only yield `count` and `0`. Worse
+                before Phase 7.3: the list key was wrong, so "Total WP Media"
+                showed the ORPHAN count and "In Use" rendered a NEGATIVE number.
+                The endpoint now serves `total_media`. Where it does not — the
+                partial-coverage path never contacts WordPress, so no total is
+                knowable — absence is shown as absence rather than computed
+                from what is missing (P31), the same rule the unmeasured AI
+                scores follow in §4.21. */}
             <div className="bg-white p-4 rounded-xl border border-gray-200 text-center">
-              <p className="text-2xl font-bold text-gray-800">{data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || data.count}</p>
+              <p className="text-2xl font-bold text-gray-800">
+                {typeof data.total_media === 'number' ? data.total_media : '—'}
+              </p>
               <p className="text-xs text-gray-500 uppercase font-bold">Total WP Media</p>
+              {typeof data.total_media !== 'number' && (
+                <p className="text-[10px] text-gray-400 mt-1 normal-case font-normal">not reported by this scan</p>
+              )}
             </div>
             <div className="bg-white p-4 rounded-xl border border-red-200 text-center">
               <p className="text-2xl font-bold text-red-600">{data.count}</p>
               <p className="text-xs text-red-500 uppercase font-bold">Orphaned</p>
             </div>
             <div className="bg-white p-4 rounded-xl border border-green-200 text-center">
-              <p className="text-2xl font-bold text-green-600">{(data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || 0) - data.count}</p>
+              <p className="text-2xl font-bold text-green-600">
+                {typeof data.total_media === 'number' ? data.total_media - data.count : '—'}
+              </p>
               <p className="text-xs text-green-500 uppercase font-bold">In Use</p>
+              {typeof data.total_media !== 'number' && (
+                <p className="text-[10px] text-gray-400 mt-1 normal-case font-normal">not reported by this scan</p>
+              )}
             </div>
           </div>
 

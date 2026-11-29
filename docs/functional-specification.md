@@ -2531,9 +2531,9 @@ request/response model name is ever defined twice under `api/routers/`.
 **7.3 — the panels read the key that is served.** Two called `.map` on it
 unguarded, so the tab threw as soon as a site actually had an orphan; the third
 was guarded with `|| []` and showed an empty list instead. Its stat tiles were
-worse than empty: see the open item in `docs/pending/`, because correcting the
-key does not make them true and `CLAUDE.md` reserves changes to how data is
-displayed for the owner.
+worse than empty: correcting the key does not make them true, and `CLAUDE.md`
+reserves changes to how data is displayed for the owner, so Phase 7 stopped at
+the key and the tiles were raised separately — §4.26.
 
 **The mechanism, which matters more than the three instances.** All three
 survived because `.catch(() => setData({ pages: [] }))` renders a rejected
@@ -2557,6 +2557,53 @@ a contract stays green while either side drifts, which is how three of these
 shipped at once. Two existing frontend tests had done exactly that: one asserted
 `broken_url`, pinning the defect in place, and the other checked only the
 response, so it never saw the wrong field name at all.
+
+### 4.26 A stat tile never computes a number from a field that is absent (2026-11-29)
+
+The Orphaned Images tab renders three tiles — **Total WP Media**, **Orphaned**,
+**In Use**. Only the middle one was real.
+
+```jsx
+Total WP Media: {data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || data.count}
+Orphaned:       {data.count}
+In Use:         {(data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || 0) - data.count}
+```
+
+`GET /api/fixes/orphaned-media/{job_id}` returned `{orphaned, count, coverage}`.
+No library total was in it, so the first expression reduced to
+`len + (count - len)` = `count`, and the third to `0`. A site with 400 media
+files and 7 orphans read **"Total WP Media 7 / Orphaned 7 / In Use 0"**: the
+operator is told their media library holds exactly as many images as are unused,
+and that none are in use. Before §4.25 corrected the list key it was worse — the
+arithmetic ran on `undefined` and **In Use** rendered a negative number.
+
+This is **P31**, absence presented as measurement, and the arithmetic is what
+made it invisible: an expression long enough to look like a calculation is read
+as one, where a blank would have been questioned.
+
+**The number was already in hand.** `find_orphaned_media()` opens with
+`wp_media = await wp.list_media()` and then discards everything but the orphans.
+It now returns an `OrphanedMediaResult(orphaned, total_media)` — a named pair, so
+neither the field nor the reason it exists can be lost at the one call site — and
+the endpoint serves `{orphaned, count, total_media, coverage}`. The tiles read
+`total_media` and `total_media - count`.
+
+**Where the total is not knowable, it is not computed.** The partial-coverage
+path returns before contacting WordPress, so it has no total and omits the field
+rather than sending `0`; an empty library returns `total_media=0`, which *is* a
+measurement. A response carrying no `total_media` renders an em dash and "not
+reported by this scan" — the same disclosure rule the unmeasured AI scores
+follow in §4.21.
+
+> **A tile never computes a number from a field that is absent.** The rule is
+> wider than this defect: any derived display value whose inputs are optional
+> must check for them, and show absence as absence.
+
+→ `tests/test_orphaned_media_router.py::TestTheLibraryTotal` (4 cases) and
+`frontend/src/components/__tests__/DeadUiContracts.test.jsx` (2 further cases).
+The adversarial one is `test_total_media_is_not_the_orphan_count`: the defect's
+signature is `total == count`, which a fixture of 7 orphans in a 7-item library
+cannot tell apart from a correct answer, so the fixture is 400 and 7.
 
 ## 5. Fix capabilities
 

@@ -72,11 +72,22 @@ async def get_orphaned_media_endpoint(
 
     try:
         async with WPClient.from_credentials_file(_CREDS_PATH) as wp:
-            orphans = await find_orphaned_media(wp, job_id, store)
+            found = await find_orphaned_media(wp, job_id, store)
     except WPAuthError as exc:
         return _err("WP_AUTH_FAILED", str(exc), 401)
     except Exception as exc:
         logger.exception("orphaned_media_failed", extra={"job_id": job_id})
         return _err("ORPHANED_MEDIA_FAILED", str(exc), 500)
 
-    return {"orphaned": orphans, "count": len(orphans), "coverage": coverage}
+    # `total_media` (2026-11-29) is the size of the WP Media Library the
+    # orphans were drawn from. The tab's "Total WP Media" and "In Use" tiles
+    # need it; without it they could only be derived from the orphan list,
+    # which makes them `count` and `0` (P31). The partial-coverage return above
+    # deliberately omits the key: that path never contacts WordPress, so no
+    # total is knowable, and the UI shows absence rather than a number.
+    return {
+        "orphaned": found.orphaned,
+        "count": len(found.orphaned),
+        "total_media": found.total_media,
+        "coverage": coverage,
+    }

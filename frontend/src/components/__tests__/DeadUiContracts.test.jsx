@@ -98,3 +98,58 @@ describe('OrphanedImagesPanel: the list key the endpoint actually returns', () =
       screen.getByText(/all wordpress media images are referenced/i)).toBeInTheDocument())
   })
 })
+
+describe('OrphanedImagesPanel: the stat tiles never compute from an absent field', () => {
+  beforeEach(() => global.fetch.mockReset())
+
+  const scan = () => fireEvent.click(
+    screen.getByRole('button', { name: /scan media library/i }))
+
+  // Spec: §4.26 of docs/functional-specification.md
+  //
+  // The adversarial case. The defect's signature was `total === count` with
+  // `In Use` at 0, which a 7-of-7 fixture cannot distinguish from a correct
+  // render. 400 and 7 can: a tile wired back to the orphan list would show
+  // 7 and 0 here, and both assertions below would fail.
+  it('reads the library total from `total_media` and derives In Use from it', async () => {
+    global.fetch.mockImplementation(() => mockFetchResponse({
+      orphaned: [{ id: 1, url: 'https://x/unused-1.jpg', filename: 'unused-1.jpg' }],
+      count: 7,
+      total_media: 400,
+      coverage: { status: 'complete', pages_analysed: 10, pages_out_of_scope: 0 },
+    }))
+
+    renderWithProviders(<OrphanedImagesPanel jobId="job1" />)
+    scan()
+
+    await waitFor(() => expect(screen.getByText('400')).toBeInTheDocument())
+    expect(screen.getByText('393')).toBeInTheDocument()       // 400 - 7, not 0
+    expect(screen.getByText('7')).toBeInTheDocument()         // the orphan tile
+    expect(screen.queryByText(/not reported by this scan/i)).not.toBeInTheDocument()
+  })
+
+  it('shows an em dash and says the total was not reported when it is absent', async () => {
+    // `total_media` is absent from any response an older build serves, and
+    // from any future path that cannot reach the media library. Rendering 0,
+    // or borrowing the orphan count, would be absence presented as
+    // measurement (P31). (The partial-coverage path cannot produce a total
+    // either, but it replaces the tiles with its own disclosure, so this
+    // test uses a complete scan whose response simply has no total.)
+    global.fetch.mockImplementation(() => mockFetchResponse({
+      orphaned: Array.from({ length: 7 }, (_, i) => (
+        { id: i + 1, url: `https://x/unused-${i + 1}.jpg`, filename: `unused-${i + 1}.jpg` })),
+      count: 7,
+      coverage: { status: 'complete', pages_analysed: 10, pages_out_of_scope: 0 },
+    }))
+
+    renderWithProviders(<OrphanedImagesPanel jobId="job1" />)
+    scan()
+
+    await waitFor(() => expect(screen.getAllByText('\u2014')).toHaveLength(2))
+    expect(screen.getAllByText(/not reported by this scan/i)).toHaveLength(2)
+    // The orphan count must not be borrowed as the total, and the complement
+    // must not fall back to 0.
+    expect(screen.getAllByText('7')).toHaveLength(1)
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
+  })
+})
