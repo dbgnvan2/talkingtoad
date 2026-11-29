@@ -30,18 +30,6 @@ class UpdateImageMetaBody(BaseModel):
     wp_credentials: WPCredentials | None = None
 
 
-class MarkAnchorFixedRequest(BaseModel):
-    job_id: str
-    page_url: str
-    link_href: str
-
-
-class MarkAnchorFixedResponse(BaseModel):
-    success: bool
-    remaining: int
-    error: str | None = None
-
-
 class VerifyResult(BaseModel):
     url: str
     previous_status: int | None = None
@@ -57,29 +45,6 @@ class VerifyBrokenLinksResponse(BaseModel):
     still_broken: int
     errors: int
     results: list[VerifyResult]
-
-
-class MarkBrokenLinkFixedRequest(BaseModel):
-    job_id: str
-    source_url: str
-    target_url: str
-
-
-class MarkBrokenLinkFixedResponse(BaseModel):
-    success: bool
-    remaining: int
-    error: str | None = None
-
-
-class MarkIssueFixedRequest(BaseModel):
-    job_id: str
-    page_url: str
-    issue_code: str
-
-
-class MarkIssueFixedResponse(BaseModel):
-    success: bool
-    error: str | None = None
 
 
 # ── Helper Functions ──────────────────────────────────────────────────────

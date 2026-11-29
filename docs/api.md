@@ -82,12 +82,13 @@ same doc's §9 verification matrix.
 | POST | `/api/fixes/generate/{job_id}` | Connect to WordPress, generate proposed fixes from crawl issues. |
 | GET | `/api/fixes/{job_id}` | List all fixes for a job (pending, approved, applied, skipped, failed). |
 | DELETE | `/api/fixes/media/{media_id}?force=true` | Permanently delete a media item from WordPress. |
-| GET | `/api/fixes/orphaned-media/{job_id}` | List WordPress media items not found in the crawl. |
+| GET | `/api/fixes/orphaned-media/{job_id}` | List WordPress media items not found in the crawl. Returns `{orphaned: [...], count, coverage}` — the list key is **`orphaned`**, not `orphaned_media`; three panels read the latter until 2026-11-29 (§4.25) and showed nothing. `coverage.status` must be `complete` for the result to mean anything: an image used only on an unfetched page cannot be told apart from an unused one. |
 | GET | `/api/fixes/orphaned-media/{job_id}/csv` | Download orphaned media list as a CSV file. |
 | POST | `/api/fixes/update-image-meta?image_url={url}&alt_text={txt}` | Update alt text, title, or caption for a WordPress media item. |
 | POST | `/api/fixes/optimize-image?job_id={id}&image_url={url}&new_filename={name}` | Download, optimize, rename, and replace an image across all WP posts. |
 | PATCH | `/api/fixes/{fix_id}` | Update a single fix — change `proposed_value` or `status`. |
-| POST | `/api/fixes/mark-anchor-fixed` | Mark a single empty-anchor link as fixed. Removes from the issue's anchor list; deletes issue when none remain. |
+| POST | `/api/fixes/mark-anchor-fixed` | Mark a single empty-anchor link as fixed. Body `{job_id, page_url, anchor_href}` — the field is **`anchor_href`**; `api.js` sent `link_href` until 2026-11-29 (§4.25) and every call was a 422. Removes from the issue's anchor list; deletes issue when none remain. |
+| POST | `/api/fixes/mark-broken-link-fixed` | Mark every broken-link issue for one target as fixed. Body `{job_id, target_url}` — the field is **`target_url`**; `api.js` sent `broken_url` until 2026-11-29 (§4.25). Returns `{success, deleted}`. |
 | POST | `/api/fixes/apply/{job_id}` | Apply all approved fixes to WordPress. Stops on first failure. |
 | DELETE | `/api/fixes/{job_id}` | Delete all fixes for a job (to regenerate from scratch). |
 
@@ -655,7 +656,7 @@ The `security` category always runs regardless of toggles.
 
 `GET /api/crawl/{job_id}/pages/issues?url=…` additionally returns an `agent_issues` array — `[{ "code", "severity", "category", "tier" }]` — listing the agent-relevant issues on that page, where `tier` is the confidence label (falling back to severity).
 
-`GET /api/crawl/{job_id}/pages` returns each page with `url`, `status_code`, `issue_counts`, and `citability_grade` — a per-page 0–100 GEO/AI-citability rollup (`100 − Σ impact of the page's charged ai_readiness issues`, cluster-suppression applied, no per-category cap). The same value is on each `/page-priority` row. Surfaced in the UI as the `CitabilityBadge` column (green ≥ 70 / amber ≥ 40 / red).
+`GET /api/crawl/{job_id}/pages` accepts `limit` in **1–200** (raised from 100 on 2026-11-29, §4.25: `ByPagePanel` requests 200, and at `le=100` every By Page call was a 422 the panel rendered as "no crawled pages"). It returns each page with `url`, `status_code`, `issue_counts`, and `citability_grade` — a per-page 0–100 GEO/AI-citability rollup (`100 − Σ impact of the page's charged ai_readiness issues`, cluster-suppression applied, no per-category cap). The same value is on each `/page-priority` row. Surfaced in the UI as the `CitabilityBadge` column (green ≥ 70 / amber ≥ 40 / red).
 
 The `robots_txt` and `sitemap` objects are included in the summary when discovery data is available. Both may be `null` if the crawl has not yet completed the discovery phase.
 

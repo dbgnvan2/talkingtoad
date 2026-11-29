@@ -3,6 +3,7 @@ import { getResultsByCategory } from '../api.js'
 import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
 import Spinner from './Spinner.jsx'
+import PanelError from './PanelError.jsx'
 import { getIssueHelp } from '../data/issueHelp.js'
 import GEOReportPanel from './GEOReportPanel.jsx'
 
@@ -100,14 +101,18 @@ const ISSUE_GROUPS = {
 
 export default function AIReadinessPanel({ jobId, domain, onPageClick, onShowHelp }) {
   const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
   const [expandedCode, setExpandedCode] = useState(null)
   const [selectedIssue, setSelectedIssue] = useState(null)
 
   useEffect(() => {
     setData(null)
+    setError(null)
+    // Phase 7: see ByPagePanel. A tab that cannot load its findings must not
+    // render as a site with no AI-readiness findings.
     getResultsByCategory(jobId, 'ai_readiness')
       .then(setData)
-      .catch(() => setData({ issues: [] }))
+      .catch(setError)
   }, [jobId])
 
   const groups = useMemo(() => {
@@ -137,6 +142,10 @@ export default function AIReadinessPanel({ jobId, domain, onPageClick, onShowHel
 
     return grouped
   }, [data])
+
+  if (error) {
+    return <PanelError what="the AI-readiness findings" error={error} />
+  }
 
   if (!data) {
     return (

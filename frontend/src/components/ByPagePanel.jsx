@@ -1,15 +1,26 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { getPages } from '../api.js'
 import Spinner from './Spinner.jsx'
+import PanelError from './PanelError.jsx'
 import CitabilityBadge from './CitabilityBadge.jsx'
 
 export default function ByPagePanel({ jobId, domain, onPageClick }) {
   const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
 
-  useEffect(() => {
-    getPages(jobId, { limit: 200 }).then(setData).catch(() => setData({ pages: [] }))
+  // Phase 7.1: the old handler was `.catch(() => setData({ pages: [] }))`, and
+  // the request it wrapped was a 422 on every call — so this tab reported "no
+  // crawled pages" for every job ever scanned, and looked exactly like a site
+  // with nothing on it. A rejected request now says so.
+  const load = useCallback(() => {
+    setError(null)
+    setData(null)
+    getPages(jobId, { limit: 200 }).then(setData).catch(setError)
   }, [jobId])
 
+  useEffect(() => { load() }, [load])
+
+  if (error) return <PanelError what="the crawled page list" error={error} onRetry={load} />
   if (!data) return <Spinner />
 
   // P5.3: the level can empty a page's findings, and a row with every badge

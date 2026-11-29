@@ -2497,6 +2497,67 @@ reporting a clean sweep.
 → `tests/test_ssrf_guard_class.py` (15 cases; eight landed red for the async
 holes, three more for the advisor). `docs/thresholds.md` carries the depth bound.
 
+### 4.25 Three dead UI contracts, and the mechanism that hid them (2026-11-29)
+
+Three request/response mismatches, each of which made a shipped feature do
+nothing. None was a crash, and that is the point: every one of them rendered as
+a plausible, reassuring empty result.
+
+| # | The disagreement | What the operator saw |
+|---|---|---|
+| 7.1 | `GET /{job_id}/pages` capped `limit` at 100; `ByPagePanel` requested 200 | **"No crawled pages" on the By Page tab, for every job ever scanned** |
+| 7.2 | `api.js` sent `broken_url` and `link_href`; the models require `target_url` and `anchor_href` | "Mark as fixed" did nothing, with no error |
+| 7.3 | the orphaned-media endpoint returns `orphaned`; three panels read `orphaned_media` | an empty orphan list, a mislabelled count, and a **negative** "In Use" figure |
+
+**7.1 — the cap is raised to 200, on the owner's decision** (§11.2 of the
+remediation spec offered both directions; the recommendation was to lower the UI
+request and page through, and the owner chose to raise the cap: the By Page tab
+is a whole-site overview and paging it defeats its purpose). The bound itself
+stays — it is what keeps a response size bounded — and the test asserts
+`cap >= the limit the JSX actually asks for`, read from both sources, so neither
+side can drift from the other again.
+
+**7.2 — the frontend moves, and the reason it was wrong is deleted with it.**
+`fixes_shared.py` and `link_router.py` each defined `MarkAnchorFixedRequest`,
+`MarkBrokenLinkFixedRequest` and `MarkIssueFixedRequest`. The router's own
+definitions win; the shared copies were imported by nothing — and named their
+fields **differently** (`link_href` against `anchor_href`, an extra required
+`source_url`, `issue_code` against `issue_codes`). `api.js` had been written
+against the dead copy. A duplicate request model is not untidiness; it is a
+second, silent answer to "what does this endpoint accept", and the frontend
+picked the wrong one. All six dead models are removed, and a test fails if any
+request/response model name is ever defined twice under `api/routers/`.
+
+**7.3 — the panels read the key that is served.** Two called `.map` on it
+unguarded, so the tab threw as soon as a site actually had an orphan; the third
+was guarded with `|| []` and showed an empty list instead. Its stat tiles were
+worse than empty: see the open item in `docs/pending/`, because correcting the
+key does not make them true and `CLAUDE.md` reserves changes to how data is
+displayed for the owner.
+
+**The mechanism, which matters more than the three instances.** All three
+survived because `.catch(() => setData({ pages: [] }))` renders a rejected
+request as a result — and an empty result is what a clean site looks like. A UI
+that cannot tell "nothing to report" from "the request was refused" will hide
+the next one of these exactly as well. Four panels that fabricated an empty data
+set on failure — By Page, Category, Severity and AI-Readiness — now render
+`PanelError`, which states that the request failed, shows the server's reason,
+and makes no claim about the site. `CLAUDE.md`'s React rule already required
+this ("explicit loading/error states for every API call"); "no data" is not one.
+
+Two summary widgets (`Top10Pages`, `TopPriorityGroups`) return `null` on
+failure. They are left as they are: a widget that disappears asserts nothing
+false, where a panel announcing an empty crawl does.
+
+→ `tests/test_dead_ui_contracts.py` (15 cases; 10 landed red) and
+`frontend/src/components/__tests__/DeadUiContracts.test.jsx` (5 cases; 3 red).
+The backend tests read the **frontend** source for the limit it sends and the
+keys it reads, then assert the API agrees — a test that hardcodes both sides of
+a contract stays green while either side drifts, which is how three of these
+shipped at once. Two existing frontend tests had done exactly that: one asserted
+`broken_url`, pinning the defect in place, and the other checked only the
+response, so it never saw the wrong field name at all.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

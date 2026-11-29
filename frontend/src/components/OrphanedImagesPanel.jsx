@@ -79,8 +79,20 @@ export default function OrphanedImagesPanel({ jobId, domain }) {
         <div className="space-y-4">
           {/* Stats bar */}
           <div className="grid grid-cols-3 gap-4">
+            {/* Phase 7.3: these two read `orphaned_media`, a key this endpoint
+                never returns, so the expressions collapsed and "Total WP Media"
+                showed the ORPHAN count while "In Use" rendered a NEGATIVE
+                number. The key is corrected here, which removes the negative.
+                Both tiles are still wrong — with the key right the arithmetic
+                reduces to `data.count` and `0`, because the response carries no
+                library total to compute them from. That is a fabricated
+                measurement (P31) and a separate defect from the three in the
+                approved Phase 7 spec; CLAUDE.md reserves changes to how data is
+                displayed for the owner, so it is specified for approval in
+                docs/pending/2026-11-29_orphaned-media-tiles.md rather than
+                fixed silently here. */}
             <div className="bg-white p-4 rounded-xl border border-gray-200 text-center">
-              <p className="text-2xl font-bold text-gray-800">{data.orphaned_media?.length + (data.count - (data.orphaned_media?.length || 0)) || data.count}</p>
+              <p className="text-2xl font-bold text-gray-800">{data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || data.count}</p>
               <p className="text-xs text-gray-500 uppercase font-bold">Total WP Media</p>
             </div>
             <div className="bg-white p-4 rounded-xl border border-red-200 text-center">
@@ -88,7 +100,7 @@ export default function OrphanedImagesPanel({ jobId, domain }) {
               <p className="text-xs text-red-500 uppercase font-bold">Orphaned</p>
             </div>
             <div className="bg-white p-4 rounded-xl border border-green-200 text-center">
-              <p className="text-2xl font-bold text-green-600">{(data.orphaned_media?.length + (data.count - (data.orphaned_media?.length || 0)) || 0) - data.count}</p>
+              <p className="text-2xl font-bold text-green-600">{(data.orphaned?.length + (data.count - (data.orphaned?.length || 0)) || 0) - data.count}</p>
               <p className="text-xs text-green-500 uppercase font-bold">In Use</p>
             </div>
           </div>
@@ -104,7 +116,7 @@ export default function OrphanedImagesPanel({ jobId, domain }) {
                 <p className="text-sm font-bold text-gray-700">{data.count} orphaned image{data.count !== 1 ? 's' : ''}</p>
               </div>
               <div className="divide-y divide-gray-100 max-h-[600px] overflow-y-auto">
-                {(data.orphaned_media || []).map(item => (
+                {(data.orphaned || []).map(item => (
                   <div key={item.id} className="flex items-center gap-4 px-6 py-3 hover:bg-gray-50">
                     <img
                       src={item.url}

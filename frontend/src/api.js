@@ -959,7 +959,10 @@ export async function markBrokenLinkFixed(jobId, brokenUrl) {
     headers: authHeaders(),
     body: JSON.stringify({
       job_id: jobId,
-      broken_url: brokenUrl,
+      // Phase 7.2: was `broken_url`, which MarkBrokenLinkFixedRequest does not
+      // declare — every "Mark as fixed" click was a 422. The dead twin of that
+      // model in fixes_shared.py named the fields differently and is now gone.
+      target_url: brokenUrl,
       codes: ['BROKEN_LINK_404', 'BROKEN_LINK_410', 'BROKEN_LINK_5XX'],
     }),
   })
@@ -974,7 +977,9 @@ export async function markAnchorFixed(jobId, pageUrl, linkHref) {
     body: JSON.stringify({
       job_id: jobId,
       page_url: pageUrl,
-      link_href: linkHref,
+      // Phase 7.2: was `link_href`, the name used by the dead copy of this
+      // model in fixes_shared.py. The live one requires `anchor_href`.
+      anchor_href: linkHref,
     }),
   })
   return checkResponse(res)

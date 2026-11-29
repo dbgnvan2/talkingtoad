@@ -276,7 +276,7 @@ export default function ImageAnalysisPanel({ jobId, domain, onPageClick, onShowH
                 <p className="text-sm text-green-700 font-medium">All WordPress media images are referenced on at least one crawled page.</p>
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {orphanedMedia.orphaned_media.map(item => (
+                  {(orphanedMedia.orphaned || []).map(item => (
                     <div key={item.id} className="flex items-center gap-3 p-3 bg-white rounded-lg border border-purple-100">
                       <img
                         src={item.url}

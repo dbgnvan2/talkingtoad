@@ -3,21 +3,27 @@ import { getResults } from '../api.js'
 import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
 import Spinner from './Spinner.jsx'
+import PanelError from './PanelError.jsx'
 import InfoDetailDisclosure from './InfoDetailDisclosure.jsx'
 
 export default function SeverityPanel({ jobId, severity, domain, onPageClick, onBack }) {
   const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
   const [expandedCode, setExpandedCode] = useState(null)
   // Info detail (2026-09-01): reveal-only. The score never moves with this.
   const [revealInfo, setRevealInfo] = useState(false)
 
   const labels = { critical: 'Critical Issues', warning: 'Warnings', info: 'Info Notices' }
 
+  // Phase 7: `.catch(() => setData({ issues: [] }))` rendered a rejected
+  // request as a severity tier with nothing in it — indistinguishable from a
+  // clean site, which is why three dead contracts shipped unnoticed.
   useEffect(() => {
     setData(null)
+    setError(null)
     getResults(jobId, { severity, limit: 100, infoDetail: revealInfo ? 'all' : undefined })
       .then(d => setData(d))
-      .catch(() => setData({ issues: [] }))
+      .catch(setError)
   }, [jobId, severity, revealInfo])
 
   const sortedGroups = useMemo(() => {
@@ -33,6 +39,9 @@ export default function SeverityPanel({ jobId, severity, domain, onPageClick, on
     return Object.values(groups).sort((a, b) => (b.priority_rank || 0) - (a.priority_rank || 0))
   }, [data])
 
+  if (error) {
+    return <PanelError what={`the ${labels[severity] || severity} list`} error={error} />
+  }
   if (!data) return <div className="py-20"><Spinner /></div>
 
   return (

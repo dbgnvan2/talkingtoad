@@ -5,6 +5,7 @@ import { FIXABLE_LINK_CODES } from './FixBrokenLinkPanel.jsx'
 import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
 import Spinner from './Spinner.jsx'
+import PanelError from './PanelError.jsx'
 
 // D6 — the implementation moved to the shared module so the Page Audit panel
 // can render it too. Re-exported here because existing importers and tests
@@ -22,6 +23,7 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
   const [markingFixed, setMarkingFixed] = useState(false)
   const [markedFixed, setMarkedFixed] = useState(new Set())
   const [orphanedMedia, setOrphanedMedia] = useState(null)
+  const [loadError, setLoadError] = useState(null)
   const [loadingOrphans, setLoadingOrphans] = useState(false)
   const [filterBusy, setFilterBusy] = useState(null)
   // Info detail (2026-09-01): reveal-only. Every reload in this panel passes
@@ -49,9 +51,12 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
 
   useEffect(() => {
     setData(null)
+    setLoadError(null)
     setVerifyResult(null)
     setMarkedFixed(new Set())
-    getResultsByCategory(jobId, category.key, revealOpts).then(setData).catch(() => setData({ issues: [] }))
+    // Phase 7: was `.catch(() => setData({ issues: [] }))`, which renders a
+    // rejected request as a category with no findings.
+    getResultsByCategory(jobId, category.key, revealOpts).then(setData).catch(setLoadError)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId, category.key, revealInfo])
 
@@ -136,6 +141,9 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
     }, {})
   }, [data])
 
+  if (loadError) {
+    return <PanelError what={`the ${category.label || category.key} findings`} error={loadError} />
+  }
   if (!data) return <div className="py-20"><Spinner /></div>
 
   return (
@@ -286,7 +294,7 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
                 <p className="text-sm text-green-700 font-medium">All WordPress media images are referenced on at least one crawled page.</p>
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {orphanedMedia.orphaned_media.map(item => (
+                  {(orphanedMedia.orphaned || []).map(item => (
                     <div key={item.id} className="flex items-center gap-3 p-3 bg-white rounded-lg border border-purple-100">
                       <img
                         src={item.url}

@@ -1645,7 +1645,14 @@ async def get_results_by_category(
 async def get_pages(
     job_id: str,
     page: int = Query(1, ge=1),
-    limit: int = Query(50, ge=1, le=100),
+    # Phase 7.1: was le=100 while ByPagePanel requested 200, so every By Page
+    # call was a 422 that the panel's blanket catch rendered as "no crawled
+    # pages". Raised on the owner's decision (spec §11.2) rather than lowering
+    # the UI request: the tab is a whole-site overview and paging it defeats
+    # the point. The bound stays — it is what keeps a response size bounded —
+    # and tests/test_dead_ui_contracts.py pins cap >= the limit the JSX asks
+    # for, so neither side can drift away from the other again.
+    limit: int = Query(50, ge=1, le=200),
     min_severity: str | None = Query(None),
     info_detail: str | None = Query(None, description="Reveal-only override of the scan's info detail (e.g. 'all')"),
     store: SQLiteJobStore = Depends(get_store),

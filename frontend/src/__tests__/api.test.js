@@ -83,7 +83,14 @@ describe('API module', () => {
       await markBrokenLinkFixed('job-1', 'https://example.com/broken')
       const call = global.fetch.mock.calls[0]
       const body = JSON.parse(call[1].body)
-      expect(body.broken_url).toBe('https://example.com/broken')
+      // Phase 7.2: this asserted `broken_url`, the name that made every call a
+      // 422. The test was green and the feature was dead — it pinned the
+      // request `api.js` happened to send, not the one the API accepts, so it
+      // locked the defect in place instead of catching it. The authority on
+      // this contract is MarkBrokenLinkFixedRequest, asserted against api.js
+      // in tests/test_dead_ui_contracts.py.
+      expect(body.target_url).toBe('https://example.com/broken')
+      expect(body.broken_url).toBeUndefined()
       expect(body.codes).toContain('BROKEN_LINK_404')
     })
   })
@@ -93,6 +100,11 @@ describe('API module', () => {
       global.fetch.mockImplementation(() => mockFetchResponse({ success: true, remaining: 2 }))
       const result = await markAnchorFixed('job-1', 'https://example.com', 'https://example.com/link')
       expect(result.remaining).toBe(2)
+      // Phase 7.2: this test checked only the response, so it stayed green
+      // while the request sent `link_href` and the API required `anchor_href`.
+      const body = JSON.parse(global.fetch.mock.calls[0][1].body)
+      expect(body.anchor_href).toBe('https://example.com/link')
+      expect(body.link_href).toBeUndefined()
     })
   })
 
