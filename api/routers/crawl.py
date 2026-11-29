@@ -3961,14 +3961,45 @@ async def analyze_image_with_ai_endpoint(
     # Analyze with AI
     analysis = await analyze_image_with_ai(image_url, image.alt or "")
 
-    # Update image with AI analysis results
-    image.semantic_score = analysis["semantic_score"]
+    # Phase 5 — a failed analysis changes nothing about the image.
+    #
+    # This block used to read `analysis["semantic_score"]` and the two
+    # component scores unconditionally. On a parse failure the analyser handed
+    # it three 50s, so `50 < 70` filed IMG_ALT_INACCURATE **and**
+    # IMG_ALT_LOW_QUALITY against the image and wrote semantic_score = 50 over
+    # whatever was there — two findings and a score, all three invented from a
+    # model reply nobody could parse. On a blocked URL or a missing API key it
+    # was handed three zeros and did the same thing with more confidence.
+    #
+    # The analyser now returns `success: False` with no score keys, so this
+    # returns the stated failure and leaves the stored image alone. Nothing is
+    # saved: the operator's dashboard keeps whatever was last measured, which
+    # is the honest answer to "we could not analyse it this time".
+    if analysis.get("success") is False:
+        logger.warning("image_ai_analysis_unavailable", extra={
+            "job_id": job_id, "image_url": image_url,
+            "issues": analysis.get("issues"),
+        })
+        return {
+            "image_url": image_url,
+            "analysis": analysis,
+            "updated_scores": None,
+        }
 
-    # Add AI-generated issues if accuracy or quality is low
+    # Update image with AI analysis results. `semantic_score` is None when the
+    # model returned neither component score (Phase 1's rule: unmeasured stays
+    # unmeasured rather than becoming a number).
+    image.semantic_score = analysis.get("semantic_score")
+
+    # Add AI-generated issues if accuracy or quality is low. A score the model
+    # did not return is not a low score — `None < 70` is a TypeError in Python
+    # and was `0 < 70` here, which filed the finding.
     new_issues = []
-    if analysis["accuracy_score"] < 70:
+    accuracy = analysis.get("accuracy_score")
+    quality = analysis.get("quality_score")
+    if isinstance(accuracy, (int, float)) and accuracy < 70:
         new_issues.append("IMG_ALT_INACCURATE")
-    if analysis["quality_score"] < 70:
+    if isinstance(quality, (int, float)) and quality < 70:
         new_issues.append("IMG_ALT_LOW_QUALITY")
 
     # Merge with existing issues (avoid duplicates)

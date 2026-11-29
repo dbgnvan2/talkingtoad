@@ -943,8 +943,34 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
       {/* Expanded details */}
       {isExpanded && (
         <div className="border-t border-gray-100 p-4 bg-gray-50 space-y-4">
+          {/* Phase 5 — an analysis that did not happen is not a result.
+
+              The analyser used to answer a parse failure with three 50s and a
+              `suggested_alt` echoing the alt text the image already had. This
+              block printed that echo in a green "Suggested Alt Text" box above
+              an "Apply to WordPress" button, so the operator was offered the
+              chance to write the existing value back as a model's
+              recommendation, beside two scores nobody measured. A failure now
+              carries `success: false` and a reason, and gets this instead:
+              what went wrong, and no numbers, no suggestion, no button. */}
+          {aiResult && aiResult.success === false && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg">
+              <p className="text-sm font-bold text-amber-800 mb-1">AI analysis could not run</p>
+              <p className="text-sm text-amber-900">{aiResult.error || 'The AI analysis did not complete.'}</p>
+              <p className="text-xs text-amber-700 mt-2">
+                Nothing about this image was changed, and its scores are unchanged.
+              </p>
+              {aiResult.raw_response && (
+                <details className="mt-2">
+                  <summary className="text-xs text-amber-700 cursor-pointer">What the model replied</summary>
+                  <pre className="mt-1 text-[10px] text-gray-600 whitespace-pre-wrap break-words">{aiResult.raw_response}</pre>
+                </details>
+              )}
+            </div>
+          )}
+
           {/* AI Analysis Result */}
-          {aiResult && (
+          {aiResult && aiResult.success !== false && (
             <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg">
               <p className="text-sm font-bold text-purple-800 mb-2">🤖 AI Analysis Result</p>
               <div className="space-y-3 text-sm">
@@ -967,13 +993,21 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
                   </div>
                 </div>
 
-                {/* Scores */}
+                {/* Scores. A model can return a well-formed reply that
+                    omits a score; `{undefined}/100` rendered as a bare "/100",
+                    which reads as a missing digit rather than as missing data. */}
                 <div className="grid grid-cols-2 gap-2 mt-2">
                   <div>
-                    <span className="font-bold text-gray-700">Accuracy:</span> {aiResult.accuracy_score}/100
+                    <span className="font-bold text-gray-700">Accuracy:</span>{' '}
+                    {typeof aiResult.accuracy_score === 'number'
+                      ? `${aiResult.accuracy_score}/100`
+                      : <span className="text-gray-500 italic">not returned</span>}
                   </div>
                   <div>
-                    <span className="font-bold text-gray-700">Quality:</span> {aiResult.quality_score}/100
+                    <span className="font-bold text-gray-700">Quality:</span>{' '}
+                    {typeof aiResult.quality_score === 'number'
+                      ? `${aiResult.quality_score}/100`
+                      : <span className="text-gray-500 italic">not returned</span>}
                   </div>
                 </div>
 
@@ -1278,7 +1312,14 @@ function AIResultsModal({ results, jobId, onClose }) {
         <div className="px-8 py-6 space-y-4">
           {results.map((result, idx) => {
             const analysis = result.analysis
-            const hasError = !!result.error
+            // Phase 5 — `success: false` is a failure even when the request
+            // itself succeeded, which is every parse failure, blocked URL and
+            // missing-key case. Keying only off `result.error` sent all of
+            // those down the branch that prints scores.
+            const hasError = !!result.error || analysis?.success === false
+            const errorText = result.error
+              || analysis?.error
+              || 'The AI analysis did not complete.'
 
             return (
               <div key={result.imageUrl} className="p-4 bg-gray-50 rounded-2xl border border-gray-200">
@@ -1295,7 +1336,7 @@ function AIResultsModal({ results, jobId, onClose }) {
                     </p>
 
                     {hasError ? (
-                      <p className="text-sm text-red-600">Error: {result.error}</p>
+                      <p className="text-sm text-red-600">Could not analyse: {errorText}</p>
                     ) : (
                       <div className="space-y-2 text-sm">
                         <div>
@@ -1307,9 +1348,14 @@ function AIResultsModal({ results, jobId, onClose }) {
                           <p className="text-gray-800 mt-1 italic">&quot;{analysis.suggested_alt}&quot;</p>
                         </div>
                         <div className="flex gap-4 text-xs">
-                          <span>Accuracy: <strong>{analysis.accuracy_score}/100</strong></span>
-                          <span>Quality: <strong>{analysis.quality_score}/100</strong></span>
-                          <span>Semantic Score: <strong>{analysis.semantic_score}/100</strong></span>
+                          {['accuracy_score', 'quality_score', 'semantic_score'].map((key) => (
+                            <span key={key}>
+                              {{ accuracy_score: 'Accuracy', quality_score: 'Quality', semantic_score: 'Semantic Score' }[key]}:{' '}
+                              {typeof analysis[key] === 'number'
+                                ? <strong>{analysis[key]}/100</strong>
+                                : <span className="text-gray-500 italic">not returned</span>}
+                            </span>
+                          ))}
                         </div>
                         {analysis.issues && analysis.issues.length > 0 && (
                           <div>

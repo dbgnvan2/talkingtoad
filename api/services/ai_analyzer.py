@@ -356,35 +356,126 @@ async def analyze_with_ai(prompt_key: str, context: dict[str, Any]) -> str:
 # Public API — image analysis (general)
 # ---------------------------------------------------------------------------
 
+# Phase 5 (2026-11-28). Every failure path in `analyze_image_with_ai` used to
+# return numbers: three zeros for a blocked URL, a missing key, a fetch failure
+# or a provider error, and three 50s when the model's reply would not parse.
+# None of them was a measurement, none carried a flag, and all of them reached
+# `ImageAnalysisPanel.jsx` as "Accuracy: 50/100". The GEO sibling in this same
+# module had the contract right all along — `success: False` plus a reason — so
+# this is that contract, applied to the paths modelled on it (P13).
+#
+# The repo's own LLM standard: "a parse failure degrades to a stated 'could not
+# analyse', never to a fabricated finding."
+def _analysis_failed(reason: str, code: str,
+                     description: str | None = None) -> dict[str, Any]:
+    """The one shape every failure in this module returns.
+
+    Carries NO score keys at all, rather than nulls: a caller doing
+    `analysis["accuracy_score"]` should fail loudly here rather than quietly
+    file a finding against a number nobody produced. `error` is set because the
+    batch surface already keys its failure branch off it.
+
+    `suggested_alt` is deliberately absent too. It used to echo the image's
+    current alt text back, which the panel then printed in a green "Suggested
+    Alt Text" box over an "Apply to WordPress" button — offering to write the
+    existing value back as though a model had recommended it. That is why this
+    function takes no `current_alt`: there is nothing a failure can honestly do
+    with it.
+    """
+    out: dict[str, Any] = {
+        "success": False,
+        "error": reason,
+        "issues": [code],
+    }
+    if description is not None:
+        # The raw model text, when there is some: useful to a person debugging
+        # a bad response, and labelled as unparsed rather than as a finding.
+        out["raw_response"] = description
+    return out
+
+
+def _parse_image_analysis_response(
+    text: str, current_alt: str = ""
+) -> dict[str, Any]:
+    """Turn a vision model's reply into the analysis dict, or into a failure.
+
+    Pure and synchronous on purpose: inline inside the async caller, this block
+    could not be exercised without mocking the vision call, the image fetch and
+    the model pick at once, which is why the fabricated 50s survived.
+
+    `current_alt` is accepted and deliberately unused: a failure returns no
+    `suggested_alt`, so there is nothing to echo it into. It stays in the
+    signature because the caller has it and a later contract may want it.
+
+    `semantic_score` is the mean of the components that are PRESENT, by the
+    same rule Phase 1 applied to the image score: averaging in a zero for a
+    field the model never sent reports a measured failure where there is no
+    measurement (P31). With neither component present it is None, not 0.
+
+    Spec:  docs/pending/2026-11-28_dashboard-accuracy-remediation.md §7
+    Tests: tests/test_not_measured_vs_measured_clean.py, tests/test_ai_analysis_no_fabrication.py
+    """
+    cleaned = re.sub(r'```(?:json)?\s*\n?(.*?)\n?```', r'\1', text or "",
+                     flags=re.DOTALL).strip()
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        logger.error("json_parse_error",
+                     extra={"error": str(exc), "result": (text or "")[:500]})
+        return _analysis_failed(
+            "The AI model's reply was not valid JSON, so nothing about this "
+            "image was analysed.",
+            "AI_RESPONSE_PARSE_ERROR",
+            description=text,
+        )
+    if not isinstance(data, dict):
+        # Valid JSON, wrong shape: a bare list or string parses fine and then
+        # `data.get` raises. A crash here is a 500 on a working endpoint.
+        logger.error("json_parse_wrong_shape",
+                     extra={"type": type(data).__name__})
+        return _analysis_failed(
+            "The AI model returned valid JSON that was not an object, so no "
+            "scores could be read from it.",
+            "AI_RESPONSE_PARSE_ERROR",
+            description=text,
+        )
+
+    measured = [data[k] for k in ("accuracy_score", "quality_score")
+                if isinstance(data.get(k), (int, float))
+                and not isinstance(data.get(k), bool)]
+    data["semantic_score"] = (sum(measured) // len(measured)) if measured else None
+    data.setdefault("success", True)
+    return data
+
+
 async def analyze_image_with_ai(
     image_url: str, current_alt: str = ""
 ) -> dict[str, Any]:
     """
     Analyze an image using AI vision models.
 
-    Returns:
-        {
-            "description": "AI-generated description of the image",
-            "suggested_alt": "Suggested alt text",
-            "accuracy_score": 0-100,
-            "quality_score": 0-100,
-            "issues": ["list of issues found"],
-            "semantic_score": 0-100
-        }
+    Returns one of two shapes, distinguished by ``success``:
+
+        on success -- {"success": True, "description": str,
+                       "suggested_alt": str, "accuracy_score": 0-100,
+                       "quality_score": 0-100, "issues": [...],
+                       "semantic_score": 0-100 | None}
+
+        on failure -- {"success": False, "error": <reason, in plain words>,
+                       "issues": [<code>], "raw_response": str | absent}
+
+    A failure carries **no score keys**. Callers must branch on ``success``
+    before reading a score; see `_analysis_failed`.
     """
     # v2.3 (M0.6.6) SSRF guard at entry. Both the GEO and the general
     # paths fetch image_url locally via _fetch_image_bytes, but checking
     # here gives the user a clear error before any work happens.
     if not is_ssrf_safe(image_url):
         logger.warning("image_ai_analyze_ssrf_blocked", extra={"image_url": image_url})
-        return {
-            "description": "Image URL rejected: resolves to a private/internal address",
-            "suggested_alt": current_alt,
-            "accuracy_score": 0,
-            "quality_score": 0,
-            "issues": ["SSRF_BLOCKED"],
-            "semantic_score": 0,
-        }
+        return _analysis_failed(
+            "That image URL resolves to a private or internal address, so it "
+            "was not fetched.",
+            "SSRF_BLOCKED")
 
     prompt = (
         f"Analyze this image for SEO and accessibility.\n\n"
@@ -412,14 +503,9 @@ async def analyze_image_with_ai(
         image_bytes, image_mime = await _fetch_image_bytes(image_url)
     except ValueError as exc:
         # SSRF or fetch failure — already logged inside _fetch_image_bytes.
-        return {
-            "description": f"Error: {str(exc)}",
-            "suggested_alt": current_alt,
-            "accuracy_score": 0,
-            "quality_score": 0,
-            "issues": ["IMAGE_FETCH_FAILED"],
-            "semantic_score": 0,
-        }
+        return _analysis_failed(
+            f"The image could not be downloaded, so it was not analysed: {exc}",
+            "IMAGE_FETCH_FAILED")
 
     try:
         response = await ai_router.call_vision(
@@ -432,53 +518,16 @@ async def analyze_image_with_ai(
         result_text = response.content
     except ProviderAuthError:
         logger.warning("image_ai_analysis_skipped_no_key")
-        return {
-            "description": "AI analysis unavailable: No API key configured",
-            "suggested_alt": current_alt,
-            "accuracy_score": 0,
-            "quality_score": 0,
-            "issues": ["NO_API_KEY"],
-            "semantic_score": 0,
-        }
+        return _analysis_failed(
+            "No AI API key is configured, so no image analysis ran.",
+            "NO_API_KEY")
     except Exception as exc:
         logger.error("image_ai_analysis_failed", extra={"error": str(exc)})
-        return {
-            "description": f"Error: {str(exc)}",
-            "suggested_alt": current_alt,
-            "accuracy_score": 0,
-            "quality_score": 0,
-            "issues": ["AI_ANALYSIS_ERROR"],
-            "semantic_score": 0,
-        }
+        return _analysis_failed(
+            f"The AI provider call failed, so this image was not analysed: {exc}",
+            "AI_ANALYSIS_ERROR")
 
-    # Parse JSON response — strip markdown code blocks if present.
-    cleaned_result = re.sub(
-        r'```(?:json)?\s*\n?(.*?)\n?```', r'\1', result_text, flags=re.DOTALL
-    )
-    cleaned_result = cleaned_result.strip()
-
-    try:
-        data = json.loads(cleaned_result)
-        # Calculate semantic score (average of accuracy and quality).
-        semantic_score = (
-            data.get("accuracy_score", 0) + data.get("quality_score", 0)
-        ) // 2
-        data["semantic_score"] = semantic_score
-        return data
-    except json.JSONDecodeError as exc:
-        logger.error(
-            "json_parse_error",
-            extra={"error": str(exc), "result": result_text},
-        )
-        # Fallback if AI doesn't return valid JSON.
-        return {
-            "description": result_text,
-            "suggested_alt": current_alt,
-            "accuracy_score": 50,
-            "quality_score": 50,
-            "issues": ["AI_RESPONSE_PARSE_ERROR"],
-            "semantic_score": 50,
-        }
+    return _parse_image_analysis_response(result_text, current_alt)
 
 
 # ---------------------------------------------------------------------------

@@ -2272,6 +2272,106 @@ line, which is correct — the tier was not recorded for them.
 `frontend/src/pages/__tests__/ScanFailureIsVisible.test.jsx` (6 cases). Each of
 the five fixes was mutation-checked: reverting it turns 2–8 of these red.
 
+### 4.21 AI image analysis — a failure returns no scores (2026-11-28)
+
+`analyze_image_with_ai` had five exits, and four of them returned numbers for
+an analysis that had not happened:
+
+| Exit | Returned | Was rendered as |
+|---|---|---|
+| `SSRF_BLOCKED` | accuracy 0, quality 0, semantic 0 | Accuracy: 0/100 |
+| `IMAGE_FETCH_FAILED` | accuracy 0, quality 0, semantic 0 | Accuracy: 0/100 |
+| `NO_API_KEY` | accuracy 0, quality 0, semantic 0 | Accuracy: 0/100 |
+| `AI_ANALYSIS_ERROR` | accuracy 0, quality 0, semantic 0 | Accuracy: 0/100 |
+| `AI_RESPONSE_PARSE_ERROR` | accuracy 50, quality 50, semantic 50 | Accuracy: 50/100 |
+
+None carried a failure flag. `AI_RESPONSE_PARSE_ERROR` appears exactly once in
+the repo — at its own creation site — and is not in `_CATALOGUE`, so nothing
+ever rendered it as a finding; the three 50s rendered instead. The GEO sibling
+in the same module had the contract right from the start (`success: False` plus
+a reason), which is the recurring shape: the defect is one branch away from code
+that is already correct.
+
+**The contract.** Every failure now returns `{"success": False, "error": <reason
+in plain words>, "issues": [<code>]}` and **no score keys at all** — not nulls,
+so a caller reading `analysis["accuracy_score"]` fails loudly rather than
+quietly filing a finding against a number nobody produced. `suggested_alt` is
+absent too: it used to echo the image's existing alt text back, which the panel
+printed in a green "Suggested Alt Text" box above an "Apply to WordPress"
+button, offering to write the current value back as a model's recommendation.
+
+**What the failure used to write.** `POST /{job_id}/images/analyze-ai` read the
+component scores back unconditionally and filed a finding on `score < 70`. Every
+one of the five failures therefore wrote `IMG_ALT_INACCURATE` **and**
+`IMG_ALT_LOW_QUALITY` onto the stored image and overwrote its
+`semantic_score` — so a missing API key produced two accessibility findings
+about a photograph nobody had looked at. The endpoint now returns the stated
+failure with `updated_scores: null` and leaves the stored image untouched: the
+dashboard keeps whatever was last measured, which is the honest answer to "we
+could not analyse it this time".
+
+**`semantic_score` is the mean of the components present.** It was
+`(data.get("accuracy_score", 0) + data.get("quality_score", 0)) // 2`, so a
+well-formed reply omitting both fields scored 0 — a fabricated worst case, as
+undisclosed as the fabricated middling one. It is now the mean over the
+components the model actually returned, `None` when it returned neither, by the
+same rule §4.22 applies to the image score. Booleans and strings are not
+counted: `isinstance(True, int)` is true in Python, so `"accuracy_score": true`
+would otherwise have averaged to 1/100.
+
+**The surfaces.** Both AI panels read `success`. A failure renders the reason,
+says that nothing about the image was changed, offers the raw model reply behind
+a disclosure for anyone debugging it, and shows no scores, no suggestion and no
+Apply button. A score the model simply omitted renders "not returned" rather
+than a bare `/100`, which read as a missing digit instead of missing data.
+
+→ `tests/test_ai_analysis_no_fabrication.py` (23 cases, including a source-level
+guard so a sixth failure path that fabricates scores turns red on its own),
+`tests/test_not_measured_vs_measured_clean.py`,
+`frontend/src/components/__tests__/AiAnalysisFailureIsVisible.test.jsx`.
+
+### 4.22 Image scores — unmeasured is not 100 (2026-11-28)
+
+Out of order in this list because it was the remediation programme's first
+phase; §4.19–§4.21 are later phases of the same programme and reference the rule
+set here.
+
+An HTML-only scan measures one of the four image axes. The other three were
+stored as **100.0**, because the columns were declared
+`REAL NOT NULL DEFAULT 100.0` and `_row_to_image` read them with `or 100.0`, so
+a site nobody had examined that closely was reported as flawless on performance,
+semantics and technical quality. `INSERT OR REPLACE` substitutes a column's
+DEFAULT for a bound NULL, which is why the fix had to change the schema and not
+only the model.
+
+| | Before | Now |
+|---|---|---|
+| Column | `REAL NOT NULL DEFAULT 100.0` | nullable `REAL` |
+| Read | `row["x"] or 100.0` | `row.get("x")` |
+| Model | `float = 100.0` | `float | None = None` |
+| Empty `AVG()` | `0` | `None` |
+| Overall | mean over four axes, placeholders included | weighted mean over the axes **measured**, renormalised by their weight |
+| Bar | `Math.round(null)` → a red 0 | a "not measured" row |
+
+The placeholder was load-bearing in the worst way: `semantic = 100` carried an
+unconditional 0.20 weight, so it floored every image's overall score upward. The
+worst representable image scored **23.0** before and **3.8** after, and
+monotonicity now holds across the range (100 → 94.4 → 63.1 → 3.8): more faults
+always produce a lower score, which was not true while a fifth of the weight was
+a constant.
+
+`null >= 80` is false and `Math.round(null)` is 0 in JavaScript, so the bar
+renders the not-measured state itself rather than letting either coercion decide
+what the reader sees.
+
+**Effect on existing data.** Rows written before the migration carried 100.0 in
+those three columns and are indistinguishable from a real 100, so the migration
+does not try to guess; re-scan to get honest values. New rows store `None` until
+something measures them.
+
+→ `tests/test_not_measured_vs_measured_clean.py`, and the monotonicity and
+worst-case figures above are asserted, not quoted.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

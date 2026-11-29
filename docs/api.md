@@ -69,7 +69,7 @@ same doc's §9 verification matrix.
 | GET | `/api/crawl/{job_id}/images` | Paginated list of images with scores. Query params: `page`, `limit`, `sort_by` (score/size/load_time). |
 | GET | `/api/crawl/{job_id}/images/summary` | Image analysis summary: totals, scores, breakdowns by issue and format. |
 | POST | `/api/crawl/{job_id}/images/fetch` | Fetch live image details from WordPress + image file (Level 2 data). Body: `{"image_urls": [...]}`. |
-| POST | `/api/crawl/{job_id}/images/analyze-ai` | Analyze an image with AI vision model (Level 3 data). Body: `{"image_url": "..."}`. |
+| POST | `/api/crawl/{job_id}/images/analyze-ai` | Analyze an image with AI vision model (Level 3 data). `image_url` is a query parameter. **Returns `{image_url, analysis, updated_scores}`; branch on `analysis.success` before reading any score.** On failure (blocked URL, failed download, no API key, provider error, unparseable reply) `analysis` is `{success: false, error, issues, raw_response?}` with **no score keys**, `updated_scores` is `null`, and the stored image is left untouched — no findings are filed and no score is overwritten. On success `analysis` carries `accuracy_score`, `quality_score` and `semantic_score`, the last being the mean of the components the model returned and `null` if it returned neither. |
 | GET | `/api/crawl/{job_id}/orphaned-images` | List images in WordPress media library not found on any crawled page. |
 | GET | `/api/crawl/{job_id}/orphaned-pages` | List crawled pages not linked from any other crawled page. |
 
