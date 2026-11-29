@@ -163,6 +163,7 @@ Single extraction path = no buffer-agreement bugs.
 | `first_200_words` | First 200 words of `<body>` text (excludes nav/header/footer/aside/script/style) | `api/crawler/parser.py:117, 262` |
 | `first_600_words` | First 600 words of body text (same exclusions) | `api/crawler/parser.py:118, 263` |
 | Surrounding-text window for images | ±300 chars | `api/crawler/parser.py:848` `_extract_surrounding_text` |
+| CTA elements extracted per page | 300 | `api/crawler/parser.py` `_MAX_CTA_ELEMENTS` — a bound on the per-page payload, not a finding. The cap announces what it dropped (`cta_elements_capped`, with `cap` / `kept` / `found`); Phase 3 fixed the `logger`/`log` typo that made that announcement raise and drop the whole page from the crawl. |
 
 ## GEO / AI-readiness scoring
 
