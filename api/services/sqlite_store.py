@@ -181,6 +181,11 @@ class SQLiteJobStore:
         # Image table migrations (v1.9image)
         image_columns = [
             ("data_source", "TEXT NOT NULL DEFAULT 'html_only'"),
+            # N2 — WP Media Library caption/description. Nullable and without a
+            # default: NULL means "never fetched", which is not the same as an
+            # image whose WP caption is genuinely empty.
+            ("caption", "TEXT"),
+            ("description", "TEXT"),
             ("long_description", "TEXT"),
             ("geo_entities_detected", "TEXT"),
             ("geo_location_used", "TEXT"),
@@ -1460,7 +1465,8 @@ class SQLiteJobStore:
         await db.executemany(
             """
             INSERT OR REPLACE INTO images (
-                job_id, url, page_url, alt, title, filename, format,
+                job_id, url, page_url, alt, title, caption, description,
+                filename, format,
                 width, height, rendered_width, rendered_height,
                 file_size_bytes, load_time_ms, http_status,
                 is_lazy_loaded, has_srcset, srcset_candidates, is_decorative,
@@ -1468,7 +1474,7 @@ class SQLiteJobStore:
                 performance_score, accessibility_score, semantic_score,
                 technical_score, overall_score, issues, data_source,
                 long_description, geo_entities_detected, geo_location_used, ai_analysis_metadata
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
@@ -2160,6 +2166,29 @@ def _row_to_job(row: dict) -> CrawlJob:
         error_message=row["error_message"],
         settings=CrawlSettings(**settings_data),
         llms_txt_custom=row.get("llms_txt_custom"),
+        # N1 — these eight are written by `update_job` and were absent from
+        # this keyword list, so every read returned the MODEL DEFAULT instead
+        # of the stored value: the external-link disclosure read "0 of 0" on
+        # every job however many links were checked, robots.txt and the
+        # sitemap never read as found, and `phase` was permanently "queued"
+        # (P12 — a default rendered as a measurement). The same defect was
+        # diagnosed for `issue_emission_version` below and fixed for that one
+        # field alone; these are its eight siblings in the same function.
+        # A keyword list that must mirror a 32-name allowlist drifts, so
+        # tests/test_store_roundtrip_contract.py now asserts the two agree.
+        phase=row.get("phase") or "queued",
+        external_links_checked=row.get("external_links_checked") or 0,
+        external_links_total=row.get("external_links_total") or 0,
+        # Stored as INTEGER: 0/1/NULL. None means "not recorded", which is a
+        # different statement from "not found" and must stay distinguishable.
+        robots_txt_found=(None if row.get("robots_txt_found") is None
+                          else bool(row["robots_txt_found"])),
+        robots_txt_rules=(json.loads(row["robots_txt_rules"])
+                          if row.get("robots_txt_rules") else None),
+        sitemap_found=(None if row.get("sitemap_found") is None
+                       else bool(row["sitemap_found"])),
+        sitemap_url_found=row.get("sitemap_url_found"),
+        sitemap_url_count=row.get("sitemap_url_count"),
         executive_summary=row.get("executive_summary"),
         geo_report=json.loads(row["geo_report"]) if row.get("geo_report") else None,
         fix_focus=json.loads(row["fix_focus"]) if row.get("fix_focus") else None,
@@ -2371,6 +2400,8 @@ def _image_to_row(img: ImageInfo) -> tuple:
         img.page_url,
         img.alt,
         img.title,
+        img.caption,
+        img.description,
         img.filename,
         img.format,
         img.width,
@@ -2439,6 +2470,10 @@ def _row_to_image(row: dict) -> ImageInfo:
         page_url=row["page_url"],
         alt=row.get("alt"),
         title=row.get("title"),
+        # N2 — plain .get(), no `or`: a stored "" is a WP caption the user
+        # really did leave empty, and must not read back as the default.
+        caption=row.get("caption"),
+        description=row.get("description"),
         # `or <default>` here read a stored "" as the default, which is the
         # same defect as the scores below in a field where it matters less.
         # An explicit None check keeps the legacy-row behaviour (a column that

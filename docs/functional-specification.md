@@ -2372,6 +2372,64 @@ something measures them.
 → `tests/test_not_measured_vs_measured_clean.py`, and the monotonicity and
 worst-case figures above are asserted, not quoted.
 
+### 4.23 A stored field is a readable field (N1, N2, 2026-11-29)
+
+Ten fields were written correctly to SQLite and thrown away on the way back.
+`update_job` allowlists 32 names and writes each one; `_row_to_job` rebuilt the
+`CrawlJob` from a hand-written keyword list that named 24 of them. The other
+eight fell back to the **model's own default**, so every consumer of `get_job`,
+`list_recent_jobs`, `list_jobs_by_domain` and `active_jobs_for_domain` read a
+default where a measured value was sitting in the row.
+
+| Field | In the row | What every read returned |
+|---|---|---|
+| `external_links_total` / `external_links_checked` | the real counts | `0` |
+| `phase` | e.g. `crawling_pages` | `queued`, always |
+| `robots_txt_found` / `robots_txt_rules` | found, with rules | `None` |
+| `sitemap_found` / `sitemap_url_found` / `sitemap_url_count` | discovered | `None` |
+
+The external-link disclosure — reporting how many of a page's outbound links
+were actually checked, one of the product's more honest habits — read **0 of 0**
+on every job no matter how many were checked.
+
+**The same value was dropped twice, in sequence.** `GET /crawl/{job_id}/status`
+did not serialise `phase`, `external_links_checked` or `external_links_total`
+either, and `Progress.jsx` gates two live panels on them: the external-link
+counter and the image-analysis notice. Neither panel had ever rendered. Fixing
+only the store would have left the screen exactly as blank, and a test for
+either half alone would have reported a repair the user could not see.
+
+`robots_txt_found` and the sitemap fields reach the dashboard through a separate
+direct query inside `get_summary`, which is why robots and sitemap status showed
+up there while `job.robots_txt_found` was `None` — a correct contract next door
+to a broken one, the pattern this programme keeps finding.
+
+**Nullability is preserved.** `robots_txt_found` is `bool | None` over an
+INTEGER column, and `None` means "never looked", which is a different statement
+from `False`, "looked, and absent". The read converts 0/1 to a bool and leaves
+NULL alone.
+
+**N2 — WordPress caption and description.** The Media Library fetch assigns
+`alt`, `title`, `caption` and `description` on four adjacent lines and saves the
+image. Two of the four had no column, no placeholder in the INSERT and no read,
+so the caption appeared once in the fetch endpoint's own response and was `None`
+on every later read. Per the approved decision they are now persisted —
+nullable, without a default, because a WP caption the user deliberately left
+empty must not read back as never-fetched.
+
+**Fix the class, not the instance.** The eight were siblings of a ninth that had
+already been diagnosed and fixed in place: `issue_emission_version` carries a
+comment in the same function naming the pattern. So the guard is structural —
+every name in `update_job`'s allowlist must appear as a keyword in
+`_row_to_job`, with the allowlist read out of the store rather than copied — and
+fails the day a 33rd name is added without a read. For the image table, the
+named columns, the placeholder count and the width of the tuple `_image_to_row`
+returns are asserted to agree, which is the arithmetic that N2 got wrong.
+
+→ `tests/test_read_path_keeps_written_fields.py` (18 cases),
+`tests/test_store_roundtrip_contract.py` (the ten red cases that found this),
+`frontend/src/pages/__tests__/ProgressPhasePanels.test.jsx`.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

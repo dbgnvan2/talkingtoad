@@ -798,6 +798,12 @@ CREATE TABLE IF NOT EXISTS images (
     page_url              TEXT NOT NULL,
     alt                   TEXT,
     title                 TEXT,
+    -- N2: the WordPress Media Library fetch assigns alt, title, caption and
+    -- description on four adjacent lines and then saves the image. Two of the
+    -- four had no column, so they were discarded in silence -- the caption
+    -- rendered once in the fetch response and was None on every later read.
+    caption               TEXT,
+    description           TEXT,
     filename              TEXT,
     format                TEXT,
     width                 INTEGER,

@@ -1489,6 +1489,16 @@ async def job_status(
         "completed_at": job.completed_at.isoformat() if job.completed_at else None,
         "estimated_seconds_remaining": estimated,
         "error_message": job.error_message,
+        # N1 (second half): Progress.jsx gates two panels on these three —
+        # `phase === 'checking_external_links'` with the "N of M links checked"
+        # bar, and `phase === 'analyzing_images'`. The endpoint never sent any
+        # of them, so both panels were unreachable however the crawl went
+        # (P25: a field computed, stored, and never rendered). The store was
+        # dropping them on read as well; fixing only that would have left the
+        # UI exactly as blank, because the value stopped here.
+        "phase": job.phase,
+        "external_links_checked": job.external_links_checked,
+        "external_links_total": job.external_links_total,
     }
 
 
