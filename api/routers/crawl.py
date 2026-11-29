@@ -2445,7 +2445,9 @@ async def _run_single_page_scan(
     try:
         from api.crawler.robots import fetch_robots
         from api.services.ai_readiness import check_ai_bot_access
-        async with make_client() as robots_client:
+        # Phase 6: fetch_robots issues a raw get with follow_redirects=True, so
+        # it needs the per-hop guard rather than the plain crawl client.
+        async with make_ssrf_guarded_client() as robots_client:
             robots_data = await fetch_robots(origin, robots_client)
         ai_bot_issues = check_ai_bot_access(robots_data, origin)
         for issue in ai_bot_issues:

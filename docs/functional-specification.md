@@ -2426,9 +2426,61 @@ fails the day a 33rd name is added without a read. For the image table, the
 named columns, the placeholder count and the width of the tuple `_image_to_row`
 returns are asserted to agree, which is the arithmetic that N2 got wrong.
 
-→ `tests/test_read_path_keeps_written_fields.py` (18 cases),
+→ `tests/test_read_path_keeps_written_fields.py` (19 cases),
 `tests/test_store_roundtrip_contract.py` (the ten red cases that found this),
 `frontend/src/pages/__tests__/ProgressPhasePanels.test.jsx`.
+
+### 4.24 The guard at the front door and the fetch round the back (2026-11-29)
+
+Every outbound fetch is required to pass `is_ssrf_safe()` **at the start and on
+every redirect hop**. Two modules did neither reliably.
+
+`robots.py` and `sitemap.py` are the only two places in the crawler that issue a
+raw `client.get(..., follow_redirects=True)` rather than going through
+`fetch_page`, which runs the per-hop check itself. Their safety therefore
+depended entirely on which client the caller passed — and four of the callers
+passed one with no guard at all: `/robots` and `/sitemap` in `utility.py` built a
+bare `httpx.AsyncClient()`, while `engine.py` (**the main crawl path**) and the
+single-page scan in `crawl.py` used `make_client()`. `make_ssrf_guarded_client()`
+already existed. The URL the user typed was checked; the 302 it answered with
+was followed.
+
+**Child sitemap URLs were not checked at all**, which is worse than the redirect
+case and was not in the spec. A `<loc>` inside a `<sitemapindex>` is content
+chosen by the site being audited, and the resolver recursed straight into it, so
+a hostile site needed no redirect trick: it could name an internal address as a
+child sitemap and have it fetched.
+
+**The guard now sits in two layers, and both are asserted.**
+
+| Layer | What it covers |
+|---|---|
+| `make_ssrf_guarded_client()` at the four call sites | every redirect hop, which a URL check before the request cannot see |
+| `is_ssrf_safe()` inside `robots.py` / `sitemap.py` | the request URL itself, whatever client a future caller hands in — which is how this shipped |
+
+A refusal degrades the way an unreachable robots.txt already did: permissive,
+recording nothing. It is never rendered as something robots.txt said.
+
+**Recursion is bounded two ways, because one is not enough.** A sitemap index
+that names itself, or two that name each other, recursed with no visited set and
+no cap — one real network fetch per level until the interpreter stopped it. A
+visited set (shared across all candidates, since `/sitemap.xml` and a robots.txt
+`Sitemap:` directive routinely name the same file) stops a cycle; it cannot stop
+an index that names a **fresh** URL at every level, which is what
+`_MAX_SITEMAP_DEPTH = 6` is for. Children left unresolved — refused, cycled or
+capped — are counted and logged, because a short URL set must not read as a
+complete one.
+
+**The class test is the fix.** Every `httpx.AsyncClient(` construction under
+`api/` must be the guarded factory or sit in an allowlist that states why it is
+safe — a fixed provider endpoint (CrUX/PSI, Gemini, OpenAI, the authenticated WP
+REST base) or a URL checked immediately before with redirects not followed. The
+test also fails on a stale allowlist entry, so the list cannot come to cover a
+file that no longer builds a client. The two call sites the review found were
+only that day's violations.
+
+→ `tests/test_ssrf_guard_class.py` (11 cases; eight landed red). `docs/thresholds.md`
+carries the depth bound.
 
 ## 5. Fix capabilities
 

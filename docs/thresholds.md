@@ -164,6 +164,7 @@ Single extraction path = no buffer-agreement bugs.
 | `first_600_words` | First 600 words of body text (same exclusions) | `api/crawler/parser.py:118, 263` |
 | Surrounding-text window for images | ±300 chars | `api/crawler/parser.py:848` `_extract_surrounding_text` |
 | CTA elements extracted per page | 300 | `api/crawler/parser.py` `_MAX_CTA_ELEMENTS` — a bound on the per-page payload, not a finding. The cap announces what it dropped (`cta_elements_capped`, with `cap` / `kept` / `found`); Phase 3 fixed the `logger`/`log` typo that made that announcement raise and drop the whole page from the crawl. |
+| Sitemap index nesting followed | 6 levels | `api/crawler/sitemap.py` `_MAX_SITEMAP_DEPTH` — a bound on recursion, not a finding. A `<sitemapindex>` that names itself, or two that name each other, recursed with no visited set and no cap, one network fetch per level. The visited set stops a cycle; this cap stops an index naming a fresh URL at every level, which a visited set cannot see. Real sitemaps nest one level (WordPress core and Yoast both do). Children not resolved — refused, cycled or capped — are counted and logged (`sitemap_children_not_resolved`), because a short URL set must not read as a complete one. |
 
 ## GEO / AI-readiness scoring
 

@@ -5,13 +5,12 @@ Also: suppressed issue codes (global setting — excluded from health score calc
 
 import logging
 
-import httpx
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from api.services.error_responses import _err
 from pydantic import BaseModel
 
-from api.crawler.fetcher import is_ssrf_safe
+from api.crawler.fetcher import is_ssrf_safe, make_ssrf_guarded_client
 from api.crawler.normaliser import is_wp_noise_path
 from api.crawler.robots import fetch_robots
 from api.crawler.sitemap import fetch_sitemap_recursive
@@ -128,7 +127,12 @@ async def robots_check(url: str = Query(..., description="Base URL of the site t
             },
         )
     try:
-        async with httpx.AsyncClient() as client:
+        # Phase 6: was a bare `httpx.AsyncClient()`. The check above covers the
+        # URL the user supplied; `fetch_robots` then followed redirects on it,
+        # so a public host answering 302 to an internal address was fetched.
+        # CLAUDE.md requires the check at the start AND on every hop, which is
+        # what this factory adds.
+        async with make_ssrf_guarded_client() as client:
             data = await fetch_robots(url, client)
     except Exception as exc:
         logger.warning("robots_check_error", extra={"url": url, "error": str(exc)})
@@ -168,7 +172,9 @@ async def sitemap_check(url: str = Query(..., description="Base URL of the site 
             },
         )
     try:
-        async with httpx.AsyncClient() as client:
+        # Phase 6: same substitution as /robots, and it matters more here —
+        # a sitemap index's children are URLs chosen by the audited site.
+        async with make_ssrf_guarded_client() as client:
             result = await fetch_sitemap_recursive(url, client)
     except Exception as exc:
         logger.warning("sitemap_check_error", extra={"url": url, "error": str(exc)})

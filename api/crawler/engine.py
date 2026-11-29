@@ -467,16 +467,24 @@ async def run_crawl(
 
     async with make_client() as client:
         # ── 1. Fetch robots.txt ────────────────────────────────────────────
+        # Phase 6: robots.txt and the sitemap are the only two fetches on this
+        # path that do NOT go through `fetch_page` — they issue raw
+        # `client.get(..., follow_redirects=True)` — so they need the guarded
+        # client, which checks every redirect hop. The page loop below keeps
+        # `make_client()` because `fetch_page` runs that check itself, and
+        # duplicating it would mean a second DNS resolution per page.
         robots_data: RobotsData | None = None
-        if settings.respect_robots:
-            robots_data = await fetch_robots(normalised_start, client)
-            crawl_delay_s = _effective_delay(crawl_delay_s, robots_data)
+        async with make_ssrf_guarded_client() as discovery_client:
+            if settings.respect_robots:
+                robots_data = await fetch_robots(normalised_start, discovery_client)
+                crawl_delay_s = _effective_delay(crawl_delay_s, robots_data)
 
-        # ── 2. Fetch sitemap ──────────────────────────────────────────────
-        robots_sitemap_urls = robots_data.sitemap_urls if robots_data else []
-        sitemap_result = await fetch_sitemap_recursive(
-            normalised_start, client, robots_sitemap_urls=robots_sitemap_urls
-        )
+            # ── 2. Fetch sitemap ──────────────────────────────────────────
+            robots_sitemap_urls = robots_data.sitemap_urls if robots_data else []
+            sitemap_result = await fetch_sitemap_recursive(
+                normalised_start, discovery_client,
+                robots_sitemap_urls=robots_sitemap_urls,
+            )
 
         sitemap_url_set: set[str] = set()
         for _su in sitemap_result.urls:

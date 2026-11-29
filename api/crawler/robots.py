@@ -4,11 +4,14 @@ robots.txt fetching and parsing for the TalkingToad crawler.
 Implements the rules from spec §3.1.5 and §3.1.7 (Sitemap: directives).
 """
 
+import asyncio
 import logging
 from urllib.parse import urlparse, urljoin
 from urllib.robotparser import RobotFileParser
 
 import httpx
+
+from api.crawler.fetcher import is_ssrf_safe
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +69,19 @@ async def fetch_robots(base_url: str, client: httpx.AsyncClient) -> RobotsData:
     """
     parsed = urlparse(base_url)
     robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+
+    # Phase 6: this module issues a raw `client.get(..., follow_redirects=True)`,
+    # so its safety used to depend entirely on which client the caller passed —
+    # and three of the four callers passed an unguarded one. The check belongs
+    # here as well, so the guarantee holds whatever client arrives. The guarded
+    # factory additionally covers each redirect HOP, which this cannot see.
+    # is_ssrf_safe resolves DNS through socket.getaddrinfo, which takes no
+    # timeout, so it runs off the event loop.
+    if not await asyncio.to_thread(is_ssrf_safe, robots_url):
+        logger.warning("robots_txt_ssrf_blocked", extra={"robots_url": robots_url})
+        # Degrade exactly as an unreachable robots.txt already does: permissive,
+        # recording nothing. A refusal must not read as "robots.txt said this".
+        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[], raw_text=None)
 
     try:
         response = await client.get(robots_url, timeout=_FETCH_TIMEOUT, follow_redirects=True)

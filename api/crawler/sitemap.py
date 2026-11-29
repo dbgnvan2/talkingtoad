@@ -4,6 +4,7 @@ Sitemap auto-discovery and parsing for the TalkingToad crawler.
 Implements spec §3.1.7.
 """
 
+import asyncio
 import gzip
 import io
 import logging
@@ -13,10 +14,20 @@ from urllib.parse import urlparse, urljoin
 import httpx
 from bs4 import BeautifulSoup
 
+from api.crawler.fetcher import is_ssrf_safe
+
 logger = logging.getLogger(__name__)
 
 _FETCH_TIMEOUT = 5.0
 _STANDARD_SITEMAP_PATH = "/sitemap.xml"
+
+# Phase 6: how many levels of `<sitemapindex>` nesting to follow. A visited set
+# alone does not bound the recursion — an index can name a fresh URL at every
+# level indefinitely — so both guards are needed. Real sitemaps nest one level
+# (index → children); WordPress and Yoast both do. Six leaves room for an
+# unusual site while keeping a hostile one to six fetches instead of hundreds.
+# Documented in docs/thresholds.md.
+_MAX_SITEMAP_DEPTH = 6
 
 
 # Child-sitemap filename → content-type classifiers. Two conventions are
@@ -150,6 +161,29 @@ async def fetch_sitemap(
     )
 
 
+async def _sitemap_url_is_safe(url: str) -> bool:
+    """Whether *url* may be fetched at all.
+
+    Phase 6. Every URL this module fetches below the root is **remote content**:
+    a `<loc>` inside a `<sitemapindex>` is chosen by the site being audited, and
+    `robots_sitemap_urls` comes out of its robots.txt. Those were fetched with no
+    check of any kind, so a site did not even need a redirect trick — it could
+    name `http://169.254.169.254/...` as a child sitemap and have it fetched.
+
+    The check lives here rather than only in the caller's client because this
+    module issues raw `client.get()` calls, and a future caller passing a bare
+    client would silently remove the guarantee — which is exactly how this
+    shipped. The guarded factory is still used at the call sites, because it
+    also validates each redirect hop, which this cannot see.
+
+    DNS resolution has no timeout, so it runs off the event loop.
+    """
+    if await asyncio.to_thread(is_ssrf_safe, url):
+        return True
+    logger.warning("sitemap_ssrf_blocked", extra={"url": url})
+    return False
+
+
 async def _try_fetch_sitemap(
     url: str, client: httpx.AsyncClient
 ) -> SitemapResult | None:
@@ -158,6 +192,9 @@ async def _try_fetch_sitemap(
     Returns a populated :class:`SitemapResult` on success, or ``None`` if the
     URL is unreachable or returns a non-200 status.
     """
+    if not await _sitemap_url_is_safe(url):
+        return None
+
     try:
         response = await client.get(url, timeout=_FETCH_TIMEOUT, follow_redirects=True)
     except httpx.RequestError as exc:
@@ -280,8 +317,12 @@ async def fetch_sitemap_recursive(
             candidates.extend(robots_sitemap_urls)
 
     any_reached = False
+    # One visited set across all candidates: /sitemap.xml and a robots.txt
+    # Sitemap: directive frequently name the same file, and a cycle can run
+    # between two candidates as easily as inside one.
+    seen: set[str] = set()
     for candidate in candidates:
-        result, reached = await _fetch_and_resolve(candidate, client)
+        result, reached = await _fetch_and_resolve(candidate, client, seen=seen)
         any_reached = any_reached or reached
         if result is not None:
             return result  # found ⇒ reachable=True (dataclass default)
@@ -304,7 +345,8 @@ async def fetch_sitemap_recursive(
 
 
 async def _fetch_and_resolve(
-    url: str, client: httpx.AsyncClient
+    url: str, client: httpx.AsyncClient, *,
+    seen: set[str] | None = None, depth: int = 0,
 ) -> tuple[SitemapResult | None, bool]:
     """Fetch *url*, resolve index files, and return ``(result_or_None, reached)``.
 
@@ -315,6 +357,28 @@ async def _fetch_and_resolve(
     "couldn't reach the site". ``result`` is None whenever this candidate did not
     yield a usable sitemap, regardless of ``reached``.
     """
+    # Phase 6, 6.3: a `<sitemapindex>` that names itself, or two that name each
+    # other, recursed here with no visited set and no depth cap — one real
+    # network fetch per level until the interpreter stopped it. `seen` catches
+    # the cycle; the depth cap catches an index that names a FRESH URL at every
+    # level, which a visited set cannot see.
+    seen = seen if seen is not None else set()
+    if url in seen:
+        logger.warning("sitemap_cycle_skipped", extra={"url": url, "depth": depth})
+        return None, True  # already answered for this URL; not a new failure
+    seen.add(url)
+    if depth > _MAX_SITEMAP_DEPTH:
+        logger.warning("sitemap_depth_exceeded",
+                       extra={"url": url, "depth": depth,
+                              "max_depth": _MAX_SITEMAP_DEPTH})
+        return None, True
+
+    if not await _sitemap_url_is_safe(url):
+        # Refused, not unreachable: the site answered nothing because nothing
+        # was sent. `reached=True` keeps this out of the retryable bucket (P1),
+        # since retrying refuses again.
+        return None, True
+
     try:
         response = await client.get(url, timeout=_FETCH_TIMEOUT, follow_redirects=True)
     except httpx.RequestError as exc:
@@ -338,13 +402,24 @@ async def _fetch_and_resolve(
                           if loc.parent is not None and loc.parent.name == "sitemap"]
         all_page_urls: list[str] = []
         grouped: dict[str, list[str]] = {}
+        refused_children = 0
         for child_url in child_urls_raw:
-            child_result, _child_reached = await _fetch_and_resolve(child_url, client)
+            child_result, _child_reached = await _fetch_and_resolve(
+                child_url, client, seen=seen, depth=depth + 1)
+            if child_result is None:
+                refused_children += 1
             if child_result is not None:
                 all_page_urls.extend(child_result.urls)
                 type_key = classify_child_sitemap(child_url)
                 if type_key:
                     grouped.setdefault(type_key, []).extend(child_result.urls)
+        if refused_children:
+            # P2/P9: say what was left out. A child that was refused, cycled or
+            # capped is a gap in the URL set, and a short list must never read
+            # as a complete one.
+            logger.warning("sitemap_children_not_resolved",
+                           extra={"url": url, "refused": refused_children,
+                                  "of": len(child_urls_raw)})
         if not all_page_urls and not child_urls_raw:
             return None, True  # reached (200), but the index was empty
         return SitemapResult(
