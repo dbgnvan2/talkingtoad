@@ -110,6 +110,7 @@ same doc's §9 verification matrix.
 | GET | `/api/ai/test` | Test connectivity to AI provider (Gemini/OpenAI). Response: `{success: bool, message: str}` plus `{sample}` on success. (No `api_key_read` field.) Used by the Connections panel's "Test LLM" button. On provider failure `analyze_with_ai` raises `AIAnalysisError`; the endpoint returns `{success: false, message}` — an error is never surfaced as content. |
 | POST | `/api/ai/page-advisor` | Get AI-generated SEO recommendations for a specific page. |
 | POST | `/api/ai/site-advisor` | Get AI-generated site-wide SEO recommendations. |
+| POST | `/api/ai/rewrite-url` | Fetch a page by URL and rewrite it to the supplied prompt (`{url, prompt}` → `{rewrite, stopped_by_limit}`). The fetch is SSRF-guarded **per hop** (2026-11-29, §4.24): the URL is checked before the request and every redirect `Location` is checked before it is followed, so a public host answering `302` to an internal address is refused rather than fetched. A refusal surfaces as a fetch failure, never as page content. |
 | POST | `/api/ai/faq-schema` | Generate ready-to-paste FAQPage JSON-LD from the page's FAQ Q&A (`{job_id, page_url}` → `{jsonld, question_count, refused, reason}`). Re-fetches the page (SSRF-safe); builds schema only from answers present in the HTML — refuses (never fabricates) if answers are JS-only. Copy/export only; never writes to WordPress. |
 
 ## AI Citation Ingestion (M5)

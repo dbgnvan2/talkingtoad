@@ -2471,16 +2471,31 @@ an index that names a **fresh** URL at every level, which is what
 capped — are counted and logged, because a short URL set must not read as a
 complete one.
 
-**The class test is the fix.** Every `httpx.AsyncClient(` construction under
-`api/` must be the guarded factory or sit in an allowlist that states why it is
-safe — a fixed provider endpoint (CrUX/PSI, Gemini, OpenAI, the authenticated WP
-REST base) or a URL checked immediately before with redirects not followed. The
-test also fails on a stale allowlist entry, so the list cannot come to cover a
-file that no longer builds a client. The two call sites the review found were
-only that day's violations.
+**The class test is the fix.** Every `httpx` client construction under `api/`
+must be a guarded factory or sit in an allowlist that states why it is safe — a
+fixed provider endpoint (CrUX/PSI, Gemini, OpenAI, the authenticated WP REST
+base) or a URL checked immediately before with redirects not followed. The test
+also fails on a stale allowlist entry, so the list cannot come to cover a file
+that no longer builds a client. The two call sites the review found were only
+that day's violations.
 
-→ `tests/test_ssrf_guard_class.py` (11 cases; eight landed red). `docs/thresholds.md`
-carries the depth bound.
+**The class test found one more, by being wrong first.** As written it matched
+`httpx.AsyncClient` only, so it reported a clean class while walking past the
+one *synchronous* client in the repo: `advisor.py:_fetch_page`, which backs
+`/api/ai/advisor` and takes its URL from the request body. It checked
+`is_ssrf_safe()` on that URL and then fetched it with `follow_redirects=True` —
+the same defect, in the one shape the guard could not see. A guard that covers
+one of the two ways to build a client does not cover the class, so the widened
+walk (`AsyncClient` **and** `Client`), a synchronous twin factory
+`make_ssrf_guarded_sync_client()`, and the advisor's use of it land in the same
+change. The sync hooks call `is_ssrf_safe()` directly rather than through
+`asyncio.to_thread`: there is no event loop to protect, and this path fetches
+one page per request, not one per image. A separate test asserts the walk still
+sees synchronous constructions, so narrowing it again fails rather than
+reporting a clean sweep.
+
+→ `tests/test_ssrf_guard_class.py` (15 cases; eight landed red for the async
+holes, three more for the advisor). `docs/thresholds.md` carries the depth bound.
 
 ## 5. Fix capabilities
 

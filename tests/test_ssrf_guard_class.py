@@ -60,9 +60,9 @@ API_ROOT = Path(__file__).resolve().parent.parent / "api"
 # is how the three defects above shipped.
 _UNGUARDED_CLIENT_ALLOWLIST: dict[str, str] = {
     "api/crawler/fetcher.py":
-        "defines make_client and make_ssrf_guarded_client; the factories "
-        "themselves, and fetch_page enforces the per-hop check for crawl "
-        "traffic",
+        "defines make_client, make_ssrf_guarded_client and "
+        "make_ssrf_guarded_sync_client; the factories themselves, and "
+        "fetch_page enforces the per-hop check for crawl traffic",
     "api/services/web_vitals.py":
         "requests the CrUX/PSI endpoints from config; the audited URL travels "
         "as a query parameter and is never the request target",
@@ -82,8 +82,18 @@ _UNGUARDED_CLIENT_ALLOWLIST: dict[str, str] = {
 }
 
 
+_CLIENT_ATTRS = ("AsyncClient", "Client")
+
+
 def _bare_client_files() -> dict[str, list[int]]:
-    """Every `httpx.AsyncClient(...)` construction under api/, by file."""
+    """Every `httpx.AsyncClient(...)` / `httpx.Client(...)` under api/, by file.
+
+    The first version of this walk matched ``AsyncClient`` only. It passed, and
+    it passed over the one synchronous client in the repo — the advisor's page
+    fetch, with the identical check-then-follow defect. A guard that can only
+    see one of the two ways to build a client does not cover the class, so both
+    names are matched here.
+    """
     found: dict[str, list[int]] = {}
     for path in sorted(API_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -91,7 +101,7 @@ def _bare_client_files() -> dict[str, list[int]]:
             if not isinstance(node, ast.Call):
                 continue
             f = node.func
-            if (isinstance(f, ast.Attribute) and f.attr == "AsyncClient"
+            if (isinstance(f, ast.Attribute) and f.attr in _CLIENT_ATTRS
                     and isinstance(f.value, ast.Name) and f.value.id == "httpx"):
                 rel = str(path.relative_to(API_ROOT.parent))
                 found.setdefault(rel, []).append(node.lineno)
@@ -109,14 +119,30 @@ class TestTheClassGuard:
             f"the AST walk did not even find the factories: {sorted(found)}"
         )
 
-    def test_no_unexplained_async_client_in_api(self):
+    def test_the_scan_sees_synchronous_clients_too(self):
+        """The reason the advisor went unnoticed. `httpx.Client(` lives in
+        fetcher.py (the sync factory) and nowhere else; if the walk stops
+        matching that name, this fails rather than reporting a clean class."""
+        src = (API_ROOT / "crawler" / "fetcher.py").read_text(encoding="utf-8")
+        sync_lines = [i for i, line in enumerate(src.splitlines(), 1)
+                      if "httpx.Client(" in line]
+        assert sync_lines, "fetcher.py no longer builds a sync client"
+        found = _bare_client_files().get("api/crawler/fetcher.py", [])
+        assert set(sync_lines) <= set(found), (
+            "the AST walk missed a synchronous httpx.Client construction at "
+            f"lines {sorted(set(sync_lines) - set(found))} — this is exactly "
+            "the blind spot that let the advisor ship unguarded"
+        )
+
+    def test_no_unexplained_http_client_in_api(self):
         found = _bare_client_files()
         unexplained = {f: lines for f, lines in found.items()
                        if f not in _UNGUARDED_CLIENT_ALLOWLIST}
         assert not unexplained, (
-            "httpx.AsyncClient is constructed outside make_ssrf_guarded_client "
-            "in files with no stated reason. Either use the guarded factory or "
-            "add the file to _UNGUARDED_CLIENT_ALLOWLIST with the reason it is "
+            "an httpx client (sync or async) is constructed outside the "
+            "guarded factories in files with no stated reason. Either use "
+            "make_ssrf_guarded_client / make_ssrf_guarded_sync_client or add "
+            "the file to _UNGUARDED_CLIENT_ALLOWLIST with the reason it is "
             f"safe: {unexplained}"
         )
 
@@ -302,3 +328,64 @@ class TestTheRecursionTerminates:
 
         assert sorted(result.urls) == sorted(
             f"{SITE}/page-{i}" for i in range(5)), result.urls
+
+
+class TestTheAdvisorRefusesARedirectHop:
+    """6.4 — the sibling the first class test could not see.
+
+    `/api/ai/advisor` takes a URL from the request body. `_fetch_page` checked
+    `is_ssrf_safe` on that URL and then fetched it with
+    `follow_redirects=True`, so a public host answering
+    `302 Location: http://169.254.169.254/...` was followed and its body
+    returned to the caller. Identical in shape to 6.1, in a synchronous client,
+    which is why `_bare_client_files()` had to grow.
+    """
+
+    def test_fetch_page_uses_the_guarded_factory(self):
+        from api.services import advisor as advisor_mod
+        src = inspect.getsource(advisor_mod._fetch_page)
+        assert "make_ssrf_guarded_sync_client" in src, (
+            "_fetch_page fetches a user-supplied URL with a client that does "
+            "not check redirect hops"
+        )
+
+    def test_a_redirect_to_an_internal_address_is_not_followed(self):
+        from api.crawler import fetcher as fetcher_mod
+        from api.services import advisor as advisor_mod
+
+        public = f"{SITE}/page"
+
+        def _safe(url: str) -> bool:
+            return "169.254.169.254" not in str(url)
+
+        with respx.mock(assert_all_called=False) as mock:
+            def _handler(request):
+                if "169.254.169.254" in str(request.url):
+                    return httpx.Response(200, text="INTERNAL SECRET")
+                return httpx.Response(302, headers={"location": INTERNAL})
+
+            mock.route().mock(side_effect=_handler)
+            # The front door passes: the URL the user supplied is public.
+            with patch.object(advisor_mod, "is_ssrf_safe", return_value=True), \
+                    patch.object(fetcher_mod, "is_ssrf_safe", side_effect=_safe):
+                with pytest.raises(RuntimeError) as exc:
+                    advisor_mod._fetch_page(public)
+
+        assert "SSRF_BLOCKED" in str(exc.value), str(exc.value)
+        requested = [str(c.request.url) for c in mock.calls]
+        assert not any("169.254.169.254" in u for u in requested), (
+            f"the internal address was fetched anyway: {requested}"
+        )
+
+    def test_a_plain_public_page_still_comes_back(self):
+        """The control case. A guard that refuses everything is not a guard."""
+        from api.crawler import fetcher as fetcher_mod
+        from api.services import advisor as advisor_mod
+
+        with respx.mock(assert_all_called=False) as mock:
+            mock.route().mock(return_value=httpx.Response(200, text="<html>ok</html>"))
+            with patch.object(advisor_mod, "is_ssrf_safe", return_value=True), \
+                    patch.object(fetcher_mod, "is_ssrf_safe", return_value=True):
+                html = advisor_mod._fetch_page(f"{SITE}/page")
+
+        assert html == "<html>ok</html>"

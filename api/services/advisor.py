@@ -13,9 +13,11 @@ The previous direct-to-httpx call sites (``_call_openai_critic``,
 have been removed. AIRouter now handles credential resolution, provider
 selection, cost tracking, and usage logging uniformly.
 
-``_fetch_page`` continues to use ``httpx.Client`` — it fetches target page
-HTML (SSRF-guarded), not LLM endpoints, so it's outside the migration
-scope per the approved spec.
+``_fetch_page`` fetches target page HTML, not LLM endpoints, so it is
+outside the AIRouter migration scope per the approved spec. Since Phase 6
+(2026-11-29) it builds its client with ``make_ssrf_guarded_sync_client``
+rather than a bare ``httpx.Client``, so the SSRF guard applies to every
+redirect hop and not only to the URL the caller supplied.
 
 Per the user's approved JSON-mode decision (option A): the OpenAI
 ``response_format`` hint is removed. The prompt already mandates "Return
@@ -28,10 +30,9 @@ import json
 import logging
 from typing import Any
 
-import httpx
 from dotenv import load_dotenv
 
-from api.crawler.fetcher import is_ssrf_safe
+from api.crawler.fetcher import is_ssrf_safe, make_ssrf_guarded_sync_client
 from api.models.advisor import (
     AdvisorReport,
     AdvisorRequest,
@@ -201,8 +202,14 @@ def _fetch_page(url: str) -> str:
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "none",
         }
-        with httpx.Client(timeout=_PAGE_FETCH_TIMEOUT_SECONDS, headers=headers) as client:
-            response = client.get(url, follow_redirects=True)
+        # Phase 6: was a bare `httpx.Client(...)` with follow_redirects=True.
+        # The is_ssrf_safe check above covers the URL the user supplied and
+        # nothing after it, so a public host answering 302 to 169.254.169.254
+        # was followed — the same defect Phase 6 fixed on the async paths, and
+        # the one the class test missed because it matched AsyncClient only.
+        with make_ssrf_guarded_sync_client(
+                timeout=_PAGE_FETCH_TIMEOUT_SECONDS, headers=headers) as client:
+            response = client.get(url)
             response.raise_for_status()
             return response.text
     except Exception as e:

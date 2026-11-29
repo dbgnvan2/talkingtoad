@@ -494,6 +494,48 @@ def make_ssrf_guarded_client(user_agent: str | None = None) -> httpx.AsyncClient
     )
 
 
+def make_ssrf_guarded_sync_client(
+    *, timeout: float | None = None, headers: dict[str, str] | None = None,
+) -> httpx.Client:
+    """The synchronous twin of :func:`make_ssrf_guarded_client`.
+
+    Phase 6 covered the async clients and the class test that keeps them
+    covered — and the test matched ``httpx.AsyncClient`` only, so it walked
+    straight past the one SYNCHRONOUS client in the codebase: the advisor's
+    page fetch, which checked ``is_ssrf_safe`` on the URL the user supplied and
+    then followed redirects without checking a single hop. A guard that cannot
+    see one of the two ways to build a client is not a guard for the class, so
+    the factory and the widened test land together.
+
+    Hooks are synchronous here, and ``is_ssrf_safe`` is called directly rather
+    than through ``asyncio.to_thread``: there is no event loop to protect, and
+    this path fetches one page per request rather than one per image.
+    """
+
+    def _guard_request(request: httpx.Request) -> None:
+        if not is_ssrf_safe(str(request.url)):
+            raise httpx.RequestError(
+                f"SSRF_BLOCKED request to {request.url}", request=request)
+
+    def _guard_redirect(response: httpx.Response) -> None:
+        if response.is_redirect:
+            loc = response.headers.get("location")
+            if loc and not is_ssrf_safe(str(response.url.join(loc))):
+                raise httpx.RequestError(
+                    f"SSRF_BLOCKED redirect to {loc}", request=response.request)
+
+    merged = {"User-Agent": _DEFAULT_USER_AGENT}
+    if headers:
+        merged.update(headers)
+    return httpx.Client(
+        headers=merged,
+        timeout=timeout,
+        follow_redirects=True,
+        max_redirects=_MAX_REDIRECTS,
+        event_hooks={"request": [_guard_request], "response": [_guard_redirect]},
+    )
+
+
 def _check_login_redirect(urls: list[str]) -> bool:
     """Return True if any URL in *urls* is a login-type path."""
     for url in urls:
