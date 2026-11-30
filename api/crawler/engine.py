@@ -512,6 +512,52 @@ class CrawlResult:
 ProgressCallback = Callable[[dict], None]
 
 
+def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
+    """The result of a crawl that never started.
+
+    Phase 9 item 9.1. This exit is taken when the start URL will not normalise,
+    before robots.txt, the sitemap or any page has been looked at. It is not
+    reachable through the HTTP API -- `_normalise_and_validate_target` returns
+    422 first -- so it exists for direct callers, which is exactly why it is
+    worth naming every field here: the one caller who hits it is a script or a
+    test with no router in front of it to notice.
+
+    Every field is stated rather than left to the dataclass default, so the
+    values are a decision on the record instead of whatever the model happens
+    to default to later. `orphan_detection` carries its not-run value, and
+    `analysis_coverage` reports what was configured, which is the one thing
+    that genuinely was known.
+    """
+    return CrawlResult(
+        job_id=job_id,
+        pages=[],
+        issues=[],
+        pages_crawled=0,
+        cancelled=False,
+        broken_link_sources=[],
+        images=[],
+        # Not "checked and absent": never looked at. There is no third value
+        # for a bool, so the honest signal a caller has is pages_crawled == 0.
+        robots_txt_found=False,
+        robots_txt_rules=[],
+        sitemap_found=False,
+        sitemap_url_found=None,
+        sitemap_url_count=0,
+        scope_skipped=0,
+        orphan_detection=dict(ORPHAN_NOT_RUN),
+        sitemap_coverage={"declared": 0, "crawled": 0, "not_crawled": 0,
+                          "reasons": {}},
+        analysis_coverage=_build_analysis_coverage(settings),
+        external_links_checked=0,
+        external_links_seen_total=0,
+        external_links_dropped=0,
+        images_seen_total=0,
+        images_collected=0,
+        images_measured=0,
+        images_measurable=0,
+    )
+
+
 async def run_crawl(
     job_id: str,
     target_url: str,
@@ -541,7 +587,7 @@ async def run_crawl(
         normalised_start = normalise_url(target_url)
     except ValueError:
         logger.error("invalid_target_url", extra={"job_id": job_id, "url": target_url})
-        return CrawlResult(job_id=job_id, pages=[], issues=[], pages_crawled=0, external_links_checked=0)
+        return _nothing_measured(job_id, settings)
 
     log = _MergingLogAdapter(logger, {"job_id": job_id})
 
@@ -852,34 +898,95 @@ async def run_crawl(
         image_data_queue: list[dict] = []
         image_targets_seen: set[str] = set()
 
+        # ── 3b. Not-measured starting values for every disclosure number ──
+        # Phase 9 item 9.1. `run_crawl` can leave by three exits, and each one
+        # used to name its own subset of CrawlResult's fields; the rest took the
+        # dataclass default. Sixteen of the twenty-three fields are disclosure
+        # -- an account of this crawl's own coverage -- and for those a default
+        # is not a blank but a confident zero: `images_seen_total=0` with
+        # `images_collected=0` reads "this site has no images", not "the image
+        # phase never ran".
+        #
+        # The phases below bind these names when they measure them. Binding
+        # them HERE, before the first exit that can be taken, is what lets one
+        # assembly point (`_finish`) report every field on every path. The
+        # model is `orphan_detection`, which has always defaulted to a stated
+        # not-run value rather than to a clean result (P31).
+        all_images: list[ImageInfo] = []
+        images_measured = 0
+        images_measurable = 0
+        external_checked = 0
+        external_dropped_job_cap = 0
+        sitemap_coverage: dict = {
+            "declared": len(sitemap_url_set), "crawled": 0,
+            "not_crawled": len(sitemap_url_set), "reasons": {},
+        }
+        orphan_detection: dict = dict(ORPHAN_NOT_RUN)
+
+        def _finish(**measured) -> CrawlResult:
+            """The one place a CrawlResult is built from this crawl's state.
+
+            Every field is named here, so an exit path cannot quietly omit one
+            and have it read as a measurement of zero. The counts are derived
+            from the live collections rather than from snapshot counters, so an
+            exit taken part-way through still reports what had been seen by
+            then -- which is the whole point: a cancelled crawl that found two
+            images must say two, and that it analysed none of them.
+
+            *measured* overrides a field an exit knows better, which is only
+            ever `cancelled` and `orphan_detection`.
+            """
+            fields = dict(
+                job_id=job_id,
+                pages=all_pages,
+                issues=all_issues,
+                pages_crawled=len(all_pages),
+                cancelled=False,
+                broken_link_sources=broken_link_sources,
+                images=all_images,
+                robots_txt_found=_robots_found,
+                robots_txt_rules=_robots_rules,
+                sitemap_found=_sitemap_found,
+                sitemap_url_found=_sitemap_url_found,
+                sitemap_url_count=_sitemap_url_count,
+                scope_skipped=len(scope_skipped_urls),
+                orphan_detection=orphan_detection,
+                sitemap_coverage=sitemap_coverage,
+                analysis_coverage=_build_analysis_coverage(settings),
+                external_links_checked=external_checked,
+                external_links_seen_total=len(external_targets_seen),
+                external_links_dropped=(
+                    external_dropped_page_cap + external_dropped_job_cap),
+                images_seen_total=len(image_targets_seen),
+                images_collected=len(all_images),
+                images_measured=images_measured,
+                images_measurable=images_measurable,
+            )
+            unknown = set(measured) - set(fields)
+            assert not unknown, f"not a CrawlResult field: {sorted(unknown)}"
+            fields.update(measured)
+            return CrawlResult(**fields)
+
         # ── 4. Internal crawl loop ────────────────────────────────────────
         while queue:
             if cancel_event and cancel_event.is_set():
                 log.info("crawl_cancelled")
-                return CrawlResult(
-                    job_id=job_id,
-                    pages=all_pages,
-                    issues=all_issues,
-                    pages_crawled=len(all_pages),
-                    external_links_checked=0,
+                # Item 4.3's rule, now applied to every coverage number rather
+                # than only to external links: a cancelled crawl checked none
+                # of what it had found, so the honest pair is "N seen, 0
+                # checked" -- not 0 of 0, which would read as a site with
+                # nothing to check. `_finish` derives all of them from the live
+                # collections, so what the page loop had already seen is
+                # reported instead of defaulting to zero.
+                return _finish(
                     cancelled=True,
-                    # Cancelled mid-crawl: the link graph stops wherever the
-                    # frontier was, so ORPHAN_PAGE never ran (P31) and zero
-                    # orphans must not read as "none found".
+                    # The link graph stops wherever the frontier was, so
+                    # ORPHAN_PAGE never ran (P31) and zero orphans must not
+                    # read as "none found".
                     orphan_detection={"status": "skipped_cancelled",
                                       "pages_analysed": len(all_pages),
                                       "pages_out_of_scope": len(scope_skipped_urls) + len(queue),
                                       "archives_skipped": bool(settings.skip_wp_archives)},
-                    robots_txt_found=_robots_found,
-                    robots_txt_rules=_robots_rules,
-                    sitemap_found=_sitemap_found,
-                    sitemap_url_found=_sitemap_url_found,
-                    sitemap_url_count=_sitemap_url_count,
-                    # Item 4.3: a cancelled crawl checked NO external links, so
-                    # the honest pair is "checked 0 of N seen" — not 0 of 0,
-                    # which would read as a site with no outbound links.
-                    external_links_seen_total=len(external_targets_seen),
-                    external_links_dropped=external_dropped_page_cap,
                 )
 
             url, current_depth = queue.popleft()
@@ -2181,30 +2288,7 @@ async def run_crawl(
                 },
             )
 
-        return CrawlResult(
-            job_id=job_id,
-            pages=all_pages,
-            issues=all_issues,
-            pages_crawled=len(all_pages),
-            external_links_checked=external_checked,
-            broken_link_sources=broken_link_sources,
-            images=all_images,
-            robots_txt_found=_robots_found,
-            robots_txt_rules=_robots_rules,
-            sitemap_found=_sitemap_found,
-            sitemap_url_found=_sitemap_url_found,
-            sitemap_url_count=_sitemap_url_count,
-            scope_skipped=len(scope_skipped_urls),
-            orphan_detection=orphan_detection,
-            sitemap_coverage=sitemap_coverage,
-            analysis_coverage=_build_analysis_coverage(settings),
-            external_links_seen_total=external_seen_total,
-            external_links_dropped=external_dropped,
-            images_seen_total=len(image_targets_seen),
-            images_collected=len(all_images),
-            images_measured=images_measured,
-            images_measurable=images_measurable,
-        )
+        return _finish()
 
 
 # ---------------------------------------------------------------------------

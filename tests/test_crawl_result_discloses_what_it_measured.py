@@ -256,6 +256,32 @@ class TestACancelledCrawlSaysHowMuchItSaw:
         assert result.orphan_detection["status"] == "skipped_cancelled"
 
 
+class TestACrawlThatNeverStartedSaysSo:
+    """The early-abort exit. Not reachable through the API -- the router
+    returns 422 on an unusable URL first -- so the one caller who reaches it
+    has no router in front of it to notice what the result claims."""
+
+    @pytest.mark.asyncio
+    async def test_it_reports_the_analyses_that_were_configured(self):
+        result = await run_crawl("job-abort", "not a url at all")
+        assert result.analysis_coverage, (
+            "left at the dataclass default, so nothing can say what this job "
+            "was set up to check")
+
+    @pytest.mark.asyncio
+    async def test_it_does_not_claim_a_completed_orphan_check(self):
+        result = await run_crawl("job-abort", "not a url at all")
+        assert result.orphan_detection["status"] != "complete"
+
+    @pytest.mark.asyncio
+    async def test_it_claims_no_coverage_of_anything(self):
+        result = await run_crawl("job-abort", "not a url at all")
+        for name in ("images_seen_total", "images_collected",
+                     "external_links_seen_total", "external_links_checked",
+                     "sitemap_url_count", "scope_skipped"):
+            assert getattr(result, name) == 0, name
+
+
 class TestNoDisclosureFieldIsLeftAtItsDefault:
     """The general rule, so the next field added cannot repeat this.
 
