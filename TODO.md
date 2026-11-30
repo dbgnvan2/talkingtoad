@@ -618,6 +618,24 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while fixing Phase 8 item 3 (2026-11-30) -->
 
+- [ ] **CARRIED FROM THE ITEM 3 GATE — the all-chrome fallback leaves one
+  consumer reading the pre-fallback zero.** `api/crawler/parser.py:464` calls
+  `detect_content_not_in_text(soup, _count_words(soup))` before the content
+  scope is built at line 510, so that call recomputes the narrow scope and,
+  on a page whose every word is chrome, is handed `0` while the page goes on
+  to report the wider count. Measured: a page with a 92-word footer, an `<h1>`
+  in its `<header>` and one image reports `word_count=92` and
+  `content_not_in_text_reason='media_dominated'` in the same breath — the
+  finding rests on a number the page does not report, which is the defect
+  class item 3 exists to remove. Fix: compute `_content` before line 464 and
+  pass `content_root=_content` (it also drops a duplicate `deepcopy` of the
+  body). Needs a test asserting the two agree after the fallback fires.
+  The Hermes gate of 2026-11-30 declared this line safe under Q3 and Q4
+  ("No inconsistency between the structural check and the numerical
+  threshold") — true before the fallback, false after it. Pushed unfixed
+  because the approved artifact is what ships; to be fixed with a test in
+  the item 6 batch, where the next gate covers it.
+
 - [ ] **Two definitions of "main content" now coexist** (`_content_root` vs
   `_main_content_ratio`, `api/crawler/parser.py`). Item 3 defines content as
   *everything that is not chrome* — an exclusion. `_main_content_ratio`, which
