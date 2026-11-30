@@ -802,6 +802,44 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
     )
 
 
+def _complete(fields: dict) -> dict:
+    """Refuse a field set that is not exactly every `CrawlResult` field.
+
+    Phase 9 item 9.1, hardened after the QA gate of 2026-11-30.
+
+    Two directions, because only one of them catches your own typing:
+
+    * a name that is not a field -- a typo, caught at once by `CrawlResult`
+      itself anyway;
+    * a field that is MISSING -- which `CrawlResult` accepts silently, filling
+      it from the dataclass default. For the sixteen disclosure fields that
+      default is not a blank, it is a measurement of zero: `images_seen_total=0`
+      reads "this site has no images" rather than "the image phase never ran".
+
+    The first gate found the second direction unguarded in `_finish`. The
+    second gate found it still unguarded in `_nothing_measured`, which builds
+    the result on the early-abort path and never calls `_finish`. One rule
+    written twice is how that happened, so it is now written once and both
+    sites call it (P13).
+
+    `raise` rather than `assert`, because `python -O` strips asserts. Nothing
+    in this repo runs that way today, which is exactly why a guard that
+    quietly disappears if someone turns it on is the wrong shape.
+    """
+    expected = {f.name for f in dataclass_fields(CrawlResult)}
+    omitted = expected - set(fields)
+    if omitted:
+        raise AssertionError(
+            f"a CrawlResult was built without naming {sorted(omitted)}, so "
+            f"those fields would be reported at their dataclass defaults. For "
+            f"a disclosure count that default is a measurement of zero, not a "
+            f"blank. Name every field, even to say nothing was measured.")
+    unknown = set(fields) - expected
+    if unknown:
+        raise AssertionError(f"not a CrawlResult field: {sorted(unknown)}")
+    return fields
+
+
 def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
     """The result of a crawl that never started.
 
@@ -818,7 +856,7 @@ def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
     `analysis_coverage` reports what was configured, which is the one thing
     that genuinely was known.
     """
-    return CrawlResult(
+    return CrawlResult(**_complete(dict(
         job_id=job_id,
         pages=[],
         issues=[],
@@ -845,7 +883,7 @@ def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
         images_collected=0,
         images_measured=0,
         images_measurable=0,
-    )
+    )))
 
 
 async def run_crawl(
@@ -1069,23 +1107,13 @@ async def run_crawl(
                 images_measured=images_measured,
                 images_measurable=images_measurable,
             )
+            # A caller-facing message first: an exit passing a name that is
+            # not a field is a typing mistake at THIS call site, and saying so
+            # beats the generic complaint from `_complete`.
             unknown = set(measured) - set(fields)
             assert not unknown, f"not a CrawlResult field: {sorted(unknown)}"
-            # The assert above catches a name that is not a field. This one
-            # catches the opposite and more dangerous case: a field this
-            # function does not name, which would reach the dashboard at its
-            # dataclass default. For a disclosure count that default is not a
-            # blank, it is a measurement of zero -- the whole subject of item
-            # 9.1. The 9.2 test classifies every field, but classifying one is
-            # not naming it here, so a field added to `CrawlResult` and
-            # classified in the test would otherwise default in silence.
-            # Phase 9 QA gate Q2, docs/cycles/2026-11-30_phase9-qa-gate.md.
-            omitted = {f.name for f in dataclass_fields(CrawlResult)} - set(fields)
-            assert not omitted, (
-                f"_finish does not name these CrawlResult fields, so they would "
-                f"be reported at their defaults: {sorted(omitted)}")
             fields.update(measured)
-            return CrawlResult(**fields)
+            return CrawlResult(**_complete(fields))
 
         # ── 4. Internal crawl loop ────────────────────────────────────────
         while queue:

@@ -28,16 +28,21 @@ from api.crawler.engine import CrawlSettings, _preflight
 
 BASE = "https://example.com"
 
+# A long directive, so a silent truncation of the kept line cannot pass.
+LONG_PATH = "/" + "deep-path-segment/" * 14          # 253 characters
+LONG_RULE = f"Disallow: {LONG_PATH}"
+
 ROBOTS_TXT = (
     "# This is a comment and must not be shown as a rule\n"
     "\n"
-    "User-agent: *\n"
+    "User-agent: *   \n"                 # trailing whitespace: must be trimmed
     "Disallow: /wp-admin/\n"
     "   \n"
     "   # an indented comment is still a comment\n"
-    "Allow: /wp-admin/admin-ajax.php\n"
+    "\tAllow: /wp-admin/admin-ajax.php\n"   # leading tab: must be trimmed
     "#\n"
     "Sitemap: https://example.com/sitemap.xml\n"
+    f"{LONG_RULE}\n"
     "Disallow: /private/ # a trailing comment is part of the line\n"
 )
 
@@ -46,6 +51,7 @@ EXPECTED = [
     "Disallow: /wp-admin/",
     "Allow: /wp-admin/admin-ajax.php",
     "Sitemap: https://example.com/sitemap.xml",
+    LONG_RULE,
     # Documented, not endorsed: the filter drops lines that BEGIN with '#',
     # so a trailing comment stays attached to its directive. Changing that
     # would mean parsing robots.txt comment syntax, which is a decision about
@@ -82,14 +88,33 @@ class TestOnlyDirectivesAreKept:
     async def test_no_kept_line_begins_with_a_comment_marker(self):
         """The general rule, so a filter rewritten later still has to obey it."""
         preflight = await _run(ROBOTS_TXT)
+        # An empty list satisfies "no comments" vacuously, which is how the
+        # second QA gate passed this test with the filter deleted entirely.
+        assert len(preflight.robots_rules) == len(EXPECTED), \
+            f"expected {len(EXPECTED)} rules, got {preflight.robots_rules}"
         offenders = [r for r in preflight.robots_rules if r.lstrip().startswith("#")]
         assert not offenders, f"comments presented as directives: {offenders}"
 
     @pytest.mark.asyncio
     async def test_no_kept_line_is_blank_or_untrimmed(self):
         preflight = await _run(ROBOTS_TXT)
+        assert len(preflight.robots_rules) == len(EXPECTED), \
+            f"expected {len(EXPECTED)} rules, got {preflight.robots_rules}"
         assert all(r == r.strip() and r for r in preflight.robots_rules), \
             preflight.robots_rules
+        # The fixture carries a directive with trailing whitespace and one with
+        # a leading tab, so this is not satisfied by luck: `lstrip()` in place
+        # of `strip()` fails here.
+        assert "User-agent: *" in preflight.robots_rules
+        assert "Allow: /wp-admin/admin-ajax.php" in preflight.robots_rules
+
+    @pytest.mark.asyncio
+    async def test_a_long_directive_is_kept_whole(self):
+        """A silently truncated rule is a rule the site does not have."""
+        preflight = await _run(ROBOTS_TXT)
+        kept = [r for r in preflight.robots_rules if r.startswith("Disallow: /deep")]
+        assert kept == [LONG_RULE], f"the long directive was altered: {kept}"
+        assert len(LONG_RULE) > 200, "fixture no longer tests truncation"
 
     @pytest.mark.asyncio
     async def test_a_robots_txt_of_nothing_but_comments_yields_no_rules(self):

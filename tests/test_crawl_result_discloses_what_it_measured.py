@@ -353,3 +353,79 @@ class TestNoDisclosureFieldIsLeftAtItsDefault:
             "these disclosure fields were measurable at the moment of "
             f"cancellation and were left at the dataclass default: "
             f"{left_at_default}")
+
+
+class TestEveryConstructionSiteIsGuarded:
+    """A completeness guard is only as good as its coverage of build sites.
+
+    Added 2026-11-30 after the second Phase 9 QA gate. The first fix for the
+    one-directional guard was placed inside `_finish`, which is one of the two
+    places a `CrawlResult` is built; the early-abort path builds one in
+    `_nothing_measured` and so kept defaulting a forgotten field silently. The
+    guard now lives in a single module-level `_complete()` and both sites route
+    through it (`LEARNINGS.md` P13: one rule, one implementation).
+
+    The lesson the gate taught was procedural — "find the sites by grepping for
+    the constructor, not by recalling where the bug was seen". This test is
+    that grep, so a third construction site added later cannot bypass the guard
+    quietly. It reads the source rather than the behaviour, because that is the
+    only way to see a site no test happens to exercise.
+    """
+
+    @staticmethod
+    def _sites() -> list[str]:
+        from pathlib import Path
+
+        from api.crawler import engine as engine_mod
+
+        src = Path(engine_mod.__file__).read_text()
+        return [
+            line.strip()
+            for line in src.splitlines()
+            if "CrawlResult(" in line and "class CrawlResult" not in line
+        ]
+
+    @staticmethod
+    def _complete_dict() -> dict:
+        """Key set only — `_complete` inspects names, never values."""
+        return {f.name: None for f in dataclasses.fields(CrawlResult)}
+
+    def test_there_is_at_least_one_site(self):
+        """The grep guards nothing if it silently matches nothing."""
+        assert self._sites(), (
+            "no CrawlResult construction found in the engine source — if the "
+            "constructor was renamed, rename it here too"
+        )
+
+    def test_every_site_routes_through_the_completeness_guard(self):
+        unguarded = [s for s in self._sites() if "_complete(" not in s]
+        assert not unguarded, (
+            "a CrawlResult is built without the completeness guard:\n  "
+            + "\n  ".join(unguarded)
+            + "\n\nEvery construction site must call _complete(), or a field "
+            "added to CrawlResult later will reach the dashboard at its "
+            "dataclass default — which for a count is a measurement of zero. "
+            "See docs/functional-specification.md Section 4.43."
+        )
+
+    def test_the_guard_rejects_a_missing_field(self):
+        """Called directly, the guard must refuse an incomplete dict."""
+        from api.crawler import engine as engine_mod
+
+        short = {k: v for k, v in self._complete_dict().items() if k != "pages"}
+        with pytest.raises(AssertionError) as exc:
+            engine_mod._complete(short)
+        assert "pages" in str(exc.value)
+
+    def test_the_guard_rejects_an_unknown_field(self):
+        from api.crawler import engine as engine_mod
+
+        with pytest.raises(AssertionError):
+            engine_mod._complete({**self._complete_dict(), "not_a_field": 1})
+
+    def test_the_guard_passes_a_complete_dict(self):
+        """Otherwise the two tests above would pass on any exception at all."""
+        from api.crawler import engine as engine_mod
+
+        d = self._complete_dict()
+        assert engine_mod._complete(d) == d
