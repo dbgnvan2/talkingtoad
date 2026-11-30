@@ -1427,7 +1427,7 @@ async def rescan_job(
             return result
         return {
             # Spread first so the scan's own disclosures (checks_not_run and
-            # its reason — the 24 codes this path cannot run) survive; the
+            # its reason — the codes this path cannot run) survive; the
             # rescan's keys below still win. Absence is never a pass.
             **result,
             "job_id": result["job_id"],

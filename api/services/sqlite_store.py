@@ -887,7 +887,7 @@ class SQLiteJobStore:
             # the job had it, the PDF printed it, the summary never carried it).
             "wp_audit": job.wp_audit,
         }
-        # P6.1 — 24 catalogue codes carry `needs_full_crawl` and cannot fire on
+        # P6.1 — the catalogue codes carrying `needs_full_crawl` cannot fire on
         # the single-page path. Only one of them (ORPHAN_PAGE, via
         # orphan_detection) was disclosed, so a one-page job scored 100 and read
         # as a clean audit. Derived from the registry, never mirrored.

@@ -10,8 +10,8 @@ page as a full crawl. Probed before the fix:
     'checks_not_run' in summary       : False
     'checks_not_run' in /results body : False
 
-24 codes carry `needs_full_crawl` and cannot fire on that path. One of them
-(`ORPHAN_PAGE`) is disclosed via `orphan_detection`; the other 23 were not, and
+The codes carrying `needs_full_crawl` cannot fire on that path. One of them
+(`ORPHAN_PAGE`) is disclosed via `orphan_detection`; the rest were not, and
 `health_score_basis` positively asserted that nothing was unscored.
 
 The consequence, also measured — a full 10-page crawl with ten H1_MISSING
