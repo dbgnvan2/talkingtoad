@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (13)
+## Adjacent — found while fixing, deliberately not swept in (16)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -497,6 +497,53 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   Not swept in because renaming either one touches every checker or every
   router, which is a change of its own with its own gate, not a line in a
   refactor commit.
+
+<!-- Adjacent, reported by the Phase 9 QA gate (2026-11-30) -->
+
+- [ ] **Five more result objects are built at more than one site with per-site
+  field lists** — the P5 siblings of item 9.1, which fixed exactly this for
+  `CrawlResult`. `FetchResult` (`api/crawler/fetcher.py` :352, :381, :451,
+  :459, :478, :501 against the full construction at :430), `ParsedPage`
+  (`api/crawler/parser.py:355` vs `:557`), `_PageCheckResult`
+  (`api/routers/crawl.py:371` vs `:482`), `SitemapResult`
+  (`api/crawler/sitemap.py` :151, :223, :331, :425, :441) and `CrawlJob`
+  (`api/routers/crawl.py:1298` vs `:2461`). The generalisable rule item 9.1
+  recorded applies to each: *a result object with more than one construction
+  site has as many disclosure bugs as it has sites, minus one.* Whether any of
+  them is a live defect depends on which fields each site omits and whether
+  those fields are disclosure or findings — not yet measured. Each needs its
+  own micro-spec; sweeping five of them into one diff is how a correctness fix
+  becomes unreviewable.
+
+- [ ] **The robots.txt rule list has two implementations, and one of them
+  truncates silently.** `_preflight` (`api/crawler/engine.py`) keeps every
+  non-blank, non-comment line. The single-page scan path builds the same list
+  independently at `api/routers/crawl.py:2558-2564` and ends with
+  `robots_rules = robots_rules[:10]`. So a robots.txt with forty directives is
+  shown in full after a crawl and as ten after a rescan, with nothing on the
+  dashboard saying the other thirty exist — P13 (one rule, two
+  implementations) and P2/P9 (a cap on core input that does not announce what
+  it drops). Found while closing the gate's Q4 finding about the filter having
+  no test. Not fixed here because the user-visible question — show all, or show
+  ten and say "10 of 40" — is a product decision needing a micro-spec, not a
+  line in a test-gap commit.
+
+<!-- Adjacent, found while verifying the Phase 9 gate-finding fixes (2026-11-30) -->
+
+- [ ] **`test_three_oversized_images_are_measured_and_flagged` is flaky on a
+  loaded machine** (`tests/test_image_head_pass_keeps_its_partials.py:186`).
+  It failed once in four full-suite runs on 2026-11-30 and passed in the other
+  three, in the file alone, and in the `a-i` subset. Mechanism: the module's
+  fixture sets `_IMAGE_HEAD_BUDGET_S` to `0.1` (line 93) and this test then
+  asserts the *complete* result — all three images measured, three flagged.
+  The budget cancels the `asyncio.gather` on expiry, so if three mocked HEAD
+  requests take longer than 100 ms of wall clock the control test loses an
+  image and fails. It is the control case for the budget tests around it, not
+  a test of the budget itself, so it does not need the tightened value. Not
+  changed here: raising the budget for these two tests is a change to a test
+  file that this batch had no other reason to touch, and the honest record of
+  a flake is worth more than a quiet retune. The suite is otherwise green at
+  6,506 passed across three consecutive runs.
 
 - [ ] **`check_asset` runs on HTML rescans and silently does nothing**
   (`api/crawler/checkers/images.py`). Every branch is gated on an image or PDF

@@ -3651,7 +3651,7 @@ the images it saw. `images_measured` / `images_measurable` and the job status
 separate the two, and adding a fourth image counter to remove the ambiguity
 would cost more than it buys.
 
-**Tests.** `tests/test_crawl_result_discloses_what_it_measured.py` — 14 tests
+**Tests.** `tests/test_crawl_result_discloses_what_it_measured.py` — 16 tests
 over all three exits. The field list comes from reflection over the dataclass,
 not a hand-written list, so a field added later is covered the day it is added
 and must be classified as payload or disclosure before the suite passes. The
@@ -3660,6 +3660,16 @@ path is worthless if the path was not taken: an early draft of the scoped case
 drained its queue and took the *normal* exit while appearing to test
 cancellation.
 
+**The guard is bidirectional (added 2026-11-30 after the Phase 9 QA gate).**
+`_finish` already refused a keyword that is not a `CrawlResult` field. It now
+also refuses to *omit* one: `omitted = {f.name for f in dataclass_fields(CrawlResult)} - set(fields)`
+must be empty. The gate found that the first assert alone left the dangerous
+direction open — add a 24th field, classify it in the test above, and a
+`_finish` that never names it would report it at its default while all sixteen
+tests passed. Classifying a field is not the same as naming it. The guard runs
+on every crawl, so the suite cannot go green with a field `_finish` has
+forgotten.
+
 ### 4.44 The preflight is one function, and the queue setup is deliberately not (Phase 9 item 9.4, 2026-11-30)
 
 `run_crawl` was 1,715 lines. The first 200 of them were the preflight: robots
@@ -3667,22 +3677,35 @@ and sitemap discovery, the HTTP→HTTPS redirect check, www canonicalisation,
 llms.txt, ai.txt, AI-bot access, and the missing-sitemap finding — every check
 that happens once per job before the first page is fetched. That block is now
 `_preflight()`, a module-level function returning a `Preflight` record, and
-`run_crawl` is 1,536 lines.
+`run_crawl` is 1,535 lines.
 
 **Why this seam and not the one below it.** The choice was measured, not
 estimated. For each possible cut point in the region, count the names defined
 above it that are read below it:
 
-| Seam | Lines | Values crossing | Of those, fields `_finish` discloses |
+| Seam | Lines (pre-extraction) | Values crossing | Of those, read by `_finish` |
 |---|---|---|---|
 | A — preflight and discovery | 631–831 (200) | 14 | **0** |
-| B — queue and budget setup | 835–949 (115) | 26 | **12** |
+| B — queue and budget setup | 835–949 (115) | 26–28 | **12** |
+
+The crossing count moves by one or two depending on exactly where the boundary
+is drawn and whether `_finish`'s own definition is counted inside the region —
+26 by the pre-extraction line numbering above, 28 measured against the file as
+it now stands. That figure is therefore not the load-bearing one. **The twelve
+is**, and it is stable under both boundaries: twelve of the values crossing
+seam B are read by `_finish` to build the result.
 
 Seam A was extracted. **Seam B was not, and should not be.** The Phase 9 spec
 rated it "pure initialisation, no output state, no risk"; the measurement
-contradicts that. Twelve of the twenty-six values crossing its boundary are
-exactly the fields `_finish` reports — `all_images`, `external_checked`,
-`orphan_detection`, `skip_reasons`, `truncated_by_max_pages` and the rest. A
+contradicts that. The twelve are `all_images`, `broken_link_sources`,
+`external_checked`, `external_dropped_job_cap`, `external_dropped_page_cap`,
+`external_targets_seen`, `image_targets_seen`, `images_measurable`,
+`images_measured`, `orphan_detection`, `scope_skipped_urls` and
+`skip_reasons`. (An earlier draft of this section named
+`truncated_by_max_pages` among them. It crosses the seam but `_finish` does not
+read it, and the draft omitted `broken_link_sources`, `images_measured` and
+`images_measurable`, which it does. The count was right and three of the
+examples were wrong — found by the Phase 9 QA gate, Q8.) A
 function boundary there would put distance between where the disclosure
 accumulators are created and where they are reported, which is what item 9.1
 had just finished removing. The extraction's one likely failure mode is
