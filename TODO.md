@@ -616,6 +616,64 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   - `suggest_seo_keyword` (`api/services/image_processor.py`) — feeds SEO renaming, which the UI
     does not expose.
 
+<!-- Adjacent, found while fixing Phase 8 item 3 (2026-11-30) -->
+
+- [ ] **Two definitions of "main content" now coexist** (`_content_root` vs
+  `_main_content_ratio`, `api/crawler/parser.py`). Item 3 defines content as
+  *everything that is not chrome* — an exclusion. `_main_content_ratio`, which
+  feeds `AI_MAIN_CONTENT_LOW_RATIO`, defines it as *what is inside `<main>`,
+  `[role=main]` or `<article>`* — an inclusion, returning None when no such
+  element exists. The two disagree on the commonest case in the wild: a theme
+  with no `<main>` landmark has a content scope under the first definition and
+  none under the second. This is P13 in the shape item 3 was meant to remove,
+  and it was not swept in because reconciling them changes which pages
+  `AI_MAIN_CONTENT_LOW_RATIO` fires on, which is a scoring decision rather
+  than a disclosure fix. The honest resolution is probably for the ratio to
+  use the exclusion scope as its denominator and the landmark as its
+  numerator, and to say so when the landmark is absent.
+
+- [ ] **Five consumers can now ask whether a heading or link is chrome and do
+  not.** `headings.py`'s heading-structure checks (a footer `<h3>` after a
+  content `<h2>` can read as a skipped level), the statistics scan and
+  `_has_numbered_steps` (`ai_readiness.py:353`, `:452`), `_count_vague_openers`
+  (`parser.py`), `ANCHOR_TEXT_GENERIC` (`issue_checker.py:725` — a site-wide
+  footer "Read more" is counted as this page's generic anchor text) and
+  `classify_body_links` (`api/services/link_classifier.py:98`, whose name says
+  body and which counts everything). None of these was *measured* wrong, and
+  item 3's scope was the four symptoms that were, so switching them is a
+  change to scoring rules nobody proved defective — a decision, not a fix.
+  `ANCHOR_TEXT_GENERIC` is the most likely of the five to be a live false
+  positive and the best candidate to measure first.
+
+- [ ] **The chrome flag does not survive the WP heading-source response**
+  (`api/services/wp_heading/sources.py:247-271`). The function re-emits
+  `{"level", "text", **source_info}`, so the `chrome` key is dropped on the
+  way to the heading panel. Harmless today because nothing in that panel reads
+  it; it becomes a defect the moment the panel wants to distinguish a theme
+  heading from a content one, which is exactly the question an operator asks
+  when a heading they cannot find in the editor appears in the list.
+
+- [ ] **The content scope is tag-name based, so a div-based theme gets no
+  benefit from item 3.** `<div role="navigation">`, `role="banner"`,
+  `role="contentinfo"` and `role="complementary"` are the ARIA equivalents of
+  `nav`, `header`, `footer` and `aside`, and a page builder that emits divs
+  with roles instead of the elements is still counted in full. The codebase
+  already knows the pattern — `_has_landmark(soup, "nav", "navigation")` in
+  `parser.py` checks the tag and the role together — so this is a small
+  change, and it was left out of item 3 only because no case was measured and
+  because `role="complementary"` on a genuine content aside would be the
+  over-exclusion to watch for. Measure a div-based theme first, then widen
+  `_is_chrome_region` to match `_has_landmark`.
+
+- [ ] **`_CHROME_TAGS` and `_NON_CONTENT_TAGS` are classification tables in
+  Python source** (`api/crawler/parser.py`). Global rule 9 puts editorial
+  content — classification rules, vocabulary lists — in YAML or JSON rather
+  than in code. These two sets are closer to HTML semantics than to editorial
+  judgment, which is why they were left where `_EXCLUDED_TAGS` already was,
+  but the `<select>` / `<option>` entry is a judgment call about whether a
+  dropdown is prose, and the next addition will be too. Flagged as debt, not
+  fixed, so the item did not grow a config-loading path.
+
 <!-- Gate findings carried, not fixed — Phase 8 item 4 gate (2026-11-29, APPROVED) -->
 
 - [ ] **f-string SQL in `api/services/sqlite_store.py`** — `_column_names` builds

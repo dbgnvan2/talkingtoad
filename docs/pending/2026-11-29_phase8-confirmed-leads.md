@@ -187,6 +187,15 @@ keeps the real defect reported.
 
 ## 5. Item 3 — chrome is counted as content (one missing concept, four leads)
 
+> **FOLDED 2026-11-30.** All four leads implemented, tested and merged into
+> `docs/functional-specification.md` §4.41. Tests:
+> `tests/test_chrome_is_not_content.py` (46 assertions, all through
+> `parse_page`). Adjacent issues found and NOT fixed are recorded in
+> `TODO.md`, including a fifth definition of "main content" in
+> `_main_content_ratio` that still disagrees with this one. This file is kept
+> because item 6 (§8) is still unbuilt; it goes when item 6 folds.
+
+
 `parse_page` has no single notion of "the main content". Three helpers delete
 chrome by mutating the shared soup; one word counter excludes chrome by tag name
 only; two extractors ignore chrome entirely. The four leads below are four

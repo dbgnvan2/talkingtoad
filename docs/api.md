@@ -658,6 +658,19 @@ The `security` category always runs regardless of toggles.
 
 `GET /api/crawl/{job_id}/pages` accepts `limit` in **1–200** (raised from 100 on 2026-11-29, §4.25: `ByPagePanel` requests 200, and at `le=100` every By Page call was a 422 the panel rendered as "no crawled pages"). It returns each page with `url`, `status_code`, `issue_counts`, `response_size_source` and `citability_grade` — a per-page 0–100 GEO/AI-citability rollup (`100 − Σ impact of the page's charged ai_readiness issues`, cluster-suppression applied, no per-category cap). The same value is on each `/page-priority` row. Surfaced in the UI as the `CitabilityBadge` column (green ≥ 70 / amber ≥ 40 / red).
 
+Each entry in a page's `headings_outline` carries `chrome: true` when the
+heading was found inside `nav` / `header` / `footer` / `aside` (added
+2026-11-30, Phase 8 item 3, §4.41). The outline still contains every heading
+in the document — the flag is a label, not a filter, because an audit of
+heading structure legitimately sees the whole page. Read it with a default:
+`headings_outline` is stored as an opaque JSON blob, so a page crawled before
+this change has entries with no `chrome` key, and absent means "not known to
+be chrome" rather than "content". The same release narrowed `word_count` to
+this page's content — chrome, `noscript`, `template`, `select`/`option` and
+markup-hidden subtrees no longer count toward it — so the number returned for
+an unchanged page is smaller than it was before 2026-11-30 and is not
+comparable across that boundary.
+
 `response_size_source` (added 2026-11-29, Phase 8 item 4.4) says where `response_size_bytes` came from: `body` for bytes actually read, `header` for the server's `Content-Length` claim, `unreported` when nothing reported a size, and `null` for a page stored before the field existed. `response_size_bytes` stays a non-nullable int — its column is `NOT NULL DEFAULT 0` and SQLite cannot relax that on an existing database — so the provenance is the only thing that distinguishes a measured 0 from an unmeasured one, and the UI reads it rather than printing "0 KB".
 
 The `robots_txt` and `sitemap` objects are included in the summary when discovery data is available. Both may be `null` if the crawl has not yet completed the discovery phase.

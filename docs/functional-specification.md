@@ -3364,6 +3364,108 @@ it would invite the operator to run a full crawl to find out whether we
 crashed.
 
 
+### 4.41 The template is not the page (Phase 8 item 3, 2026-11-30)
+
+`parse_page` had no single notion of "the main content", and four checks
+therefore disagreed about the same page. Three helpers removed chrome by
+calling `decompose()` on the **shared** soup, one word counter removed it by
+tag name only, and two extractors ignored it altogether. The four symptoms
+below were four faces of that one gap.
+
+**One content scope per parse.** `_content_root(soup)` returns a *detached*
+copy of `<body>` with the chrome regions (see below),
+the never-content tags (`script`, `style`, `noscript`, `template`, `select`,
+`option`) and markup-hidden subtrees removed. `parse_page` builds it once and
+hands it to every helper that means "the main content", so the word count, the
+intro text, the cross-reference count and the query-coverage check cannot
+disagree, and none of them has to mutate the soup the later extractors are
+still reading. `_count_long_paragraphs` has used the non-mutating `find_parent`
+approach since Cycle W and documented the hazard in its own docstring; its
+three siblings decomposed instead, which is P13 — one rule with two
+implementations, the correct one unused by the code that needed it.
+
+**Why the mutation was invisible.** `parse_page` builds its result in a single
+`ParsedPage(...)` expression, and Python evaluates keyword arguments left to
+right. `h1_tags` and `headings_outline` are read before the first `decompose()`
+call; `faq_blocks`, `blockquote_count`, `cross_reference_count` and
+`query_coverage_weak` after it. On the identical page, moving the H1 from
+`<main>` to `<header>` turned `query_coverage_weak` from True to False while
+`h1_tags` stayed correct in both. That asymmetry was the signature.
+
+**What counts as a chrome region.** `nav` and `aside` are chrome wherever
+they sit: an in-article table of contents is navigation, and an in-article
+`<aside>` is by definition tangential to the content around it. `header` and
+`footer` are chrome only when **no sectioning element owns them** — HTML5
+scopes those two to their nearest `article`, `section` or `main` ancestor, and
+`<article><header><h1>Post Title</h1></header>` is what WordPress emits for
+every post on a site. A blanket "is there a header ancestor?" test would
+therefore have deleted each post's own title block, byline and date from its
+word count and flagged its H1 as furniture — a false positive on the
+commonest markup on the web, introduced by the fix for the opposite problem.
+It is scoping, not an escape hatch: a footer widget wrapped in `<article>` is
+still in the footer, because the rule looks at what owns the `header` or
+`footer`, not at what the region contains.
+
+**Headings and links say where they came from.** Each `headings_outline` entry
+now carries `chrome: bool`, and `ParsedLink` carries `in_chrome: bool`
+(defaulted, because the suite constructs it positionally). The flag is a
+**label, not a deletion**: nav and footer headings remain in the outline and
+chrome links remain in `page.links`, because an audit of heading structure
+legitimately sees the whole document and the frontier needs nav links to find
+the rest of the site. Consumers read the heading flag with `.get("chrome")` —
+`headings_outline` is stored as an opaque JSON blob, so rows written before
+this change, and the hand-built fixtures across the suite, do not carry the
+key.
+
+**Four symptoms, each measured against a control differing only in the one
+element:**
+
+| Was | Now |
+|---|---|
+| A footer `<h3>FAQ</h3>` on a page with no questions fired `FAQ_SCHEMA_MISSING` | The FAQ heading signal is content only |
+| A footer `<h2>Where to find us</h2>` suppressed `CONVERSATIONAL_H2_MISSING` | The H2 signal is content only |
+| A 152-word fees page carrying a `display:none` cookie banner, an `aria-hidden` mobile menu, a `<noscript>` block and a 34-option country `<select>` reported 455 words — 3.0x — so `THIN_CONTENT` was suppressed and eleven word-count gates fired against text that is not content | It reports 152 |
+| One Facebook icon in a site-wide footer suppressed `EXTERNAL_CITATIONS_LOW` on every page, and four icons raised `ORPHAN_CLAIM_TECHNICAL`'s effective threshold from 3 orphan claims to 7 | Body links are body links |
+
+The third and fourth rows compounded with the first: a footer FAQ kept its
+heading (collected before the `decompose`) and lost its questions (collected
+after), so the dashboard reported *"FAQ section with no FAQPage schema,
+question_count: 0"* — a defect invented out of content that existed. A real
+footer FAQ now fires on its true question count, and a footer FAQ heading with
+no questions anywhere fires nothing.
+
+**What `_is_hidden` can and cannot see.** Three signals only: the `hidden`
+attribute, `aria-hidden="true"`, and `display:none` / `visibility:hidden` in an
+**inline** `style`. A rule in a stylesheet is invisible to a static crawler, so
+a class-based `display:none` still counts as content. That is a stated limit,
+not a claim. Hidden subtrees are removed from the outside in, so a hidden
+wrapper takes its children with it — but `aria-hidden` on a decorative span
+inside a sentence, which is the commonest use of the attribute on the web,
+costs that sentence only the span.
+
+**A page whose every word is chrome.** Not in the approved spec; created by the
+fix. A template that puts all its text inside `nav` / `header` / `footer` /
+`aside` would score zero content words, and zero silences eleven word-count
+gates while `THIN_CONTENT`'s own `0 < wc` guard suppresses the twelfth —
+silence across a dozen checks, which is the failure this phase exists to
+remove (P2/P9). Such a page is therefore counted **with** its chrome and the
+shortfall is logged as `content_scope_empty` with both numbers. The wider
+scope becomes that page's content scope, so the word count, the intro text and
+the query-coverage check still agree with each other; a fallback that moved
+only the word count would put the defect back in a new place. This cannot mask
+the 152-word case, which has its content outside the chrome and so never
+reaches the fallback.
+
+**Deliberately not changed in this item.** Only the consumers whose defect was
+measured were switched to the content scope. Heading-structure checks, the
+statistics scan, `_has_numbered_steps`, `_count_vague_openers` and
+`ANCHOR_TEXT_GENERIC` can all now ask, and none of them was shown to be wrong;
+changing a scoring rule that nobody proved defective is a separate decision,
+recorded in `TODO.md`. The `_BANNER_CLASSES` theme-injected-H1 heuristic stays
+as it is — it keys on class names *inside* content, which a chrome flag does
+not supersede.
+
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.
