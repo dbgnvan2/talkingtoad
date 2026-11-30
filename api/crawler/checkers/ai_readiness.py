@@ -284,7 +284,16 @@ def _run_geo_checks(page: "ParsedPage", url: str, issues: list) -> None:
     _FAQ_RE = re.compile(r"\bfrequently\s+asked\s+questions?\b|\bfaq\b", re.I)
     faq_blocks = page.faq_blocks or []
     if "FAQPage" not in schema_types:
-        has_faq_heading = any(_FAQ_RE.search(h.get("text", "")) for h in headings)
+        # Item 3 / §5.2: a footer <h3>FAQ</h3> is a widget title, not this
+        # page's FAQ section. Measured against a control differing only by
+        # that heading, it fired FAQ_SCHEMA_MISSING on a page with no
+        # questions on it at all — and, compounding with §5.1, reported
+        # "FAQ section with no FAQPage schema, question_count: 0", a defect
+        # invented out of content that existed.
+        has_faq_heading = any(
+            _FAQ_RE.search(h.get("text") or "")
+            for h in headings if not h.get("chrome")
+        )
         question_count = len(faq_blocks)
         sources: dict[str, int] = {}
         for b in faq_blocks:
@@ -357,11 +366,26 @@ def _count_statistics(first_words: str, links: list, page: "ParsedPage") -> int:
 
 
 def _count_external_body_links(links: list, page_url: str) -> int:
-    """Count outbound links to external domains (not navigation/footer heuristic)."""
+    """Count outbound links to external domains, excluding site-wide chrome.
+
+    Item 3 / §5.4: the docstring used to promise "not navigation/footer
+    heuristic" while counting every ``<a href>`` in the document, because
+    `ParsedLink` carried no scope. The threshold here is ``== 0``, so ONE
+    external link anywhere suppressed EXTERNAL_CITATIONS_LOW — and a nonprofit
+    WordPress footer has four social icons on every page, so neither this code
+    nor ORPHAN_CLAIM_TECHNICAL (whose threshold it raises from 3 orphan claims
+    to 7) could fire anywhere on the site. The dashboard's own help text makes
+    the promise this now keeps: "its body text contains no links to sources
+    outside your own domain".
+    """
     from urllib.parse import urlparse
     page_netloc = urlparse(page_url).netloc.lstrip("www.")
     count = 0
     for link in links:
+        # Dicts reach this function from the citation paths, which carry no
+        # scope; absent means "not chrome", the pre-item-3 behaviour.
+        if getattr(link, "in_chrome", False):
+            continue
         # Strip whitespace before scheme check and before parsing.
         # Parsers sometimes preserve leading whitespace from href
         # attributes ("  https://x.com", "\nhttp://y.com");

@@ -29,6 +29,14 @@ class ParsedLink:
     url: str
     text: str | None
     is_internal: bool
+    #: True when the anchor sits inside nav / header / footer / aside.
+    #: Item 3 / §5.4: `_count_external_body_links` promised "not
+    #: navigation/footer heuristic" in its own docstring, but the data to
+    #: honour it did not exist, so one Facebook icon in a site-wide footer
+    #: suppressed EXTERNAL_CITATIONS_LOW on every page of the site.
+    #: Defaulted because `ParsedLink("url", "text", False)` is constructed
+    #: positionally in the suite.
+    in_chrome: bool = False
 
 
 @dataclass
@@ -493,6 +501,45 @@ def parse_page(
                                                      base_href=base_href)
     except Exception:
         _placeholder_links = []
+    # Item 3: one content scope for the whole parse. Built once here and
+    # handed to every helper that means "the main content", so the word count,
+    # the intro text, the cross-reference count and the query-coverage check
+    # cannot disagree about what content is — and so none of them has to
+    # mutate the soup the later extractors are still reading.
+    try:
+        _content = _content_root(soup)
+    except Exception:
+        _content = None
+    _content_word_list = _content_words(_content)
+
+    # A template that puts EVERY word inside nav / header / footer / aside.
+    # Rare, but the consequence of taking it at face value is that eleven
+    # word-count-gated checks go quiet on that page and THIN_CONTENT's
+    # `0 < wc` guard suppresses the twelfth — silence across a dozen checks,
+    # which is the failure this whole phase exists to remove (P2/P9). So the
+    # page is counted with its chrome and the shortfall is logged rather than
+    # dropped. A known-inflated count that says so beats twelve checks that
+    # say nothing. This cannot mask §5.3: the 152-word fees page has its
+    # content outside the chrome, so it never reaches here.
+    if not _content_word_list:
+        try:
+            _wider = _content_root(soup, include_chrome=True)
+        except Exception:
+            _wider = None
+        _wider_words = _content_words(_wider)
+        if _wider_words:
+            logger.info("content_scope_empty", extra={
+                "url": page_url,
+                "content_words": 0,
+                "words_including_chrome": len(_wider_words),
+            })
+            # The wider scope BECOMES this page's content scope, so the word
+            # count, the intro text and the query-coverage check still agree
+            # with each other. One definition per page is the point of item 3;
+            # a fallback that moved only the word count would put the defect
+            # back in a new place.
+            _content, _content_word_list = _wider, _wider_words
+
     # Homepage-only: is contact info present as readable text?
     _contact_in_text: bool | None = None
     if is_homepage:
@@ -526,7 +573,7 @@ def parse_page(
         schema_blocks=_extract_schema_blocks(soup),
         external_script_count=_count_external_scripts(soup, page_url, base_href),
         external_stylesheet_count=_count_external_stylesheets(soup, page_url, base_href),
-        word_count=_count_words(soup),
+        word_count=len(_content_word_list),
         pagination_next=_extract_link_rel(soup, "next"),
         pagination_prev=_extract_link_rel(soup, "prev"),
         amphtml_url=_extract_link_rel(soup, "amphtml"),
@@ -570,15 +617,15 @@ def parse_page(
         ordered_list_item_count=len(soup.select("ol > li")),
         table_count=len(soup.find_all("table")),
         structured_element_count=_count_structured_elements(soup),
-        first_200_words=_extract_first_n_words(soup, 200),
-        first_600_words=_extract_first_n_words(soup, 600),
-        first_1500_words=_extract_first_n_words(soup, 1500),
+        first_200_words=_extract_first_n_words(soup, 200, content_root=_content),
+        first_600_words=_extract_first_n_words(soup, 600, content_root=_content),
+        first_1500_words=_extract_first_n_words(soup, 1500, content_root=_content),
         blockquote_count=len(soup.find_all("blockquote")),
         # Tier 1 GEO heuristics (spec §4.3–4.6)
         vague_opener_count=_count_vague_openers(soup),
-        cross_reference_count=_count_cross_references(soup),
+        cross_reference_count=_count_cross_references(soup, content_root=_content),
         long_paragraph_count=_count_long_paragraphs(soup),
-        query_coverage_weak=_check_query_coverage_weak(soup),
+        query_coverage_weak=_check_query_coverage_weak(soup, content_root=_content),
         # Cycle GG / GA1 fix: GEO_SUMMARY_BURIED pre-computed signal.
         is_answer_buried=is_answer_buried,
         # M3.1: SCHEMA_VISIBLE_MISMATCH pre-computed field.
@@ -732,7 +779,13 @@ def _extract_headings_outline(soup: BeautifulSoup, raw_html: str | None = None) 
                     text = rec
                     used.add(idx)
                     break
-        entry: dict = {"level": level, "text": text}
+        # Item 3 / §5.2: say where the heading came from instead of leaving
+        # every consumer to guess. A footer <h3>FAQ</h3> was reported as this
+        # page's FAQ section, and a nav <h2>How can we help?</h2> satisfied the
+        # conversational-heading check on a page with no questions in it.
+        # Consumers read this with .get("chrome"): a row stored before this
+        # change, and the hand-built fixtures in the suite, do not carry it.
+        entry: dict = {"level": level, "text": text, "chrome": _in_chrome(tag)}
         if classes:
             entry["classes"] = classes
         outline.append(entry)
@@ -864,7 +917,8 @@ def _extract_links(
 
         internal = is_same_domain(absolute, base_url)
         text = tag.get_text(strip=True) or None
-        links.append(ParsedLink(url=absolute, text=text, is_internal=internal))
+        links.append(ParsedLink(url=absolute, text=text, is_internal=internal,
+                                in_chrome=_in_chrome(tag)))
 
     return links
 
@@ -1175,21 +1229,174 @@ def _count_external_stylesheets(soup: BeautifulSoup, page_url: str,
     return count
 
 
-_EXCLUDED_TAGS = {"nav", "header", "footer", "aside", "script", "style"}
+# ---------------------------------------------------------------------------
+# One notion of "the main content" (item 3)
+#
+# Before this, the parser had no single answer to "is this part of the page
+# the content?". Three helpers deleted chrome by mutating the shared soup
+# mid-construction, one word counter excluded it by tag name only, and two
+# extractors ignored it entirely — so four checks disagreed about the same
+# page. Everything that means "content" now goes through `_content_root`.
+#
+# Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#5
+# Tests: tests/test_chrome_is_not_content.py
+# ---------------------------------------------------------------------------
+
+#: Site-wide furniture. A heading, link or word found inside one of these
+#: belongs to the template, not to this page.
+_CHROME_TAGS = frozenset({"nav", "header", "footer", "aside"})
+
+#: Never content, wherever it sits: markup carrying no visible words
+#: (``script`` / ``style`` / ``template``), text a browser shows only when
+#: scripting is OFF (``noscript``), and the contents of a dropdown, which is a
+#: control rather than prose — a ``<select>`` of 34 country names added 34
+#: words to every page that carried it.
+_NON_CONTENT_TAGS = frozenset({"script", "style", "noscript", "template",
+                               "select", "option"})
+
+#: Kept for callers that want the old tag-name union by name.
+_EXCLUDED_TAGS = _CHROME_TAGS | {"script", "style"}
+
+_HIDDEN_STYLE_RE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|$)", re.I)
 
 
-def _count_words(soup: BeautifulSoup) -> int:
-    """Count visible body words, excluding navigation/chrome elements (spec §E5)."""
+def _is_hidden(tag) -> bool:
+    """True if *tag* hides itself from a sighted reader through markup alone.
+
+    Only three signals are visible to a static crawler: the ``hidden``
+    attribute, ``aria-hidden="true"``, and ``display:none`` /
+    ``visibility:hidden`` in an INLINE ``style``. A rule in a stylesheet is
+    not visible here, so a class-based ``display:none`` still counts as
+    content. That is a stated limit, not a claim: the measured cases were an
+    inline-styled cookie banner and an ``aria-hidden`` mobile menu, and
+    guessing at CSS would be worse than counting it.
+    """
+    try:
+        if tag.has_attr("hidden"):
+            return True
+        if str(tag.get("aria-hidden", "")).strip().lower() == "true":
+            return True
+        style = tag.get("style")
+        return bool(style and _HIDDEN_STYLE_RE.search(str(style)))
+    except Exception:
+        return False
+
+
+#: Sectioning elements that own a ``<header>`` / ``<footer>`` of their own.
+#: HTML5 scopes those two to their nearest sectioning ancestor, and
+#: ``<article><header><h1>Post Title</h1></header>`` is what WordPress emits
+#: for every post on the site. A blanket ancestor test would therefore have
+#: classified each post's own title block, byline and date as site furniture
+#: and deleted them from the word count — a false positive on the commonest
+#: markup on the web, introduced by the fix for the opposite problem.
+_SECTIONING = frozenset({"article", "section", "main"})
+
+
+def _is_chrome_region(el) -> bool:
+    """True if *el* is itself a site-wide chrome region.
+
+    ``nav`` and ``aside`` are chrome wherever they sit: an in-article table of
+    contents is navigation and an in-article ``<aside>`` is by definition
+    tangential to the content around it. ``header`` and ``footer`` are chrome
+    only when no sectioning element owns them.
+    """
+    try:
+        name = el.name
+        if name in ("nav", "aside"):
+            return True
+        if name in ("header", "footer"):
+            return el.find_parent(list(_SECTIONING)) is None
+        return False
+    except Exception:
+        return False
+
+
+def _in_chrome(tag) -> bool:
+    """True if *tag* sits inside a chrome region.
+
+    Non-mutating by design: it walks ancestors instead of deleting them,
+    because later extractors read the same soup. `_count_long_paragraphs` has
+    done it this way since Cycle W and documented the hazard; its three
+    siblings decomposed instead, and that is the whole of §5.1 (P13 — one rule
+    with two implementations, the correct one unused).
+    """
+    try:
+        for parent in tag.parents:
+            if parent.name == "body":
+                break
+            if parent.name in _CHROME_TAGS and _is_chrome_region(parent):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _content_root(soup: BeautifulSoup, *, include_chrome: bool = False):
+    """A DETACHED copy of ``<body>`` holding only this page's content.
+
+    Chrome, non-content tags and markup-hidden subtrees are removed from the
+    copy, so the original soup is untouched and every later extractor still
+    sees the whole document. `parse_page` builds this once and hands it to
+    each caller, which is what stops the word count, the intro text, the
+    cross-reference count and the query-coverage check from disagreeing about
+    what "content" means.
+
+    With ``include_chrome=True`` the chrome regions are kept and only the
+    never-content tags and hidden subtrees go. That is the fallback scope for
+    a template that puts every word inside its chrome — see `parse_page`.
+
+    Returns None when the document has no ``<body>``.
+    """
     body = soup.find("body")
-    if not body:
-        return 0
-    # Deep copy to avoid decompose() corrupting the original soup tree
+    if body is None:
+        return None
     import copy
-    body_copy = copy.deepcopy(body)
-    for tag in body_copy.find_all(_EXCLUDED_TAGS):
-        tag.decompose()
-    text = body_copy.get_text(separator=" ")
-    return len(text.split())
+    try:
+        root = copy.deepcopy(body)
+    except Exception:
+        # A copy failure must not cost the page its word count; fall back to
+        # the live body and accept chrome in the total rather than returning
+        # zero words for a page full of them.
+        return body
+    for tag in root.find_all(list(_NON_CONTENT_TAGS)):
+        if not getattr(tag, "decomposed", False):
+            tag.decompose()
+    if not include_chrome:
+        # Document order, so an outer region takes its inner ones with it;
+        # the `decomposed` guard skips what has already gone.
+        for tag in root.find_all(list(_CHROME_TAGS)):
+            if getattr(tag, "decomposed", False):
+                continue
+            if _is_chrome_region(tag):
+                tag.decompose()
+    # Hidden subtrees. Document order means a hidden wrapper is reached before
+    # its children, and takes them with it; the `decomposed` guard skips the
+    # children that have already gone.
+    for tag in root.find_all(True):
+        if getattr(tag, "decomposed", False):
+            continue
+        if _is_hidden(tag):
+            tag.decompose()
+    return root
+
+
+def _content_words(content_root) -> list[str]:
+    """The content's visible words, in document order."""
+    if content_root is None:
+        return []
+    return content_root.get_text(separator=" ").split()
+
+
+def _count_words(soup: BeautifulSoup, *, content_root=None) -> int:
+    """Count this page's content words (spec §E5).
+
+    `content_root` is the shared copy from `_content_root`; when omitted the
+    helper builds its own, so a caller holding only a soup still gets the
+    same answer.
+    """
+    root = content_root if content_root is not None else _content_root(soup)
+    return len(_content_words(root))
 
 
 def _extract_link_rel(soup: BeautifulSoup, rel_value: str) -> str | None:
@@ -2566,14 +2773,20 @@ def _extract_faq_blocks(soup: BeautifulSoup) -> list[dict]:
     return blocks
 
 
-def _extract_first_n_words(soup: BeautifulSoup, n: int) -> str | None:
-    """Extract first *n* words from visible body text."""
-    body = soup.find("body") or soup
-    # Remove script, style, nav, header, footer noise
-    for noise in body.find_all(["script", "style", "nav", "header", "footer", "aside"]):
-        noise.decompose()
-    text = body.get_text(separator=" ", strip=True)
-    words = text.split()
+def _extract_first_n_words(soup: BeautifulSoup, n: int,
+                           *, content_root=None) -> str | None:
+    """The first *n* words of this page's content.
+
+    Item 3 / §5.1: this used to ``decompose()`` chrome out of the LIVE soup,
+    and `parse_page` calls it partway through a single ``ParsedPage(...)``
+    expression whose keyword arguments evaluate left to right. Everything
+    after it — ``faq_blocks``, ``blockquote_count``, ``query_coverage_weak`` —
+    then read a document with no header, nav, footer or aside, while
+    ``h1_tags`` and ``headings_outline``, evaluated earlier, read the real
+    one. That asymmetry was the signature of the bug.
+    """
+    words = _content_words(
+        content_root if content_root is not None else _content_root(soup))
     if not words:
         return None
     return " ".join(words[:n])
@@ -2633,13 +2846,15 @@ def _count_vague_openers(soup: BeautifulSoup) -> int:
     return count
 
 
-def _count_cross_references(soup: BeautifulSoup) -> int:
-    """Count backward-reference phrases in visible body text."""
-    body = soup.find("body") or soup
-    for noise in body.find_all(["script", "style", "nav", "header", "footer"]):
-        noise.decompose()
-    text = body.get_text(separator=" ")
-    return len(_CROSS_REF_RE.findall(text))
+def _count_cross_references(soup: BeautifulSoup, *, content_root=None) -> int:
+    """Count backward-reference phrases in this page's content.
+
+    Non-mutating since item 3 — see `_extract_first_n_words`.
+    """
+    root = content_root if content_root is not None else _content_root(soup)
+    if root is None:
+        return 0
+    return len(_CROSS_REF_RE.findall(root.get_text(separator=" ")))
 
 
 def _count_long_paragraphs(soup: BeautifulSoup, threshold: int = 150) -> int:
@@ -2673,8 +2888,20 @@ def _count_long_paragraphs(soup: BeautifulSoup, threshold: int = 150) -> int:
     return count
 
 
-def _check_query_coverage_weak(soup: BeautifulSoup) -> bool:
-    """True if H1 significant tokens are under-represented in intro or H2/H3 headings."""
+def _check_query_coverage_weak(soup: BeautifulSoup, *, content_root=None) -> bool:
+    """True if H1 significant tokens are under-represented in intro or H2/H3 headings.
+
+    Item 3 / §5.1: the H1 is read from the LIVE soup, so an H1 the theme puts
+    in ``<header>`` is found here exactly as ``h1_tags`` already found it.
+    Before this, `_extract_first_n_words` had decomposed ``<header>`` out of
+    the shared soup three arguments earlier, ``soup.find("h1")`` returned None,
+    and the check returned False — on the identical page, moving the H1 from
+    ``<main>`` to ``<header>`` silently turned the finding off.
+
+    The intro it is compared against is content only, so the two sides of the
+    comparison come from the same definition rather than from whichever
+    helper ran last.
+    """
     h1 = soup.find("h1")
     if not h1:
         return False
@@ -2686,11 +2913,10 @@ def _check_query_coverage_weak(soup: BeautifulSoup) -> bool:
     if len(tokens) < 2:
         return False
 
-    # Need first 200 words of body text
-    body = soup.find("body") or soup
-    for noise in body.find_all(["script", "style", "nav", "header", "footer", "aside"]):
-        noise.decompose()
-    intro = " ".join(body.get_text(separator=" ", strip=True).split()[:200]).lower()
+    # The first 200 words of content, from the shared scope.
+    words = _content_words(
+        content_root if content_root is not None else _content_root(soup))
+    intro = " ".join(words[:200]).lower()
 
     intro_hits = sum(1 for t in tokens if t in intro)
     if intro_hits / len(tokens) < 0.5:

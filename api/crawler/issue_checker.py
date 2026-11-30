@@ -793,16 +793,26 @@ def _check_page_checks(
 
     # Conversational H2s — also fires when no H2s exist on a substantial page
     if page.is_indexable and not url.endswith(".pdf"):
-        h2s = [h["text"] for h in (page.headings_outline or []) if h.get("level") == 2]
+        # Item 3 / §5.2: a nav or footer <h2> is not one of this page's
+        # section headings. Suppression needs the chrome heading to contain an
+        # interrogative word, so "Menu" never did this and "Where to find us"
+        # — a common footer widget title — did, silently.
+        # An H2 whose text is empty is deliberately still an H2 here: it was
+        # before this change, and "a page with an empty H2" is the subject of
+        # HEADING_EMPTY, not of this code. Narrowing that too would have
+        # silently moved a golden-site page from the `elif` branch to the
+        # `>= 300` gate — which the golden-site fixture caught.
+        h2s = [h.get("text") for h in (page.headings_outline or [])
+               if h.get("level") == 2 and not h.get("chrome")]
         if not h2s and page.word_count and page.word_count >= 300:
             # Substantial content with zero H2s — AI has nothing to anchor citations to
             issues.append(make_issue("CONVERSATIONAL_H2_MISSING", url,
                                      extra={"h2_headings": [], "word_count": page.word_count}))
         elif h2s:
             interrogatives = re.compile(r"\b(how|what|why|who|where|when|which)\b", re.I)
-            if not any(interrogatives.search(h) for h in h2s):
+            if not any(interrogatives.search(h or "") for h in h2s):
                 issues.append(make_issue("CONVERSATIONAL_H2_MISSING", url,
-                                         extra={"h2_headings": h2s[:8]}))
+                                         extra={"h2_headings": [h for h in h2s[:8] if h]}))
 
     # Blog/article pages without enough heading sections for AI citation
     if page.is_indexable and page.word_count and page.word_count >= 500:
