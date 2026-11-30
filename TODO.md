@@ -618,23 +618,30 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while fixing Phase 8 item 3 (2026-11-30) -->
 
-- [ ] **CARRIED FROM THE ITEM 3 GATE — the all-chrome fallback leaves one
-  consumer reading the pre-fallback zero.** `api/crawler/parser.py:464` calls
-  `detect_content_not_in_text(soup, _count_words(soup))` before the content
-  scope is built at line 510, so that call recomputes the narrow scope and,
-  on a page whose every word is chrome, is handed `0` while the page goes on
-  to report the wider count. Measured: a page with a 92-word footer, an `<h1>`
-  in its `<header>` and one image reports `word_count=92` and
-  `content_not_in_text_reason='media_dominated'` in the same breath — the
-  finding rests on a number the page does not report, which is the defect
-  class item 3 exists to remove. Fix: compute `_content` before line 464 and
-  pass `content_root=_content` (it also drops a duplicate `deepcopy` of the
-  body). Needs a test asserting the two agree after the fallback fires.
-  The Hermes gate of 2026-11-30 declared this line safe under Q3 and Q4
-  ("No inconsistency between the structural check and the numerical
-  threshold") — true before the fallback, false after it. Pushed unfixed
-  because the approved artifact is what ships; to be fixed with a test in
-  the item 6 batch, where the next gate covers it.
+<!-- Adjacent, found while fixing Phase 8 item 6 (2026-11-30) -->
+
+- [ ] **`SCHEMA_ORG_MISSING` is still homepage-only, and that is deliberate —
+  do not "fix" it to match item 6.** `api/crawler/checkers/metadata.py:34-48`
+  fires when the homepage carries no Organization/LocalBusiness node, whatever
+  `/about` holds. That remains the right advice (Google's guidance puts the
+  node on the homepage), so item 6 did not touch it. The result is two
+  findings about one site — "your homepage has no Organization schema" and
+  the entity-value findings read off `/about` — which is correct and reads as
+  contradictory. Worth a sentence in the help text rather than a code change.
+
+- [ ] **`_host_claim` reads `url` and `@id` only.** `sameAs` can identify a
+  node's owner too, and a node carrying only `sameAs` on an inner page is not
+  attributed to the site. Accepted as a false negative in §4.42; raising it
+  needs a decision about how much of a node's identity graph to trust, not a
+  one-line change.
+
+- [ ] **Site-scoped checks are still suppressed below three pages**
+  (`_MIN_PAGES_SITE_CHECKS`, `cross_page.py:33`). Item 6 made the entity
+  checks find their subject on any page; on a two-page site they still never
+  run, and the panel is silent rather than saying the crawl was too small.
+  Already recorded as an item 4 adjacent issue — restated here because item 6
+  is the change that makes the gap visible.
+
 
 - [ ] **Two definitions of "main content" now coexist** (`_content_root` vs
   `_main_content_ratio`, `api/crawler/parser.py`). Item 3 defines content as
@@ -720,3 +727,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 - **Real-time crawl console** — the progress view answers the operator's question.
 - **E5 "Originality lens" label** — the citability grade and near-duplicate codes cover it.
 - **Multi-tenant** — parked by owner decision; see `docs/TODO-MULTITENANT.md`.
+
+## Refuted, latent or already fixed — do not "fix" these
+
+Carried out of `docs/pending/2026-11-29_phase8-confirmed-leads.md` §10 when that
+spec was folded and deleted on 2026-11-30. Each of these was investigated during
+the Phase 8 sweep and found NOT to be the defect it looked like. Kept so the next
+reader does not re-open them, and so a "fix" for one is recognised as a
+regression of a decision rather than an improvement.
+
+| Lead | Finding |
+|---|---|
+| Pagination has no unique tiebreaker | **REFUTED as described.** 5,000 rows tied on the entire sort key page byte-identically to the unpaged order at every page size. The real defect in that area is OFFSET drift under a concurrent delete, which a tiebreaker would not fix. Worth adding as cheap determinism insurance; logged in TODO.md, not specified here. The existing test (`tests/test_job_store.py:279-293`) asserts only page lengths and would pass with duplicated or skipped rows. |
+| `save_pages` inserts positionally over 40 columns | **CONFIRMED latent only, and already guarded.** Alignment is correct today on fresh and ALTER-migrated databases (40 placeholders, 40 physical columns, 40-wide tuple). Mutation-tested: shifting `_page_to_row` by one turns 37 cases in `tests/test_store_roundtrip_contract.py` red, because that test enumerates the model's fields by reflection. Naming the columns is hygiene — the module already states the rule for the ledger at `:2066-2067` — not a dashboard defect. |
+| Eight `crawl_jobs` columns written and never read | **ALREADY FIXED** by `fd1c580` (N1/N2, §4.23). All eight round-trip; a reflective sweep of `update_job`'s 32-name allowlist against `_row_to_job` finds no remaining drop. The progress bar works end to end — store, `crawl.py:1499-1501`, and `Progress.jsx:74-85`. |
+| Duplicate trailing-slash rows double-weight the health score | **ALREADY FIXED.** Migration `2be7583` with `tests/test_migrate_duplicate_origin_rows.py`; `docs/functional-specification.md:1298-1307` records it. Measured: 0 duplicate job/url groups across 16,752 page rows in 167 pre-ND3 jobs. One correction to the lead: it concerned the bare origin (`https://site.ca` vs `/`), not arbitrary `/page` vs `/page/`. Residual: the schema still lacks `UNIQUE(job_id, url)` and `page_norm_urls` lacks `DISTINCT`, so nothing structurally prevents recurrence — logged in TODO.md. Separately, the `issues` table still holds both spellings for 61 jobs / 718 page-groups, but scoring `RTRIM`s them and only 2 groups share a code under both spellings, so the score is unaffected. |

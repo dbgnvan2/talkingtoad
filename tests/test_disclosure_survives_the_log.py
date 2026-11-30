@@ -1,6 +1,6 @@
 """A disclosure written to the log must survive the LoggerAdapter.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6
        docs/functional-specification.md §4.37
 
 ``logging.LoggerAdapter.process`` does ``kwargs["extra"] = self.extra`` — it

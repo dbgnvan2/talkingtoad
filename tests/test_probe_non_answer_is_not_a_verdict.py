@@ -1,6 +1,6 @@
 """Item 2.1 — a site-root probe that got no answer must not become a finding.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#4.1
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §4.1
 Tests: this file
 
 `fetch_page` returns ``status_code=0`` with ``error`` set when a request fails,

@@ -671,6 +671,8 @@ markup-hidden subtrees no longer count toward it — so the number returned for
 an unchanged page is smaller than it was before 2026-11-30 and is not
 comparable across that boundary.
 
+The four site-scoped entity-value issues (`ENTITY_VALUE_PLACEHOLDER`, `ENTITY_HOURS_DEFAULT`, `ENTITY_FIELD_EMPTY`, `ENTITY_NAP_INCOMPLETE`) carry two extra keys as of 2026-11-30 (Phase 8 item 6): `pages`, the pages whose markup produced the finding, capped at `TT_ENTITY_PAGES_LISTED` (default 20), and `pages_total`, how many there were. Each entry in `fields` and each entry in `entries` also carries the `page` it came from. Existing keys (`fields`, `fields_total`, `missing_fields`, `missing_fields_total`, `opens`, `closes`) are unchanged, and a row stored before this date has none of the new keys — read them with a default. The issue's `page_url` is now the first page that produced that finding rather than always the homepage, so a site whose entity markup sits on `/about` reports these issues against `/about`.
+
 `response_size_source` (added 2026-11-29, Phase 8 item 4.4) says where `response_size_bytes` came from: `body` for bytes actually read, `header` for the server's `Content-Length` claim, `unreported` when nothing reported a size, and `null` for a page stored before the field existed. `response_size_bytes` stays a non-nullable int — its column is `NOT NULL DEFAULT 0` and SQLite cannot relax that on an existing database — so the provenance is the only thing that distinguishes a measured 0 from an unmeasured one, and the UI reads it rather than printing "0 KB".
 
 The `robots_txt` and `sitemap` objects are included in the summary when discovery data is available. Both may be `null` if the crawl has not yet completed the discovery phase.

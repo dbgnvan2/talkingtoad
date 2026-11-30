@@ -1,6 +1,6 @@
 """A failed schema migration must not be logged as a successful startup.
 
-Phase 8 item 7.1 (`docs/pending/2026-11-29_phase8-confirmed-leads.md` §9.1).
+Phase 8 item 7.1 (the Phase 8 confirmed-leads spec (folded 2026-11-30) §9.1).
 
 ``_migrate`` added 60-odd columns inside five identical
 ``except aiosqlite.OperationalError: pass`` handlers, three of them commented

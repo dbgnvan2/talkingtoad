@@ -1,6 +1,6 @@
 """Item 4.2 — a check that crashed must not render as a check that passed.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6.2
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6.2
        docs/functional-specification.md §4.40
 
 Fourteen ``except Exception`` handlers across ``issue_checker.py``,

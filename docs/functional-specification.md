@@ -3466,6 +3466,114 @@ as it is — it keys on class names *inside* content, which a chrome flag does
 not supersede.
 
 
+### 4.42 A check that cannot see its subject reports a clean result (Phase 8 item 6, 2026-11-30)
+
+The four entity-value checks — `ENTITY_VALUE_PLACEHOLDER`,
+`ENTITY_HOURS_DEFAULT`, `ENTITY_FIELD_EMPTY`, `ENTITY_NAP_INCOMPLETE` — read one
+page. The code that chose it reads as though it reads more:
+
+```python
+candidates = [p for p in pages if p.url.rstrip("/") == start_key]
+if not candidates:
+    candidates = [p for p in pages if any(True for _ in _entity_nodes(p))]
+```
+
+The second line can never run. The homepage is always in `pages`, so
+`candidates` is always `[homepage]`, and the fallback that would have found the
+node elsewhere is dead code that made the narrowing invisible to a reader.
+
+Two ordinary layouts therefore produced no findings at all:
+
+* **The markup sits on `/about`.** An `Organization` node with a placeholder
+  description, an empty `telephone`, default hours and no address reported
+  nothing. Moving the identical node onto the homepage fired all four codes.
+* **The WordPress plus local-SEO layout**, which is worse. A tidy
+  `Organization` on `/` and a broken `LocalBusiness` on `/contact`: the
+  homepage qualifies as the candidate, so `/contact` is never opened.
+  `SCHEMA_ORG_MISSING` cannot rescue it either, because the homepage does carry
+  schema and that check is homepage-gated too.
+
+Nothing on the dashboard distinguished either case from a site whose contact
+details are correct. "No node here" and "the node is complete" rendered
+identically, which is the shape this whole phase exists to remove (P31).
+
+**What ships.** Every page whose entity nodes are the site's own is inspected,
+the findings are merged, and one site-scoped row per code names the pages that
+produced it. The row count does not change: these are site facts, and charging
+them per page would multiply one settings error across the whole crawl (R5.1).
+What changes is whether the subject is found at all.
+
+* **The homepage is inspected whatever it carries**, including when it holds no
+  entity node. The placeholder scan deliberately reads any node with those
+  fields, `WebSite` included — livingsystems.ca leaks "site logo" through
+  `WebSite.description`, which is what search engines read for the site entity.
+* **An inner page earns its scan** by carrying the site's own entity node. That
+  is what keeps a partners page from contributing a third party's gaps, and it
+  keeps a theme-injected `WebSite` node on every inner page from becoming a
+  finding source.
+* **The scan order is the homepage, then by URL**, one entry per URL. The first
+  page to produce a finding is the page the row points at, and a crawl's page
+  order is not a promise.
+* **An identical finding seen again records its page and nothing else.** The
+  misconfigured node a theme prints into every footer is one settings error; on
+  seven pages it is one row with one field entry and seven pages named.
+
+**Ownership, and the line that was not crossed.** Attributing someone else's
+node to the operator is a confident wrong answer, and unfixable besides, so the
+rule that decides whose a node is got stricter only where the fix newly reaches:
+
+| Where | Nodes | Rule |
+|---|---|---|
+| Homepage | one | It is ours, whatever host its `url` names. A lone homepage node pointing elsewhere is the site's own node carrying a wrong url, not a stranger's — and dropping it would lose every finding on a site whose `url` field is the very thing that is wrong. This is the shipped behaviour, kept. |
+| Homepage | several | Only nodes identifying our host. |
+| Inner page | any number | Only nodes identifying our host. A page profiling a single partner has exactly the shape of a lone unidentified node, and silence there is an incomplete answer where the alternative is a wrong one. |
+
+A node identifies itself through `url` **or** `@id`. Reading only `url` would
+have missed the most common real node there is: Yoast and RankMath identify the
+site's own node as `https://site/#organization` and may carry no `url` at all.
+
+**The cost of the stricter rule, stated.** An entity node on an inner page that
+names no host anywhere is not attributed to the site, so a hand-written
+`/about` node with neither `url` nor `@id` is still not inspected. That is a
+false negative, chosen over the false positive of charging an operator for a
+partner's missing address. A node that omits `url` is in any case already
+reported by `ENTITY_NAP_INCOMPLETE` wherever it is inspected, since `url` is a
+required identity field.
+
+**Where to edit, on the screen.** Each row carries `pages` (up to
+`TT_ENTITY_PAGES_LISTED`, default 20) and `pages_total`, and each field entry
+carries the `page` it came from. All three are rendered: `pages` as "Found on",
+and each field row as `Organization.telephone (on /contact/)`. A location
+stored and never rendered is no disclosure at all (P25), and the evidence
+builder reads `pages_total` as the declared total for `pages`, so a node on 25
+pages says the pages it does not list exist (P2/P9).
+
+**Whose placeholder, and whose address.** The three checks that ask whose node
+it is are the ones whose finding only the owner can act on: a missing address,
+an empty field, default hours. The placeholder scan does not ask, and reads
+every schema object on a page it scans — a third party's `description: "tbd"`
+included — because a placeholder in the operator's own markup is theirs to fix
+whoever it describes. That is the same reason it reads `WebSite` nodes, and it
+is a decision rather than an oversight.
+
+**A page record with no URL costs one row's precision, not the pass.** The
+entity checks are the last call in `check_cross_page`, with nothing between
+them and the caller, so an `IndexError` on an empty page list would lose every
+site-wide finding — the §4.40 failure this module exists to stop having. A row
+whose contributing page carried no URL is charged to the crawl's start URL
+instead.
+
+**Also fixed here, carried from the item 3 QA gate.** The all-chrome fallback
+added in §4.41 left one consumer reading the pre-fallback count.
+`detect_content_not_in_text` ran before the content scope was built, so it
+recomputed the narrow scope and was handed `0` on exactly the pages the
+fallback rescues. A page with a 92-word footer, an `<h1>` in its `<header>` and
+one image reported `word_count=92` and `content_not_in_text_reason =
+"media_dominated"` together — a finding resting on a number the page does not
+report. The scope is now built before its first consumer and passed in, which
+also removes a duplicate `deepcopy` of the body. One page, one word count, for
+every check that reads it.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

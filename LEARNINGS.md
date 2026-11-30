@@ -282,9 +282,58 @@ this index is the one-line meaning.
 
 ---
 
+## Why seventeen confirmed defects were all green (Phase 8, 2026-11-30)
+
+Carried out of `docs/pending/2026-11-29_phase8-confirmed-leads.md` §11 when that
+spec was folded and deleted. It is the most useful page in the whole phase: four
+test-design failures, each of which let a real defect ship under a passing suite.
+Read it before writing the tests for a fix, not after.
+
+Worth recording, because it predicts where the next one will be.
+
+**Eleven of them sit next door to the correct implementation.** The asset branch
+already filters error pages (item 1). The WWW probe already gates on a
+conclusive status (4.1). `_count_long_paragraphs` already avoids mutating the
+soup, with a test (5.1). The dimension pass already keeps partial results, with a
+comment naming the anti-pattern it removed (6.1). The image cap already counts
+and discloses what it dropped (6.3). The image score already renormalises over
+measured components (6.4). `IssueTable` already reads `pagination.total_issues`
+(7.1). Branch B of `_paginate_filtered` already filters before slicing (7.3).
+`_CLUSTER_SUPPRESSION` already exists for double-charged pairs (7.4). This is
+P13 as the dominant pattern of the whole phase: one rule, two implementations,
+and the wrong one is the one that shipped.
+
+**Every one of them is green.** The suite is 5946 passed / 0 failed with all 17
+live. Four distinct test-design failures explain it:
+
+1. **Testing the helper, not the path.** Every parser test calls a private
+   function on a fresh soup; every entity test puts the node on the homepage;
+   two entity tests call `_check_nap` directly on a `/partners/` page the live
+   wiring can never hand it.
+2. **Supplying the derived value as an input.** Every `IMG_OVERSIZED` test
+   hand-builds `ImageInfo(width=2000, rendered_width=400)`, proving the
+   arithmetic and saying nothing about whether `rendered_width` ever carries a
+   meaningful value.
+3. **Asserting presence, never the number.** The word-count tests assert the
+   four tags that *are* excluded; the pagination test asserts page lengths; the
+   cap tests assert the cap holds.
+4. **Pinning the defect as the contract.** `tests/test_issue_checker.py:1796`
+   `test_zero_content_length_no_issue` asserts exactly the behaviour item 6.4
+   calls wrong, and would have to be rewritten rather than extended. This is
+   the Phase 7 pattern (P26) a third time.
+
 ## Fix log
 
 Newest first. Format: **Issue → Root cause → What would have caught it → Fix → Pattern.**
+
+- **2026-11-30 — four checks read one page and reported the other pages as clean (Phase 8 item 6).**
+  - *Issue:* the four entity-value checks (`ENTITY_VALUE_PLACEHOLDER`, `ENTITY_HOURS_DEFAULT`, `ENTITY_FIELD_EMPTY`, `ENTITY_NAP_INCOMPLETE`) inspected the homepage and nothing else. An `Organization` node on `/about` with a placeholder description, an empty `telephone`, the plugin's 7x09:00-17:00 default hours and no address produced **no findings at all**; the identical node moved onto the homepage fired all four. The ordinary WordPress plus local-SEO layout is worse — a tidy `Organization` on `/` and a broken `LocalBusiness` on `/contact` — because the homepage *qualifies*, so `/contact` is never opened, and `SCHEMA_ORG_MISSING` cannot rescue it either, being homepage-gated too. Nothing on the dashboard distinguished any of this from a site whose contact details are correct.
+  - *Root cause:* a fallback written for exactly this case that could never run. `candidates = [homepage]` then `if not candidates: candidates = [pages with an entity node]` — and the homepage is always in `pages`, so the second line is dead. The narrowing was invisible to a reader *because* the dead code described the behaviour everyone assumed was there. A comment would have been more honest than an unreachable branch.
+  - *What would have caught it:* an end-to-end test that puts the node anywhere but the homepage. Thirty-odd green tests covered these four codes; every end-to-end one placed the node on the homepage, and two more called `_check_nap` **directly** on a `/partners/` page, asserting ownership behaviour the live wiring could never hand it. The suite proved the helpers and the fixture layout, not the wiring. **A test that constructs the input the shipped code cannot reach is testing a function, not a feature** — and when it is the only test of that behaviour, it reads as coverage of the path.
+  - *Fix:* every page whose entity nodes are the site's own is inspected; findings merge, deduped, into one site-scoped row per code, each naming the pages that produced it. Row counts are unchanged, because these are site facts and charging them per page multiplies one settings error across a crawl (R5.1). The homepage is still inspected whatever it carries, since the placeholder scan reads `WebSite` nodes too; an inner page earns its scan by carrying the site's own entity node.
+  - *The reclassification risk, and where the line was drawn:* reaching more pages means meeting other people's markup. The shipped ownership rule is "with one node, that node is us", which is true of a homepage and false of a page profiling a single partner. Tightening it everywhere broke three existing tests whose fixtures gave a lone homepage node a throwaway foreign `url` — **and those tests were right**: a lone homepage node pointing elsewhere is the site's own node with a wrong url, not a stranger's, and dropping it loses every finding on a site whose `url` field is the very thing that is wrong. So the stricter rule applies only to the pages the fix newly reaches. The generalizable form: **when a fix widens a check's reach, tighten the attribution rule only over the newly reached ground; the old ground already has its answer, and a failing existing test may be telling you the old answer was right.** Ownership also had to read `@id` as well as `url`, because Yoast and RankMath identify the site's own node as `https://site/#organization` and may carry no `url` at all.
+  - *Also fixed here, carried from the item 3 QA gate:* §4.41's all-chrome fallback left `detect_content_not_in_text` reading the pre-fallback count, because it ran before the content scope was built and recomputed the narrow one. A page with a 92-word footer, an `<h1>` in its `<header>` and one image reported `word_count=92` and `"media_dominated"` together — a finding resting on a number the page does not report. **An independent gate read that exact line, under two separate adversarial questions, and declared it consistent; it was consistent in the ordinary case and wrong in the one the fallback exists for.** A reviewer's PASS on a question narrows nothing: the measurement does.
+  - *Pattern:* **P31** (absence presented as a measurement — "no node here" rendering as "the node is complete"), **P25** in the fix (a contributing page stored in the extras and never rendered is not a disclosure; the evidence builder had to learn `pages` and the per-row `page`), and a new shape worth naming: **unreachable code that documents the behaviour you want is worse than no code, because it answers the reader's question wrongly.**
 
 - **2026-11-30 — the template was counted as the page, in four places (Phase 8 item 3).**
   - *Issue:* `parse_page` had no single notion of "the main content", and four checks disagreed about the same page. (a) Three helpers removed chrome by calling `decompose()` on the **shared** soup, inside the one `ParsedPage(...)` expression whose keyword arguments evaluate left to right — so `h1_tags` and `headings_outline`, read before the first mutation, saw the real document while `faq_blocks`, `blockquote_count`, `cross_reference_count` and `query_coverage_weak`, read after it, saw a document with no header, nav, footer or aside. On the identical page, moving the H1 from `<main>` to `<header>` turned `query_coverage_weak` from True to False. (b) A footer `<h3>FAQ</h3>` on a page with no questions fired `FAQ_SCHEMA_MISSING`, and — compounding with (a), because the heading was collected before the decompose and the questions after it — the dashboard reported "FAQ section with no FAQPage schema, question_count: 0", a defect invented out of content that existed. A footer `<h2>Where to find us</h2>` suppressed `CONVERSATIONAL_H2_MISSING`. (c) The word counter excluded chrome by tag name only, with no entry for `noscript`, `option`/`select`/`template` and no notion of visibility: a 152-word fees page carrying a `display:none` cookie banner, an `aria-hidden` mobile menu, a `<noscript>` block and a 34-option country `<select>` measured **455** words — 3.0x. `THIN_CONTENT` (`0 < wc < 300`) was therefore suppressed on a genuinely thin page while eleven word-count gates fired against text that is not content, and the inflation is per-template, so it is a near-constant offset on every page of the site. (d) `_count_external_body_links` promised "not navigation/footer heuristic" in its own docstring while counting every `<a href>` in the document, because `ParsedLink` carried no scope. Its threshold is `== 0`, so one Facebook icon in a site-wide footer suppressed `EXTERNAL_CITATIONS_LOW` everywhere, and four icons raised `ORPHAN_CLAIM_TECHNICAL`'s effective threshold from 3 orphan claims to 7 — neither code could fire anywhere on a normal nonprofit WordPress site, while the dashboard's help text promised "its body text contains no links to sources outside your own domain".

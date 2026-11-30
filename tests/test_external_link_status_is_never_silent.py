@@ -1,6 +1,6 @@
 """Item 2.2 / 2.3 — no external-link status is silently reported as working.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#4.2, #4.3
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §4.2, §4.3
 Tests: this file
 
 Two defects, one rule: a request that failed, or that was refused for a reason

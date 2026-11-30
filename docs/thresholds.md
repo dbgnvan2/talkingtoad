@@ -57,6 +57,7 @@ impossible.
 | Near-duplicate Jaccard threshold (NEAR_DUPLICATE_BODY) | 0.80 | `cross_page.py` `_NEAR_DUP_JACCARD` | `TT_NEAR_DUP_JACCARD` |
 | Boilerplate-ratio threshold (BOILERPLATE_RATIO_HIGH) | 0.60 | `cross_page.py` `_BOILERPLATE_RATIO` | `TT_BOILERPLATE_RATIO` |
 | Min pages for site-scoped entity/near-dup checks | 3 | `cross_page.py` `_MIN_PAGES_SITE_CHECKS` | `TT_MIN_PAGES_SITE_CHECKS` |
+| Pages listed by name on a site-scoped entity row | 20 | `cross_page.py` `_ENTITY_PAGES_LISTED` (Phase 8 item 6). `pages_total` always states how many there were, and the evidence builder reads it as the declared total for `pages`, so a capped list says what it dropped (P9). | `TT_ENTITY_PAGES_LISTED` |
 | Near-dup exact-Jaccard cap (above ⇒ MinHash prefilter) | 400 pages | `cross_page.py` `_NEARDUP_EXACT_MAX` | `TT_NEARDUP_EXACT_MAX` |
 | Near-dup MinHash permutations (min 1) | 128 | `cross_page.py` `_MINHASH_PERM` | `TT_MINHASH_PERM` |
 | Boilerplate doc-frequency fraction (BOILERPLATE_RATIO_HIGH input) | 0.20 | `cross_page.py` `_BOILERPLATE_DOC_FRACTION` | `TT_BOILERPLATE_DOC_FRACTION` |

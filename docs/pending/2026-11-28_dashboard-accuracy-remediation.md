@@ -479,7 +479,14 @@ Phase 6  SSRF + sitemap cycle       (1 defect + class guard)
 Phase 7  dead UI contracts          (3 defects) + B3
 Phase 8  the review's §8 leads — confirm each before fixing; any that
          survives confirmation gets its own docs/pending/ entry
-Phase 9  B4, B5 decomposition
+         ── COMPLETE 2026-11-30. All seven items shipped in the order §12
+            set (1, 5, 2, 7, 4, 3, 6) and folded into §4.27 and
+            §4.33-§4.42 of the functional specification. Its spec,
+            docs/pending/2026-11-29_phase8-confirmed-leads.md, is deleted;
+            its §10 (refuted leads — do not "fix" these) now lives in
+            TODO.md and its §11 (why seventeen confirmed defects were all
+            green) in LEARNINGS.md, because both outlive the spec.
+Phase 9  B4, B5 decomposition               ← next
 ```
 
 Per `CLAUDE.md`'s per-item completion workflow, **each phase** ends with:

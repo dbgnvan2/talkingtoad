@@ -1,6 +1,6 @@
 """Two spellings of one query string are one page.
 
-Phase 8 item 7.2 (`docs/pending/2026-11-29_phase8-confirmed-leads.md` §9.2,
+Phase 8 item 7.2 (the Phase 8 confirmed-leads spec (folded 2026-11-30) §9.2,
 decision 2 at approval: **sort**).
 
 ``normalise_url``'s docstring promised step 4, "Rebuild **sorted**, stable

@@ -1,6 +1,6 @@
 """Item 4.5 — an image whose display width nobody declared is not a well-sized image.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6.5
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6.5
        docs/functional-specification.md §4.39
 
 IMG_OVERSCALED needs two numbers: the file's intrinsic width (measured by the

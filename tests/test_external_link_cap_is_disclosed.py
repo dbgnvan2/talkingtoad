@@ -1,6 +1,6 @@
 """Item 4.3 — "847 external links checked" must not mean 500 of them.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6.3
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6.3
        docs/functional-specification.md §4.37
 
 Two caps bound the external-link phase: 50 distinct targets per page and 500

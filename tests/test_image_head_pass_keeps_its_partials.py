@@ -1,6 +1,6 @@
 """Item 4.1 — one slow image host must not erase every other image's size.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6.1
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6.1
        docs/functional-specification.md §4.37
 
 The HEAD metadata pass was one ``asyncio.wait_for`` around one unbounded

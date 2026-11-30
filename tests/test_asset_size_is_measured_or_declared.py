@@ -1,6 +1,6 @@
 """Item 4.4 — an asset whose size nobody reported is not an asset within the limit.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#6.4
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §6.4
        docs/functional-specification.md §4.38
 
 `check_asset` read `content-length` itself, coalesced a missing header to 0, and
