@@ -616,6 +616,28 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   - `suggest_seo_keyword` (`api/services/image_processor.py`) — feeds SEO renaming, which the UI
     does not expose.
 
+<!-- Gate findings carried, not fixed — Phase 8 item 4 gate (2026-11-29, APPROVED) -->
+
+- [ ] **f-string SQL in `api/services/sqlite_store.py`** — `_column_names` builds
+  `f"PRAGMA table_info({table})"` and `_rename_column_once` builds
+  `f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}"`. Neither takes a value
+  from a request: every caller passes a hardcoded literal (`"images"`,
+  `"crawled_pages"`), and SQLite does not bind identifiers as parameters, so
+  there is no parameterised form of either statement. Raised Low by the item 4
+  gate as a style hazard rather than a live injection: the risk is a future
+  caller passing a name that came from outside. The fix is an allowlist check
+  on `table`/`old`/`new` against `_column_names`' own output before
+  interpolating, which is a change to the migration path and belongs with the
+  next piece of work that touches it, not with a disclosure item.
+
+- [ ] **`docs/pending/2026-11-29_phase8-confirmed-leads.md` still exists after
+  item 4 folded** — deliberate, and the gate agreed it was defensible. The file
+  bundles seven items; 1, 5, 2, 7 and 4 are marked FOLDED in place while 3 and
+  6 are still unbuilt. `CLAUDE.md`'s per-item completion rule says to delete the
+  pending file, which assumes one file per item. Delete it when item 6 folds,
+  not before — deleting it now would destroy the approved specification for the
+  two items still to build.
+
 ## Dropped (and why)
 
 - **TypeScript migration / CSS refactor of `Results.jsx`** — high cost, nothing user-visible.
