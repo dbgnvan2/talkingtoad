@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (12)
+## Adjacent — found while fixing, deliberately not swept in (13)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -479,6 +479,24 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   not swept into item 4: the fix is to delete the property or give it the
   threshold, and either is a behaviour decision about an unused surface rather
   than part of the disclosure work. The spec names it adjacent, not fixed.
+
+<!-- Adjacent, found while extracting seam A (Phase 9 item 9.4, 2026-11-30) -->
+
+- [ ] **Two different classes are named `Issue`, and their code field has two
+  different names.** `api.crawler.checkers.registry.Issue` calls it `code`;
+  `api.models.issue.Issue` (`api/models/issue.py:70`) calls it `issue_code`.
+  The engine imports the registry one, so everything on the crawl path carries
+  `.code`, while the persisted/API model carries `.issue_code`. Nothing is
+  broken today — the conversion happens where the two meet — but the names
+  collide on the most-handled object in the codebase, and the failure mode is
+  silent: `getattr(issue, "issue_code", None)` against an engine issue returns
+  `None` rather than raising, so a caller that guesses wrong gets an empty
+  field instead of an error. Found by writing it wrong: the seam A equivalence
+  test used `.issue_code` on engine issues and died with `AttributeError`,
+  which is the good outcome only because the attribute was accessed directly.
+  Not swept in because renaming either one touches every checker or every
+  router, which is a change of its own with its own gate, not a line in a
+  refactor commit.
 
 - [ ] **`check_asset` runs on HTML rescans and silently does nothing**
   (`api/crawler/checkers/images.py`). Every branch is gated on an image or PDF

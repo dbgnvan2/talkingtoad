@@ -156,6 +156,12 @@ without a test.
 
 ## 6. Item 9.4 — B4, and my recommendation on how far to take it
 
+> **FOLDED 2026-11-30** into `docs/functional-specification.md` §4.44.
+> Seam A shipped. **Seam B was measured and dropped**: 12 of the 26 values
+> crossing its boundary are fields `_finish` discloses, so extracting it
+> would undo item 9.1. Seam G shipped earlier as item 9.1. Seams C, D and E
+> remain out of scope, as this section says.
+
 **Recommendation: do not decompose `run_crawl` as a programme. Take the two
 pieces that pay for themselves and stop.**
 
