@@ -3574,6 +3574,81 @@ report. The scope is now built before its first consumer and passed in, which
 also removes a duplicate `deepcopy` of the body. One page, one word count, for
 every check that reads it.
 
+### 4.43 A crawl that stopped early still says what it had seen (Phase 9 item 9.1, 2026-11-30)
+
+`CrawlResult` carries 23 fields, and 16 of them are *disclosure* — this crawl's
+account of its own coverage — rather than findings. `run_crawl` can leave by
+three exits, and each one used to name its own subset of those fields; the rest
+took the dataclass default.
+
+For a disclosure field a default is not a blank. It is a confident zero:
+
+| Field | Default | What a reader takes it to mean |
+|---|---|---|
+| `images_seen_total` = 0, `images_collected` = 0 | both 0 | the site has no images |
+| `analysis_coverage` = `{}` | empty | nothing can say which checks were on |
+| `scope_skipped` = 0 | 0 | *"0 when no scoping is active"* — its own docstring |
+
+A crawl **cancelled** after two pages carrying two images reported
+`images_seen_total=0`. The router persists these numbers onto the job and sets
+its status to `cancelled`, so the figure reached the dashboard. The field's own
+docstring forbids exactly this (P9, rule 6: *"every surface must say 'analysed
+N of M' rather than implying full coverage"*), and the cancelled exit said so
+itself, three lines above, for external links:
+
+> Item 4.3: a cancelled crawl checked NO external links, so the honest pair is
+> "checked 0 of N seen" — not 0 of 0, which would read as a site with no
+> outbound links.
+
+Item 4.3 applied that rule to external links at that exit and left the image
+pair, `analysis_coverage` and `scope_skipped` defaulting. Nothing failed,
+because no test asserted the cancelled path's disclosure.
+
+**What ships.** One assembly point. `run_crawl` builds its result in a single
+nested `_finish`, which names every field once, so an exit cannot omit one.
+Three properties make it work:
+
+1. **Counts are derived from the live collections, not from snapshot
+   counters.** `images_seen_total=len(image_targets_seen)`,
+   `scope_skipped=len(scope_skipped_urls)`,
+   `external_links_seen_total=len(external_targets_seen)`. An exit taken
+   part-way through therefore reports what had been seen by then.
+2. **Every disclosure name is bound to a not-measured value before the first
+   exit can be taken**, so the phases below overwrite rather than introduce
+   them. The model is `orphan_detection`, which has always defaulted to a
+   stated not-run value instead of to a clean result (P31).
+3. **An exit overrides only what it knows better** — in practice only
+   `cancelled` and `orphan_detection`.
+
+A cancelled crawl now reports "N seen, 0 checked", which is both true and
+distinguishable from a site with nothing to check. It does not carry a separate
+reason field: the job's own status is already `cancelled` and is persisted
+beside these numbers.
+
+**The third exit.** The early abort — taken when the start URL will not
+normalise, before robots.txt, the sitemap or any page is looked at — is handled
+by `_nothing_measured`, which states every field rather than relying on a
+default. It is **not reachable through the HTTP API**, because
+`_normalise_and_validate_target` returns 422 on an unusable URL first; it
+exists for direct callers, which is the reason to name the fields there. A bool
+has no third value, so `robots_txt_found=False` on that path still cannot say
+"never looked"; the signal a caller has is `pages_crawled == 0`.
+
+**Accepted limit.** `images_collected=0` on a cancelled crawl is
+indistinguishable, from that field alone, from a crawl that collected none of
+the images it saw. `images_measured` / `images_measurable` and the job status
+separate the two, and adding a fourth image counter to remove the ambiguity
+would cost more than it buys.
+
+**Tests.** `tests/test_crawl_result_discloses_what_it_measured.py` — 14 tests
+over all three exits. The field list comes from reflection over the dataclass,
+not a hand-written list, so a field added later is covered the day it is added
+and must be classified as payload or disclosure before the suite passes. The
+harness asserts each exit was actually reached, because every assertion about a
+path is worthless if the path was not taken: an early draft of the scoped case
+drained its queue and took the *normal* exit while appearing to test
+cancellation.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

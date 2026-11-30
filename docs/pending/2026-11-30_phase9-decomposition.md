@@ -53,6 +53,8 @@ B4 — see §4.
 
 ## 3. Item 9.1 — the three result-construction sites disagree (accuracy, do first)
 
+> **FOLDED 2026-11-30** into `docs/functional-specification.md` §4.43. Shipped.
+
 **This is a confirmed defect, not a refactor.** `run_crawl` constructs
 `CrawlResult` in three places, and each passes a different subset of the 23
 fields. The rest default.
@@ -113,6 +115,10 @@ dataclass default.
   its default and asserts that no surface renders it as a measurement.
 
 ## 4. Item 9.2 — the disclosure-completeness test (the net B4 needs)
+
+> **FOLDED 2026-11-30** into `docs/functional-specification.md` §4.43. Shipped as
+> `tests/test_crawl_result_discloses_what_it_measured.py` (14 tests). Landed red
+> in commit `b42b610` before the fix, as specified.
 
 The suite has 6,471 tests and not one of them would have caught §9.1. The
 reason is the same one Phase 0 was written for: volume is not coverage. A
