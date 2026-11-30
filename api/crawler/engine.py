@@ -12,7 +12,7 @@ import os
 import re
 import time
 from collections import OrderedDict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields as dataclass_fields
 
 # P8.3: imported as a MODULE so the default_factory reads the constant at call
 # time. `from ... import _DEFAULT_PAGE_SIZE_LIMIT_KB` would bind the value once
@@ -1071,6 +1071,19 @@ async def run_crawl(
             )
             unknown = set(measured) - set(fields)
             assert not unknown, f"not a CrawlResult field: {sorted(unknown)}"
+            # The assert above catches a name that is not a field. This one
+            # catches the opposite and more dangerous case: a field this
+            # function does not name, which would reach the dashboard at its
+            # dataclass default. For a disclosure count that default is not a
+            # blank, it is a measurement of zero -- the whole subject of item
+            # 9.1. The 9.2 test classifies every field, but classifying one is
+            # not naming it here, so a field added to `CrawlResult` and
+            # classified in the test would otherwise default in silence.
+            # Phase 9 QA gate Q2, docs/cycles/2026-11-30_phase9-qa-gate.md.
+            omitted = {f.name for f in dataclass_fields(CrawlResult)} - set(fields)
+            assert not omitted, (
+                f"_finish does not name these CrawlResult fields, so they would "
+                f"be reported at their defaults: {sorted(omitted)}")
             fields.update(measured)
             return CrawlResult(**fields)
 
