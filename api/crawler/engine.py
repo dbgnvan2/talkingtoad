@@ -512,6 +512,35 @@ class CrawlResult:
 ProgressCallback = Callable[[dict], None]
 
 
+def _sitemap_coverage(all_pages, sitemap_url_set: set[str],
+                      skip_reasons: dict[str, str]) -> dict:
+    """How much of what the sitemap declares was actually fetched (AF10).
+
+    Phase 9 item 9.1: computed from the pages crawled SO FAR, so an exit taken
+    part-way through reports what it had fetched rather than a flat zero. A
+    crawl cancelled after reaching two of five declared URLs says "2 of 5",
+    which is the same rule the image and external-link pairs follow.
+
+    One implementation, called once per exit (P13). The reasons map is capped
+    at 50 entries so the gap is actionable without unbounding the record.
+    """
+    crawled_norm: set[str] = set()
+    for page in all_pages:
+        try:
+            crawled_norm.add(normalise_url(page.url))
+        except Exception:
+            continue
+    missed = sorted(sitemap_url_set - crawled_norm)
+    return {
+        "declared": len(sitemap_url_set),
+        "crawled": len(sitemap_url_set & crawled_norm),
+        "not_crawled": len(missed),
+        # Why each declared URL went unfetched, so the gap is actionable
+        # rather than a bare number.
+        "reasons": {u: skip_reasons.get(u, "not_reached") for u in missed[:50]},
+    }
+
+
 def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
     """The result of a crawl that never started.
 
@@ -917,10 +946,6 @@ async def run_crawl(
         images_measurable = 0
         external_checked = 0
         external_dropped_job_cap = 0
-        sitemap_coverage: dict = {
-            "declared": len(sitemap_url_set), "crawled": 0,
-            "not_crawled": len(sitemap_url_set), "reasons": {},
-        }
         orphan_detection: dict = dict(ORPHAN_NOT_RUN)
 
         def _finish(**measured) -> CrawlResult:
@@ -951,7 +976,8 @@ async def run_crawl(
                 sitemap_url_count=_sitemap_url_count,
                 scope_skipped=len(scope_skipped_urls),
                 orphan_detection=orphan_detection,
-                sitemap_coverage=sitemap_coverage,
+                sitemap_coverage=_sitemap_coverage(
+                    all_pages, sitemap_url_set, skip_reasons),
                 analysis_coverage=_build_analysis_coverage(settings),
                 external_links_checked=external_checked,
                 external_links_seen_total=len(external_targets_seen),
@@ -2050,24 +2076,11 @@ async def run_crawl(
         # The sitemap is the site's own declaration of what exists. Comparing it
         # against what we actually fetched is the only way a reader can tell
         # "checked and clean" from "never looked" for a declared URL.
-        _crawled_norm = set()
-        for _pg in all_pages:
-            try:
-                _crawled_norm.add(normalise_url(_pg.url))
-            except Exception:
-                continue
-        _missed = sorted(sitemap_url_set - _crawled_norm)
-        sitemap_coverage = {
-            "declared": len(sitemap_url_set),
-            "crawled": len(sitemap_url_set & _crawled_norm),
-            "not_crawled": len(_missed),
-            # Why each declared URL went unfetched, so the gap is actionable
-            # rather than a bare number.
-            "reasons": {u: skip_reasons.get(u, "not_reached") for u in _missed[:50]},
-        }
-        if _missed:
+        _coverage = _sitemap_coverage(all_pages, sitemap_url_set, skip_reasons)
+        if _coverage["not_crawled"]:
             log.info("sitemap_urls_not_crawled",
-                     extra={"count": len(_missed), "declared": len(sitemap_url_set)})
+                     extra={"count": _coverage["not_crawled"],
+                            "declared": _coverage["declared"]})
 
         # ── 6a. Self-inflicted trailing-slash redirects (AF2) ────────────
         # `normalise_url` strips a trailing slash, so we FETCH `/x` on a site

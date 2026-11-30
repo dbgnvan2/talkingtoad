@@ -113,6 +113,7 @@ def _mock_site():
                    "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>"
                    f"<url><loc>{BASE}</loc></url>"
                    f"<url><loc>{TWO}</loc></url>"
+                   f"<url><loc>{THREE}</loc></url>"
                    "</urlset>"),
         headers={"content-type": "application/xml"}))
     respx.get(url__regex=r"https://example\.com/.*").mock(
@@ -254,6 +255,34 @@ class TestACancelledCrawlSaysHowMuchItSaw:
         """The field that already does this right, as the control."""
         result = await _crawl_cancelled_after_a_page()
         assert result.orphan_detection["status"] == "skipped_cancelled"
+
+
+class TestACancelledCrawlReportsTheSitemapItHadReached:
+    """`sitemap_coverage` is computed from the pages fetched so far, not from a
+    flat zero and not from a "declared N, crawled 0" that is equally untrue of
+    a crawl which had already reached some of them."""
+
+    @pytest.mark.asyncio
+    async def test_it_says_how_many_declared_urls_it_reached(self):
+        result = await _crawl_cancelled_after_a_page(
+            scope_urls={BASE, TWO, FOUR})
+        assert result.cancelled is True
+        coverage = result.sitemap_coverage
+        assert coverage["declared"] == 3, (
+            "the fixture sitemap declares three URLs; a cancelled crawl still "
+            "knows what the sitemap said")
+        assert coverage["crawled"] == 2, (
+            f"the crawl fetched / and /two before stopping, so it reached two "
+            f"of the three declared URLs; it reports {coverage['crawled']}")
+        assert coverage["not_crawled"] == 1
+
+    @pytest.mark.asyncio
+    async def test_it_does_not_claim_it_reached_none_of_them(self):
+        result = await _crawl_cancelled_after_a_page(
+            scope_urls={BASE, TWO, FOUR})
+        assert result.sitemap_coverage["crawled"] > 0, (
+            "'declared 3, crawled 0' is as untrue as 'declared 0': the crawl "
+            "had fetched two of the declared URLs when it stopped")
 
 
 class TestACrawlThatNeverStartedSaysSo:

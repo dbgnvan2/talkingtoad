@@ -3620,6 +3620,17 @@ Three properties make it work:
 3. **An exit overrides only what it knows better** — in practice only
    `cancelled` and `orphan_detection`.
 
+`sitemap_coverage` is the case that shows why (1) is not a detail. Giving it a
+not-measured starting value means choosing between two untruths: the dataclass
+default says `declared: 0` — no sitemap at all — while a starting value of
+`{declared: N, crawled: 0}` says the crawl reached none of the N declared URLs,
+which is equally false once it has fetched two of them. Neither is a
+measurement. So it is computed at the exit instead, by `_sitemap_coverage`,
+from the pages fetched so far: a crawl cancelled after reaching two of three
+declared URLs reports "crawled 2 of 3". One implementation, called once per
+exit, so the normal path and the cancelled path cannot drift apart (P13) — the
+normal path previously carried its own inline copy.
+
 A cancelled crawl now reports "N seen, 0 checked", which is both true and
 distinguishable from a site with nothing to check. It does not carry a separate
 reason field: the job's own status is already `cancelled` and is persisted
