@@ -219,6 +219,19 @@ codes; all other page-scoped codes on that page contribute 0. See functional-spe
 | AI analyses | 60 per hour | `AI_ANALYSIS_LIMIT` |
 | Citation ingestion (`POST /api/jobs/{job_id}/ai-citations`) | 10 per minute | `CITATIONS_LIMIT` |
 
+## API page-size bounds
+
+Both results routes serve a list that the UI groups and counts **without
+paginating**, so the bound is the whole list, not a page of it (§4.31).
+
+| Endpoint | Bound | Source |
+|---|---|---|
+| `GET /api/crawl/{job_id}/results` | `le=5000` (default 50) | `api/routers/crawl.py` `get_results` — raised from `le=100` in Phase 8 item 5.1, matching the per-category route |
+| `GET /api/crawl/{job_id}/results/{category}` | `le=5000` (default 50) | `api/routers/crawl.py` `get_results_by_category` |
+| `GET /api/crawl/{job_id}/pages` | `le=200` (default 50) | `api/routers/crawl.py` `get_pages` — raised from `le=100` in Phase 7 (§11.2 of the remediation spec: raise the cap, don't lower the request) |
+| Whole-list limit the UI sends | 5000 | `frontend/src/api.js` `WHOLE_LIST_LIMIT` — the default of `getResultsByCategory` and the explicit limit `SeverityPanel` sends. `tests/test_dead_ui_contracts.py::TestTheWholeListContract` fails if a route's cap drops below it |
+| Top Priority list | 5 | `frontend/src/components/TopPriorityGroups.jsx` — deliberately a top-N list, not a count of a category |
+
 ## Frontend / UI
 
 | Threshold | Value | Source |

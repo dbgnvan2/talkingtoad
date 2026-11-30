@@ -4,6 +4,7 @@ import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
 import Spinner from './Spinner.jsx'
 import PanelError from './PanelError.jsx'
+import TruncationNotice from './TruncationNotice.jsx'
 import { getIssueHelp } from '../data/issueHelp.js'
 import GEOReportPanel from './GEOReportPanel.jsx'
 
@@ -166,6 +167,7 @@ export default function AIReadinessPanel({ jobId, domain, onPageClick, onShowHel
 
   return (
     <div className="space-y-6">
+      <TruncationNotice pagination={data.pagination} shown={data.issues?.length} />
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold text-gray-800">
           AI Readiness{domain ? ` - ${domain}` : ''}

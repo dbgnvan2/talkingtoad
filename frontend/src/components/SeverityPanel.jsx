@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react'
-import { getResults } from '../api.js'
+import { getResults, WHOLE_LIST_LIMIT } from '../api.js'
 import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
+import TruncationNotice from './TruncationNotice.jsx'
 import Spinner from './Spinner.jsx'
 import PanelError from './PanelError.jsx'
 import InfoDetailDisclosure from './InfoDetailDisclosure.jsx'
@@ -21,7 +22,7 @@ export default function SeverityPanel({ jobId, severity, domain, onPageClick, on
   useEffect(() => {
     setData(null)
     setError(null)
-    getResults(jobId, { severity, limit: 100, infoDetail: revealInfo ? 'all' : undefined })
+    getResults(jobId, { severity, limit: WHOLE_LIST_LIMIT, infoDetail: revealInfo ? 'all' : undefined })
       .then(d => setData(d))
       .catch(setError)
   }, [jobId, severity, revealInfo])
@@ -46,6 +47,7 @@ export default function SeverityPanel({ jobId, severity, domain, onPageClick, on
 
   return (
     <div className="space-y-4">
+      <TruncationNotice pagination={data.pagination} shown={data.issues?.length} />
       <div className="flex items-center gap-4 mb-6">
         <button onClick={onBack} className="text-xs font-bold text-green-600 uppercase tracking-widest hover:underline">← Back to Summary</button>
         <h2 className="text-xl font-bold text-gray-800">{labels[severity]}{domain ? ` - ${domain}` : ''}</h2>

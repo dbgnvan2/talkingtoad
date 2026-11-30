@@ -438,6 +438,17 @@ silently, and a genuinely complete crawl still reports 100%.
 
 ## 7. Item 5 — counts on screen disagree with the data behind them
 
+> **FOLDED 2026-11-29.** All four sub-items implemented, tested and merged into
+> §4.28 (`SITEMAP_MISSING` priced by the catalogue), §4.29 (one canonical finding
+> per page), §4.30 (a filtered total counts the rows that survived the filter)
+> and §4.31 (a panel that counts without paginating is given the whole list) of
+> `docs/functional-specification.md`, with the new API page-size bounds in
+> `docs/thresholds.md`. One consequence beyond the spec: with the engine emitting
+> `SITEMAP_MISSING` through `make_issue`, the single-page disclosure guard can
+> see it, and the registry now marks it `needs_full_crawl=True` — a one-page scan
+> had been omitting the sitemap check from its own list of checks it did not run.
+> Kept here only so the remaining items keep their numbering.
+
 ### 7.1 Category tabs count from a 50-row slice (review §3.4)
 
 **Site:** `frontend/src/components/CategoryPanel.jsx:32` (`revealOpts` carries

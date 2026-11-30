@@ -6,6 +6,7 @@ import SeverityBadge from './SeverityBadge.jsx'
 import IssueHelpPanel from './IssueHelpPanel.jsx'
 import Spinner from './Spinner.jsx'
 import PanelError from './PanelError.jsx'
+import TruncationNotice from './TruncationNotice.jsx'
 
 // D6 — the implementation moved to the shared module so the Page Audit panel
 // can render it too. Re-exported here because existing importers and tests
@@ -148,6 +149,9 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
 
   return (
     <div className="space-y-4">
+      {/* The group counts below are computed from `data.issues`, so they are
+          only the category's totals when the whole category was served. */}
+      <TruncationNotice pagination={data.pagination} shown={data.issues?.length} />
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold text-gray-800">{category.label}{domain ? ` - ${domain}` : ''}</h2>
         <div className="flex items-center gap-3">

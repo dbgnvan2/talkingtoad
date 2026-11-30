@@ -1122,6 +1122,14 @@ _CATALOGUE: dict[str, _IssueSpec] = {
     ),
     # ── Sitemap ───────────────────────────────────────────────────────────
     "SITEMAP_MISSING": _IssueSpec(
+        # A single-page scan never fetches the sitemap (it passes
+        # sitemap_urls=None, which is also why NOT_IN_SITEMAP is inert there),
+        # so it cannot tell whether the site has one. Added in Phase 8 item
+        # 5.2: while the engine hand-built this finding, the AST guard in
+        # tests/test_single_page_scan_discloses_inert_checks.py could not see
+        # the emission either, so the single-page scan quietly omitted the
+        # sitemap check from its own list of checks it had not run. Spec: §4.28.
+        needs_full_crawl=True,
         category="sitemap", severity="info",
         description="No sitemap found for this domain",
         recommendation="Create an XML sitemap and submit it to Google Search Console. Most CMS platforms can generate one automatically.",

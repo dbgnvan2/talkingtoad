@@ -33,6 +33,7 @@ from api.crawler.issue_checker import (
     check_page,
     check_url_structure,
     collapse_per_target_occurrences,
+    drop_superseded_canonical,
     is_comparable_content,
     issue_for_status,
     issues_for_redirect,
@@ -601,18 +602,34 @@ async def run_crawl(
         except Exception:
             pass
 
-        # If no sitemap found, record that as an issue
+        # If no sitemap found, record that as an issue.
+        #
+        # This was hand-built rather than made with make_issue(), and so shipped
+        # with every scored field at the dataclass default: impact 0 against the
+        # registry's declared 2, effort 0 against 2, priority_rank 0 against 8,
+        # and an empty human_description where the catalogue says "No Sitemap".
+        # Two consequences, both measured:
+        #   * the health-score query filters `page_url IS NOT NULL`
+        #     (job_store_base.py), and page_url was None, so a missing sitemap
+        #     never moved the score at all;
+        #   * info_tier is derived from the STORED impact (api/models/issue.py),
+        #     and info_tier(0) is "low" where info_tier(2) is "medium" — so the
+        #     finding was hidden at info_detail="notable" purely because of how
+        #     the row was constructed.
+        # The sibling site-root checks a few lines above — HTTPS_REDIRECT_MISSING,
+        # LLMS_TXT_MISSING, AI_TXT_MISSING, WWW_CANONICALIZATION — all call
+        # make_issue() with the homepage URL. The correct contract was next door
+        # (P13); this one call site simply never adopted it.
+        #
+        # The description now comes from the catalogue, which is the documented
+        # source of truth and what docs/issue-codes.md publishes. The sitemap
+        # module's own wording is kept in `extra` so nothing is lost.
+        # Spec: §4.28 of docs/functional-specification.md
+        # Tests: tests/test_issue_construction_contract.py
         if sitemap_result.missing_issue:
-            all_issues.append(
-                Issue(
-                    code="SITEMAP_MISSING",
-                    category="sitemap",
-                    severity="info",
-                    description=sitemap_result.missing_issue["message"],
-                    recommendation="Create an XML sitemap and submit it to Google Search Console. Most CMS platforms can generate one automatically.",
-                    page_url=None,
-                )
-            )
+            all_issues.append(make_issue(
+                "SITEMAP_MISSING", normalised_start,
+                extra={"detail": sitemap_result.missing_issue["message"]}))
 
         # ── 3. Crawl queue setup ──────────────────────────────────────────
         # Queue entries are (url, depth); homepage depth = 0, sitemap-seeded = None
@@ -1830,6 +1847,16 @@ async def run_crawl(
             # dropping it from the graph invents orphans on a complete crawl.
             link_source_pages=all_pages)
         all_issues.extend(cross_issues)
+
+        # This is the first point at which BOTH canonical emissions are visible.
+        # check_page refuses to add CANONICAL_SELF_MISSING when CANONICAL_MISSING
+        # has already fired, but it can only see the query-string emission; the
+        # near-duplicate one arrives from check_cross_page above, so the guard
+        # was structurally blind to it and 14 pages in the project database carry
+        # both codes — impact 6 plus impact 2, and two rows, for one missing
+        # <link rel="canonical">.
+        # Spec: §4.29 of docs/functional-specification.md
+        all_issues = drop_superseded_canonical(all_issues)
 
         # ── 7b. Citation source accessibility (R6) ───────────────────────
         # Collect the pages' cited external-source URLs and HEAD-check them

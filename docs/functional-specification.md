@@ -1692,7 +1692,7 @@ all rendered identically, which is exactly how the control was reported: *"it
 just reloads."* The button's own label said **"Refresh page data"**.
 
 *Wrong:* `resolved_codes` was `old_codes - new_codes` with no gate, and
-`delete_issues_for_url` deletes every row for the URL. The 24 codes flagged
+`delete_issues_for_url` deletes every row for the URL. The codes flagged
 `needs_full_crawl` cannot be produced on this path — so each was deleted,
 dropped from the results list and the health score, and written to the
 fixed-issues ledger as resolved, **on the strength of a check that never ran**.
@@ -2674,6 +2674,167 @@ linked only from the 404 page is still not an orphan). Mutating
 `is_comparable_content` to `return True` turns 4 of the 9 red and leaves both
 partners green.
 
+### 4.28 A finding the catalogue does not price is a finding with no weight (Phase 8 item 5.2, 2026-11-29)
+
+`SITEMAP_MISSING` was the one finding in the engine built by hand:
+
+```python
+all_issues.append(Issue(code="SITEMAP_MISSING", page_url=..., severity="warning", ...))
+```
+
+Every other finding goes through `make_issue()`, which reads the registry. The
+hand-built row therefore carried none of what the registry holds, and the gap was
+wider than "no impact score":
+
+| Field | `make_issue("SITEMAP_MISSING")` | the hand-built row |
+|---|---|---|
+| `impact` | 15 | **0** |
+| `effort` | `"medium"` | unset |
+| `priority_rank` | from the catalogue | unset |
+| display label | `"No XML sitemap found"` | the raw code |
+
+Impact 0 is the consequential one. The health score weights by impact, so a site
+with no sitemap scored exactly as a site with one, and the Top Priority list —
+which sorts by `priority_rank` — could not place the finding at all. The row was
+present in the issue list, so every test that asked "is `SITEMAP_MISSING`
+reported?" was green.
+
+**Why `_DEAD_CODE_ALLOWLIST` hid it.** `tests/test_class1_invariants.py` checks
+that every catalogued code is reachable and that its impact matches the
+catalogue. `SITEMAP_MISSING` was on the allowlist, so the one test that compares
+a finding's stored impact against the registry skipped the one code whose impact
+was wrong. The entry is removed; the comment in its place records that the
+exemption is what let impact 0 ship.
+
+**The fix is the factory, and a guard that there is only one.**
+`tests/test_issue_construction_contract.py` is an AST walk over `api/crawler/`
+that fails on any direct `Issue(...)` construction. It resolves `Issue` **by
+import**, not by name: `api/models/issue.Issue` is the stored Pydantic row and is
+constructed legitimately in three routers and the store, while the registry's
+`Issue` is the finding the catalogue prices. Only `registry.py` may construct the
+latter, because that module *is* the factory.
+
+→ `tests/test_issue_construction_contract.py` (10 cases): `TestNoFindingIsHandBuilt`
+(4, including a test that the walk can see a construction at all, and one
+asserting the three Pydantic call sites are **not** flagged — a guard that
+exempts the files it exists to watch is worse than no guard) and
+`TestSitemapMissingIsScored` (6, pinning impact, effort, priority_rank and the
+label against the registry rather than against literals). Reverting to the
+hand-built row turns 6 of the 10 red.
+
+### 4.29 One missing canonical, charged once (Phase 8 item 5.4, 2026-11-29)
+
+A page with no `<link rel="canonical">` at all, which also had a query string or
+a near-duplicate, was charged twice: `CANONICAL_MISSING` and
+`CANONICAL_SELF_MISSING`. The second code means "the canonical present on this
+page does not point at the page itself" — a statement about a tag that is not
+there. Two findings, two impact scores, one defect, and the fix for both is the
+same single line of HTML.
+
+The author's intent is in the code: the self-reference check carries a comment
+saying it should not fire where the canonical is absent. The guard it describes
+was never completed, so the suppression now happens where the two findings meet
+rather than inside either checker:
+
+```python
+def drop_superseded_canonical(issues):
+    superseded = {i.page_url for i in issues if i.code == "CANONICAL_MISSING"}
+    return [i for i in issues
+            if not (i.code == "CANONICAL_SELF_MISSING" and i.page_url in superseded)]
+```
+
+Retraction, not scoring suppression. `_CLUSTER_SUPPRESSION` in
+`job_store_base.py` would have stopped the double **score** while leaving two
+rows on the dashboard telling the user to fix two things. The acceptance
+criterion is one finding, so the row goes.
+
+→ `tests/test_canonical_charged_once.py` (5 cases): `TestTheNearDuplicateCondition`
+(3, including a premise test that `CANONICAL_MISSING` really does fire on the
+fixture — without it the headline test passes on a crawl that produced neither
+code) and `TestTheSelfReferenceCheckStillWorks` (2, a page whose canonical
+points elsewhere is still charged `CANONICAL_SELF_MISSING`, because the cheap way
+to pass the headline test is to delete the check). Neutering the retraction turns
+3 of the 5 red.
+
+### 4.30 A filtered total counts the rows that survived the filter (Phase 8 item 5.3, 2026-11-29)
+
+`_paginate_filtered` has a fast path: when no filter can remove anything, it
+pushes `LIMIT`/`OFFSET` into SQL and takes the count from the database. The
+condition tested `not rules and level == "all"` — but exempt anchors are a third
+filter, applied after the slice by `_apply_exempt_anchors`, which drops a
+`LINK_EMPTY_ANCHOR` row whose every href the user has exempted. So the fast path
+served a page whose rows had been filtered and a `total_issues` that had not.
+
+**Measured before the fix:** 8 exempt URLs configured, `domain_issue_filters`
+empty (which is why the first two conditions were both satisfied), job
+`ccbee229` advertising 230 findings over 5 pages against a true 198 over 4, and
+64 jobs in the project database with both a live pager and `LINK_EMPTY_ANCHOR`
+rows.
+
+The fix adds the missing clause — `and not exempt_urls` — so a job with
+exemptions takes the filter-then-count path. SQL pagination is kept for the
+common case, where no exemptions exist and the counts cannot disagree.
+
+→ `tests/test_exempt_anchor_count_matches_rows.py` (5 cases), driving the real
+HTTP endpoint rather than the helper: `TestTheTotalAgreesWithTheRows` (3) and
+`TestNothingChangesWithoutExemptions` (2, the control — the fast path must still
+be taken when nothing can be removed, or the fix is a performance regression
+dressed as a correctness fix). Reverting the condition turns 2 of the 5 red.
+
+### 4.31 A panel that counts without paginating is given the whole list (Phase 8 item 5.1, 2026-11-29)
+
+`CategoryPanel`, `AIReadinessPanel` and `SeverityPanel` each group every issue
+the response hands them by code, and render a per-code count and an
+affected-page list from that grouping. **None of them paginates.** So a response
+shorter than the total is not "page 1 of several" — it is group counts computed
+over a sample, presented as the category's totals, beside a Summary tile the
+server computed over the whole job. The findings past the limit were unreachable,
+there being no pager to reach them.
+
+`SeverityPanel` requested `limit: 100` against `GET /results`, capped at
+`le=100`. **Sitting exactly on the bound**, the request always succeeded, so no
+error ever surfaced — unlike the Phase 7 defect next door, where `limit: 200`
+against the same cap 422'd every call. The per-category route had allowed
+`le=5000` all along: one bound, two values, and the panels that shared the
+grouping behaviour did not share the limit.
+
+**Resolution.** Per §11.2 of the remediation spec the owner chose to raise the
+API bound rather than lower the UI request, so:
+
+- `WHOLE_LIST_LIMIT = 5000` is exported from `frontend/src/api.js` and is the
+  default limit of `getResultsByCategory` and the explicit limit `SeverityPanel`
+  sends. One constant, so the two routes cannot drift apart again.
+- `GET /results` is raised from `le=100` to `le=5000`, matching the per-category
+  route. The bound **stays**: an unbounded limit is a response-size denial of
+  service.
+- `TopPriorityGroups` keeps `limit: 5`. It is a top-N list, not a count of a
+  category, and is deliberately excluded from the guard below.
+- `<TruncationNotice>` renders in all three panels when
+  `pagination.total_issues` exceeds the number of rows served. The new limit
+  makes that unreachable rather than impossible, and the same reasoning applies
+  as to the image and external-link caps: announce what was dropped (P2/P9). It
+  renders nothing in the normal case, and nothing at all when the total is
+  absent rather than 0 (P31).
+
+`Results.jsx` is unaffected: it calls `getResults(jobId)` only for
+`res.summary`, which the server computes over the whole job. That is why the
+Summary tile was right while the panel beside it was not.
+
+→ `tests/test_dead_ui_contracts.py::TestTheWholeListContract` (12 cases) extends
+the Phase 7 cap-parity mechanism rather than restating it (P13): `_query_bound`
+AST-reads each route's `le=`, and the limit is read from the JSX on the other
+side, so neither half can move without the other. It fails on a numeric `limit:`
+literal in any grouping panel, serves 120 findings past the old cap of 100
+through both real routes, and keeps the adversarial partners — the bound still
+exists, and limits of 0, -1 and 5001 are still refused.
+
+→ `frontend/src/components/__tests__/WholeListCounts.test.jsx` (8 cases). Its
+fetch mock **honours the requested limit**, because a fixture that returns the
+whole list regardless of what was asked for would pass on a panel requesting a
+sample — the test-design failure that let the defect ship. The headline case
+asserts the group counts sum to the total the response reports; mutating the
+panel back to `limit: 100` turns 3 of the 8 red.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.
@@ -2762,7 +2923,7 @@ server did not send (LEARNINGS P27).
 
 > **A single-page scan declares its scope (P6.1, 2026-09-04).** `/scan-page` creates a real job
 > and sends the caller to `/results/{job_id}`, so a one-page audit renders on the same panel as a
-> full crawl — and scored 100 with nothing saying that the 24 codes carrying `needs_full_crawl`
+> full crawl — and scored 100 with nothing saying that the 25 codes carrying `needs_full_crawl`
 > could not run. `health_score_basis` did not merely omit that: it asserted `categories_unscored:
 > []` and `comparable: true`, because it reasons about analysis *categories* and a single-page
 > scan runs every category over one page.

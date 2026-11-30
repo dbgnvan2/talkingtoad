@@ -52,6 +52,7 @@ from api.crawler.checkers.registry import (  # noqa: F401
 )
 from api.crawler.checkers.cross_page import (  # noqa: F401
     check_cross_page,
+    drop_superseded_canonical,
     is_comparable_content,
 )
 from api.crawler.checkers.images import check_asset  # noqa: F401

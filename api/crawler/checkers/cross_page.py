@@ -72,6 +72,37 @@ def is_comparable_content(page: ParsedPage) -> bool:
     return page.status_code < 400
 
 
+def drop_superseded_canonical(issues: list[Issue]) -> list[Issue]:
+    """Drop CANONICAL_SELF_MISSING on any page that also has CANONICAL_MISSING.
+
+    `check_page` already refuses to emit the self-reference code when the
+    stronger one has fired: *"Only emit if CANONICAL_MISSING hasn't already
+    fired — that issue is more specific and actionable; emitting both on the
+    same page is redundant."* That guard inspects the per-page issue list, so it
+    can only see the query-string emission in `metadata.py`. The near-duplicate
+    emission comes from `check_cross_page`, which runs after the whole crawl and
+    is invisible to it — the guard is not weak there, it is structurally blind,
+    and its comment asserts a completeness it cannot have.
+
+    So a near-duplicate page carrying no canonical tag collected both codes:
+    impact 6 plus impact 2 for one missing tag, and two rows telling the
+    operator to add the same `<link rel="canonical">`. Measured: 14 pages in the
+    project database carry both.
+
+    This is the same rule as the guard, applied in the other direction —
+    retraction instead of refusal — because the two emissions happen at
+    different times and only the later one can see both. Run it once over the
+    complete issue list.
+
+    Spec: §4.29 of docs/functional-specification.md
+    """
+    superseded = {i.page_url for i in issues if i.code == "CANONICAL_MISSING"}
+    if not superseded:
+        return issues
+    return [i for i in issues
+            if not (i.code == "CANONICAL_SELF_MISSING" and i.page_url in superseded)]
+
+
 def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
                      link_graph_complete: bool = True,
                      link_source_pages: list[ParsedPage] | None = None) -> list[Issue]:

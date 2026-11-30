@@ -582,8 +582,20 @@ async def _paginate_filtered(store, job, *, severity=None, category=None,
     disagreed with the export, which counts over the whole job — falsifying
     the whole point of sharing one rule engine.
 
-    When the domain has no rules this defers to the store's own pagination, so
-    the common path keeps its SQL LIMIT/OFFSET.
+    The SQL LIMIT/OFFSET fast path is taken only when NOTHING can be removed
+    after the slice — no domain rules, the job's own info level, and no exempt
+    anchor URLs. Exempt anchors were missing from that condition, and they drop
+    whole rows (`_apply_exempt_anchors` discards a LINK_EMPTY_ANCHOR issue whose
+    every href is exempt), so the fast path applied them to an already-sliced
+    page and returned the PRE-filter COUNT(*) — reproducing on the exempt-anchor
+    rule the exact three symptoms this docstring describes for domain rules.
+
+    Measured in the project database: 8 exempt anchor URLs are configured and
+    `domain_issue_filters` is empty, so every job at the default
+    `info_detail="all"` took the fast path. Three jobs were miscounted —
+    ccbee229 advertised 230 findings over 5 pages against a true 198 over 4 —
+    and 64 jobs have both a live pager and LINK_EMPTY_ANCHOR rows.
+    Spec: §4.30 of docs/functional-specification.md
     """
     from api.services.info_tier_filter import annotate_scored, apply_info_detail
     job_level = job.settings.info_detail
@@ -594,10 +606,16 @@ async def _paginate_filtered(store, job, *, severity=None, category=None,
     except Exception as exc:
         logger.warning("domain_filter_load_failed", extra={"error": str(exc)})
 
-    if not rules and level == "all":
+    # `not exempt_urls` belongs in this condition for the same reason `not rules`
+    # does: both remove rows, and a row removed after the slice is a row the
+    # total still counts. With it absent the fast path was not a fast path for
+    # the same query — it was a different, wrong answer.
+    if not rules and level == "all" and not exempt_urls:
         issues, total = await store.get_issues(
             job_id=job.job_id, severity=severity, category=category,
             page=page, limit=limit)
+        # No-op by construction here (exempt_urls is empty), kept so the two
+        # branches still read as the same pipeline.
         dicts = _apply_exempt_anchors([_issue_dict(i) for i in issues], exempt_urls)
         annotate_scored(dicts, job_level)
         from api.services.domain_filter import normalise_filter_domain
@@ -605,8 +623,8 @@ async def _paginate_filtered(store, job, *, severity=None, category=None,
                 {"hidden": 0, "by_rule": {}, "domain": normalise_filter_domain(job.target_url)},
                 {"hidden": 0, "by_tier": {}, "info_detail": level})
 
-    # Rules or an info level exist: the kept set cannot be known without
-    # seeing every row.
+    # Rules, an info level, or exempt anchors exist: the kept set cannot be
+    # known without seeing every row.
     all_issues, _ = await store.get_issues(
         job_id=job.job_id, severity=severity, category=category,
         page=1, limit=100_000)
@@ -1543,7 +1561,14 @@ async def cancel_job(
 async def get_results(
     job_id: str,
     page: int = Query(1, ge=1),
-    limit: int = Query(50, ge=1, le=100),
+    # Phase 8 item 5.1: was le=100 while SeverityPanel requested exactly 100 —
+    # sitting ON the bound, so a severity with more findings than that was
+    # silently truncated and the panel's group counts were computed over a
+    # sample. Raised to match the per-category route, which has allowed 5000 all
+    # along. The bound stays (an unbounded limit is a response-size DoS), and
+    # tests/test_dead_ui_contracts.py pins cap >= the limit the JSX asks for on
+    # both routes, so neither side can drift away from the other again.
+    limit: int = Query(50, ge=1, le=5000),
     severity: str | None = Query(None),
     info_detail: str | None = Query(None, description="Reveal-only override of the scan's info detail (e.g. 'all')"),
     store: SQLiteJobStore = Depends(get_store),

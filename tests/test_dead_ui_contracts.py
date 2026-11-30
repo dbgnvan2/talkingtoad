@@ -281,3 +281,147 @@ class TestTheOrphanedMediaKey:
         for panel in _ORPHAN_READERS:
             src = _without_comments((FRONTEND / panel).read_text(encoding="utf-8"))
             assert ".orphaned" in src, f"{panel} no longer reads the orphan list"
+
+
+# ── 8.5.1  the whole-list contract ────────────────────────────────────────
+#
+# Spec: §4.31 of docs/functional-specification.md
+#
+# CategoryPanel, AIReadinessPanel and SeverityPanel group every issue the
+# response hands them and render a per-code count from that grouping. None of
+# them paginates, so a response shorter than the total is not page 1 of several
+# — it is group counts computed over a sample, shown beside a Summary tile that
+# the server computed over the whole job. SeverityPanel requested exactly 100
+# against a cap of le=100: sitting ON the bound, which is why a severity with
+# more findings than that lost the rest with no pager to reach them.
+#
+# This section reuses `_query_bound` above rather than restating it (P13: one
+# rule, one implementation), and reads the limit from the JSX on the other side,
+# so neither half can drift away from the other again.
+
+
+def _whole_list_limit() -> int:
+    """`WHOLE_LIST_LIMIT` as `api.js` declares it."""
+    src = (FRONTEND / "api.js").read_text(encoding="utf-8")
+    m = re.search(r"export const WHOLE_LIST_LIMIT\s*=\s*(\d+)", src)
+    assert m, "api.js no longer exports WHOLE_LIST_LIMIT — update this test"
+    return int(m.group(1))
+
+
+def _default_limit(func: str) -> int:
+    """The default `limit` of one exported `api.js` fetch helper, which is what
+    a caller passing no options actually sends (AIReadinessPanel, CategoryPanel).
+    Resolves the constant rather than requiring a literal."""
+    src = (FRONTEND / "api.js").read_text(encoding="utf-8")
+    m = re.search(rf"export async function {func}\([^)]*?limit\s*=\s*([A-Za-z_$][\w$]*|\d+)",
+                  src, re.S)
+    assert m, f"no default limit found for {func}() — update this test"
+    token = m.group(1)
+    return int(token) if token.isdigit() else {
+        "WHOLE_LIST_LIMIT": _whole_list_limit(),
+    }[token]
+
+
+# Every panel that groups the whole response and renders counts from it, with
+# the fetch helper it calls. TopPriorityGroups is deliberately absent: it asks
+# for `limit: 5` because it is a top-N list, not a count of a category.
+_GROUPING_PANELS = {
+    "components/SeverityPanel.jsx": "getResults",
+    "components/CategoryPanel.jsx": "getResultsByCategory",
+    "components/AIReadinessPanel.jsx": "getResultsByCategory",
+}
+
+_ROUTE_FOR_HELPER = {
+    "getResults": "get_results",
+    "getResultsByCategory": "get_results_by_category",
+}
+
+
+async def _job_with_issues(store, count: int, job_id: str = "jmany") -> None:
+    await store.create_job(CrawlJob(
+        job_id=job_id, target_url=BASE, status="complete", pages_crawled=count,
+        started_at=datetime.now(timezone.utc)))
+    await store.save_pages([
+        CrawledPage(job_id=job_id, url=f"{BASE}/p{i}", status_code=200,
+                    title=f"t{i}", crawled_at=datetime.now(timezone.utc))
+        for i in range(count)
+    ])
+    await store.save_issues([
+        Issue(job_id=job_id, page_url=f"{BASE}/p{i}", category="heading",
+              severity="warning", issue_code="H1_MISSING", description="d",
+              recommendation="fix", impact=4)
+        for i in range(count)
+    ])
+
+
+class TestTheWholeListContract:
+    """8.5.1 — a panel that counts without paginating must be given the lot."""
+
+    @pytest.mark.parametrize("panel,helper", sorted(_GROUPING_PANELS.items()))
+    def test_every_grouping_panel_asks_for_the_whole_list(self, panel, helper):
+        """Structural: the panel sends either WHOLE_LIST_LIMIT or nothing (and
+        the helper's own default is WHOLE_LIST_LIMIT). A numeric literal here
+        is the defect — `limit: 100` is what shipped."""
+        src = _without_comments((FRONTEND / panel).read_text(encoding="utf-8"))
+        literals = [int(n) for n in re.findall(rf"{helper}\([^)]*?limit:\s*(\d+)", src, re.S)]
+        assert not literals, (
+            f"{panel} asks {helper} for limit={literals} — a sample. Its group "
+            "counts would be computed over that sample and shown as the "
+            f"category's totals. Pass WHOLE_LIST_LIMIT instead."
+        )
+        if f"limit: WHOLE_LIST_LIMIT" not in src:
+            assert _default_limit(helper) == _whole_list_limit(), (
+                f"{panel} passes no limit, so it inherits {helper}'s default of "
+                f"{_default_limit(helper)} rather than the whole list"
+            )
+
+    @pytest.mark.parametrize("helper,route", sorted(_ROUTE_FOR_HELPER.items()))
+    def test_the_cap_admits_the_whole_list_limit(self, helper, route):
+        """Structural: both sides read from real source. This is the test that
+        was missing — SeverityPanel's 100 against le=100 passed any check of
+        'is the request accepted' while truncating every larger severity."""
+        assert _query_bound(route, "limit") >= _whole_list_limit(), (
+            f"{route} caps limit at le={_query_bound(route, 'limit')} while "
+            f"{helper} asks for {_whole_list_limit()}"
+        )
+
+    async def test_the_results_route_serves_more_than_the_old_cap(
+            self, api_client, auth_headers, test_store):
+        """Live: 120 findings, the old cap was 100. The group counts a panel
+        computes from this response must equal the total the response reports."""
+        await _job_with_issues(test_store, 120)
+        r = await api_client.get(
+            f"/api/crawl/jmany/results?limit={_whole_list_limit()}", headers=auth_headers)
+        assert r.status_code == 200, f"{r.status_code} {r.text[:300]}"
+        body = r.json()
+        assert body["pagination"]["total_issues"] == 120
+        assert len(body["issues"]) == 120, (
+            f"served {len(body['issues'])} of 120 — the panel would group that "
+            "many and label it the severity's count"
+        )
+
+    async def test_the_category_route_serves_more_than_the_old_cap(
+            self, api_client, auth_headers, test_store):
+        await _job_with_issues(test_store, 120)
+        r = await api_client.get(
+            f"/api/crawl/jmany/results/heading?limit={_whole_list_limit()}",
+            headers=auth_headers)
+        assert r.status_code == 200, f"{r.status_code} {r.text[:300]}"
+        body = r.json()
+        assert body["pagination"]["total_issues"] == 120
+        assert len(body["issues"]) == 120
+
+    @pytest.mark.parametrize("route", sorted(_ROUTE_FOR_HELPER.values()))
+    def test_raising_the_cap_did_not_remove_it(self, route):
+        """Adversarial: an unbounded limit turns a response size into a denial
+        of service. The fix is a higher bound, not no bound."""
+        assert _query_bound(route, "limit") < 100_000
+
+    @pytest.mark.parametrize("limit", [0, -1, 5001])
+    async def test_a_limit_outside_the_bound_is_refused(
+            self, api_client, auth_headers, test_store, limit):
+        await _job_with_issues(test_store, 1)
+        for path in ("results", "results/heading"):
+            r = await api_client.get(f"/api/crawl/jmany/{path}?limit={limit}",
+                                     headers=auth_headers)
+            assert r.status_code == 422, f"{path}?limit={limit} was accepted"

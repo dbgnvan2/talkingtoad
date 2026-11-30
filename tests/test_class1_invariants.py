@@ -301,8 +301,14 @@ class TestCatalogueLiveness:
     # re-wires it.
     _DEAD_CODE_ALLOWLIST: set[str] = {
         # ── (a) Live, but emitted via a non-literal path the grep misses ──
-        # Emitted as a dict literal (not make_issue) in sitemap.py + engine.py:
-        "SITEMAP_MISSING",
+        # SITEMAP_MISSING was here until Phase 8 item 5.2 (2026-11-29). It was
+        # exempted because the engine hand-built the Issue instead of calling
+        # make_issue — and that exemption is exactly what let it ship with
+        # impact 0, no effort, no priority_rank and the raw code as its label
+        # for as long as it did: the one code whose registry fields were wrong
+        # was the one code this file did not compare against the registry.
+        # The engine now emits it with a literal make_issue, so the grep finds
+        # it and no exemption is needed. Spec: §4.28.
         # System-warning emitted from a non-make_issue admin path:
         "AI_BOT_TABLE_STALE",
         # LIVE via dynamic dispatch: diagnose_extractability() returns a code

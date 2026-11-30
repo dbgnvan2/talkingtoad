@@ -80,11 +80,16 @@ class TestSummaryDisclosesTheChecksThatCouldNotRun:
     async def test_single_page_summary_names_the_checks_that_could_not_run(
         self, api_client, auth_headers, test_store
     ):
-        """3.1 — the 24 codes reach the summary a reader actually looks at."""
+        """3.1 — the flagged codes reach the summary a reader actually looks at."""
         await _single_page_job(test_store)
         s = await test_store.get_summary("sp")
         assert set(s["checks_not_run"]) == _needs_full_crawl()
-        assert len(s["checks_not_run"]) == 24, "the fixture's premise moved"
+        # A floor, not an equality. The set assertion above is the contract; a
+        # hardcoded total only pins today's catalogue, and it went red when
+        # Phase 8 item 5.2 correctly added SITEMAP_MISSING to the flagged set
+        # (25 codes) — a passing disclosure reported as a failure. The floor
+        # still catches the failure that matters: a set that has collapsed.
+        assert len(s["checks_not_run"]) >= 24, "the fixture's premise moved"
         assert s["checks_not_run_reason"], "a list with no reason is a puzzle"
 
     async def test_full_crawl_summary_has_no_checks_not_run_key(

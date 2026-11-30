@@ -384,6 +384,28 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   grouped on screen, which CLAUDE.md reserves for the owner, so it is logged rather than
   picked.
 
+- [ ] **Six site-root codes disagree with each other about `scope`.** `HTTPS_REDIRECT_MISSING`
+  and `WWW_CANONICALIZATION` declare `scope="site"` in the registry; `SITEMAP_MISSING`,
+  `LLMS_TXT_MISSING`, `AI_TXT_MISSING` and `FAVICON_MISSING` do not, although all six are
+  emitted once per job against the start URL and none of them is about a particular page.
+  Found while routing `SITEMAP_MISSING` through `make_issue` (Phase 8 item 5.2). Nothing reads
+  `scope` on a path that changes a count today, so this is inconsistency rather than a live
+  defect — but it is the kind that makes the next reader of the registry guess. Fixing it means
+  deciding what `scope` is for and applying the answer to all six, which is a registry-semantics
+  call, so it is logged rather than patched mid-item.
+
+- [ ] **The Hermes QA gate stashes and drops the working tree.** During the Phase 8 item 1 gate
+  (2026-11-29) the gate ran `git stash` to decide whether a test failure came from uncommitted
+  work, its `git stash pop` then failed — the session was editing files concurrently — and it
+  followed up with `git stash drop`, discarding every uncommitted change in the repo. Ten files
+  of in-flight Item 5 work went with it. It was recovered in full from the unreachable stash
+  commit (`git fsck --unreachable`, commit `2ec132e`, kept as branch `recovered-item5`), so
+  nothing was lost, but the next run will do the same thing. Two cheap mitigations, neither
+  applied yet: commit or stash deliberately before invoking the gate, and give the gate skill an
+  explicit instruction never to mutate the working tree (it can read `git diff` without stashing).
+  Worth noting the gate's *finding* was real — the uncommitted work did break
+  `test_registry_flag_matches_cross_page_emitters`, and that is fixed in Item 5.2.
+
 - [ ] **`create_job`'s INSERT is a fixed column list, and silently drops nine model fields**
   (`api/services/sqlite_store.py`). A `CrawlJob` constructed with `phase`, `orphan_detection`,
   `robots_txt_found`, `sitemap_found`, `sitemap_url_count`, `external_links_total`,

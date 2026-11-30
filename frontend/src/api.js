@@ -119,7 +119,23 @@ export async function getResults(jobId, { page = 1, limit = 50, severity, infoDe
   return checkResponse(res)
 }
 
-export async function getResultsByCategory(jobId, category, { page = 1, limit = 50, severity, infoDetail } = {}) {
+// Phase 8 item 5.1 — the page size for a panel that needs the WHOLE list.
+//
+// CategoryPanel, AIReadinessPanel and SeverityPanel do not paginate: each
+// groups every issue in its slice by code and renders a per-code count and the
+// affected-page list from what it was given. Asking for 50 of 400 therefore
+// did not show the first page of a list — it computed group counts over a
+// sample and presented them as the category's totals, beside a Summary tile
+// reading the true 400. Issues 51+ were unreachable, there being no pager.
+//
+// Set to the endpoint bound rather than a smaller guess, and the bound stays:
+// an unbounded limit is how a response size becomes a denial of service. The
+// panels disclose a truncated response, so if a site ever exceeds this the
+// cliff is visible rather than silent (P2/P9).
+// Spec: §4.31 of docs/functional-specification.md
+export const WHOLE_LIST_LIMIT = 5000
+
+export async function getResultsByCategory(jobId, category, { page = 1, limit = WHOLE_LIST_LIMIT, severity, infoDetail } = {}) {
   const params = new URLSearchParams({ page, limit })
   if (severity) params.set('severity', severity)
   if (infoDetail) params.set('info_detail', infoDetail)
