@@ -1,0 +1,436 @@
+{
+ "analysis_coverage": {
+  "categories_checked": [
+   "ai_readiness",
+   "analytics",
+   "broken_link",
+   "crawlability",
+   "heading",
+   "image",
+   "metadata",
+   "redirect",
+   "rendering",
+   "security",
+   "semantic_html",
+   "sitemap",
+   "url_structure"
+  ],
+  "categories_unchecked": [],
+  "groups_disabled": [],
+  "groups_enabled": [
+   "ai_readiness",
+   "analytics",
+   "image",
+   "indexability",
+   "link_integrity",
+   "seo_essentials",
+   "site_structure"
+  ],
+  "mode": "all"
+ },
+ "broken_link_sources": [],
+ "cancelled": false,
+ "external_links_checked": 0,
+ "external_links_dropped": 0,
+ "external_links_seen_total": 0,
+ "images": [
+  {
+   "accessibility_score": 100,
+   "ai_analysis_metadata": null,
+   "alt": "A picture of one thing",
+   "caption": null,
+   "content_hash": null,
+   "data_source": "html_only",
+   "declared_height": null,
+   "declared_width": null,
+   "description": null,
+   "file_size_bytes": null,
+   "filename": "a.jpg",
+   "format": "jpeg",
+   "geo_entities_detected": [],
+   "geo_location_used": null,
+   "has_srcset": false,
+   "height": null,
+   "http_status": 200,
+   "is_decorative": false,
+   "is_lazy_loaded": false,
+   "issues": [],
+   "job_id": "job-normal",
+   "load_time_ms": null,
+   "long_description": null,
+   "overall_score": 100.0,
+   "page_url": "https://example.com/",
+   "performance_score": null,
+   "semantic_score": null,
+   "srcset_candidates": [],
+   "surrounding_text": "Heading two three four word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wo",
+   "technical_score": null,
+   "title": null,
+   "url": "https://example.com/a.jpg",
+   "width": null
+  },
+  {
+   "accessibility_score": 100,
+   "ai_analysis_metadata": null,
+   "alt": "A picture of another thing",
+   "caption": null,
+   "content_hash": null,
+   "data_source": "html_only",
+   "declared_height": null,
+   "declared_width": null,
+   "description": null,
+   "file_size_bytes": null,
+   "filename": "b.jpg",
+   "format": "jpeg",
+   "geo_entities_detected": [],
+   "geo_location_used": null,
+   "has_srcset": false,
+   "height": null,
+   "http_status": 200,
+   "is_decorative": false,
+   "is_lazy_loaded": false,
+   "issues": [],
+   "job_id": "job-normal",
+   "load_time_ms": null,
+   "long_description": null,
+   "overall_score": 100.0,
+   "page_url": "https://example.com/",
+   "performance_score": null,
+   "semantic_score": null,
+   "srcset_candidates": [],
+   "surrounding_text": "Heading two three four word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wo",
+   "technical_score": null,
+   "title": null,
+   "url": "https://example.com/b.jpg",
+   "width": null
+  }
+ ],
+ "images_collected": 2,
+ "images_measurable": 2,
+ "images_measured": 0,
+ "images_seen_total": 2,
+ "issues": [
+  [
+   "AI_BOT_NO_AI_DIRECTIVES",
+   "https://example.com/"
+  ],
+  [
+   "AI_BOT_TABLE_STALE",
+   "https://example.com/"
+  ],
+  [
+   "ANALYTICS_TAG_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "ANALYTICS_TAG_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "ANALYTICS_TAG_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "ANALYTICS_TAG_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "BOILERPLATE_RATIO_HIGH",
+   "https://example.com/"
+  ],
+  [
+   "BOILERPLATE_RATIO_HIGH",
+   "https://example.com/four"
+  ],
+  [
+   "BOILERPLATE_RATIO_HIGH",
+   "https://example.com/three"
+  ],
+  [
+   "BOILERPLATE_RATIO_HIGH",
+   "https://example.com/two"
+  ],
+  [
+   "CANONICAL_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "CANONICAL_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "CANONICAL_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "CANONICAL_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "CITATIONS_MISSING_SUBSTANTIAL_CONTENT",
+   "https://example.com/"
+  ],
+  [
+   "CITATIONS_MISSING_SUBSTANTIAL_CONTENT",
+   "https://example.com/four"
+  ],
+  [
+   "CITATIONS_MISSING_SUBSTANTIAL_CONTENT",
+   "https://example.com/three"
+  ],
+  [
+   "CITATIONS_MISSING_SUBSTANTIAL_CONTENT",
+   "https://example.com/two"
+  ],
+  [
+   "CONTACT_INFO_NOT_IN_HTML",
+   "https://example.com/"
+  ],
+  [
+   "CONVERSATIONAL_H2_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "CONVERSATIONAL_H2_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "CONVERSATIONAL_H2_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "CONVERSATIONAL_H2_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "FAVICON_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "FIRST_VIEWPORT_NO_ANSWER",
+   "https://example.com/"
+  ],
+  [
+   "FIRST_VIEWPORT_NO_ANSWER",
+   "https://example.com/four"
+  ],
+  [
+   "FIRST_VIEWPORT_NO_ANSWER",
+   "https://example.com/three"
+  ],
+  [
+   "FIRST_VIEWPORT_NO_ANSWER",
+   "https://example.com/two"
+  ],
+  [
+   "JSON_LD_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "JSON_LD_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "JSON_LD_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "JSON_LD_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "LANDMARK_MAIN_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "LANDMARK_MAIN_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "LANDMARK_MAIN_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "LANDMARK_MAIN_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "LANDMARK_NAV_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "LLMS_TXT_INVALID",
+   "https://example.com/"
+  ],
+  [
+   "META_DESC_DUPLICATE",
+   "https://example.com/"
+  ],
+  [
+   "META_DESC_DUPLICATE",
+   "https://example.com/four"
+  ],
+  [
+   "META_DESC_DUPLICATE",
+   "https://example.com/three"
+  ],
+  [
+   "META_DESC_DUPLICATE",
+   "https://example.com/two"
+  ],
+  [
+   "MISSING_HSTS",
+   "https://example.com/"
+  ],
+  [
+   "MISSING_VIEWPORT_META",
+   "https://example.com/"
+  ],
+  [
+   "MISSING_VIEWPORT_META",
+   "https://example.com/four"
+  ],
+  [
+   "MISSING_VIEWPORT_META",
+   "https://example.com/three"
+  ],
+  [
+   "MISSING_VIEWPORT_META",
+   "https://example.com/two"
+  ],
+  [
+   "NEAR_DUPLICATE_BODY",
+   "https://example.com/"
+  ],
+  [
+   "NEAR_DUPLICATE_BODY",
+   "https://example.com/four"
+  ],
+  [
+   "NEAR_DUPLICATE_BODY",
+   "https://example.com/three"
+  ],
+  [
+   "NEAR_DUPLICATE_BODY",
+   "https://example.com/two"
+  ],
+  [
+   "NOT_IN_SITEMAP",
+   "https://example.com/four"
+  ],
+  [
+   "PARA_TOO_LONG",
+   "https://example.com/"
+  ],
+  [
+   "PARA_TOO_LONG",
+   "https://example.com/four"
+  ],
+  [
+   "PARA_TOO_LONG",
+   "https://example.com/three"
+  ],
+  [
+   "PARA_TOO_LONG",
+   "https://example.com/two"
+  ],
+  [
+   "SCHEMA_ORG_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "SOCIAL_PREVIEW_METADATA_MISSING",
+   "https://example.com/"
+  ],
+  [
+   "SOCIAL_PREVIEW_METADATA_MISSING",
+   "https://example.com/four"
+  ],
+  [
+   "SOCIAL_PREVIEW_METADATA_MISSING",
+   "https://example.com/three"
+  ],
+  [
+   "SOCIAL_PREVIEW_METADATA_MISSING",
+   "https://example.com/two"
+  ],
+  [
+   "TITLE_DUPLICATE",
+   "https://example.com/"
+  ],
+  [
+   "TITLE_DUPLICATE",
+   "https://example.com/four"
+  ],
+  [
+   "TITLE_DUPLICATE",
+   "https://example.com/three"
+  ],
+  [
+   "TITLE_DUPLICATE",
+   "https://example.com/two"
+  ],
+  [
+   "TITLE_H1_MISMATCH",
+   "https://example.com/"
+  ],
+  [
+   "TITLE_H1_MISMATCH",
+   "https://example.com/four"
+  ],
+  [
+   "TITLE_H1_MISMATCH",
+   "https://example.com/three"
+  ],
+  [
+   "TITLE_H1_MISMATCH",
+   "https://example.com/two"
+  ],
+  [
+   "WRONG_PLACEHOLDER_LINK",
+   "https://example.com/"
+  ],
+  [
+   "WRONG_PLACEHOLDER_LINK",
+   "https://example.com/four"
+  ],
+  [
+   "WRONG_PLACEHOLDER_LINK",
+   "https://example.com/three"
+  ],
+  [
+   "WRONG_PLACEHOLDER_LINK",
+   "https://example.com/two"
+  ]
+ ],
+ "job_id": "job-normal",
+ "orphan_detection": {
+  "archives_skipped": true,
+  "pages_analysed": 4,
+  "pages_links_unread": 0,
+  "pages_out_of_scope": 0,
+  "status": "complete"
+ },
+ "pages": [
+  "https://example.com/",
+  "https://example.com/four",
+  "https://example.com/three",
+  "https://example.com/two"
+ ],
+ "pages_crawled": 4,
+ "robots_txt_found": true,
+ "robots_txt_rules": [
+  "User-agent: *",
+  "Allow: /"
+ ],
+ "scope_skipped": 0,
+ "sitemap_coverage": {
+  "crawled": 3,
+  "declared": 3,
+  "not_crawled": 0,
+  "reasons": {}
+ },
+ "sitemap_found": true,
+ "sitemap_url_count": 3,
+ "sitemap_url_found": "https://example.com/sitemap.xml"
+}

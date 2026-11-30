@@ -541,6 +541,267 @@ def _sitemap_coverage(all_pages, sitemap_url_set: set[str],
     }
 
 
+@dataclass
+class Preflight:
+    """What a crawl established about the site before it fetched its first page.
+
+    Spec: docs/pending/2026-11-30_phase9-decomposition.md (Phase 9 item 9.4, seam A)
+
+    These eleven values are everything the preflight block produced that the
+    rest of `run_crawl` goes on to read. None of them is a field `_finish`
+    discloses, and that was the measured condition for extracting this seam.
+    The queue/budget block immediately below it is deliberately NOT extracted:
+    twelve of the twenty-six values crossing that boundary ARE disclosure
+    fields, so a function boundary there would separate where they are created
+    from where they are reported -- undoing item 9.1.
+    """
+    robots_data: RobotsData | None
+    crawl_delay_s: float
+    sitemap_url_set: set[str]
+    pages_total: int | None
+    robots_found: bool
+    robots_rules: list[str]
+    sitemap_found: bool
+    sitemap_url_found: str | None
+    sitemap_url_count: int
+    issues: list[Issue]
+    # `host` is deliberately NOT here. The preflight computes it for the www
+    # canonicalisation check, but every later read of the name in `run_crawl`
+    # is inside `_check_one_unguarded`, which rebinds it per external target
+    # (`host = _host_of(ext["target_url"])`). The outer binding was therefore
+    # already dead before this seam was extracted. A mutation test is what
+    # found it: returning host="" changed no output at all.
+
+
+async def _preflight(normalised_start: str, settings: "CrawlSettings",
+                     client: httpx.AsyncClient, crawl_delay_s: float,
+                     log) -> Preflight:
+    """Run every once-per-job check that happens before the first page fetch.
+
+    robots.txt and sitemap discovery, the HTTP->HTTPS redirect check, www
+    canonicalisation, llms.txt, ai.txt, AI-bot access, and the missing-sitemap
+    finding. `crawl_delay_s` is passed in because robots.txt may raise it.
+
+    The site-root issues raised here are RETURNED rather than appended to a
+    list the caller also owns, so this function mutates nothing outside itself.
+
+    Spec: docs/pending/2026-11-30_phase9-decomposition.md (Phase 9 item 9.4, seam A)
+    Tests: tests/test_preflight_extraction_changed_nothing.py
+    """
+    issues: list[Issue] = []
+
+    robots_data: RobotsData | None = None
+    async with make_ssrf_guarded_client() as discovery_client:
+        if settings.respect_robots:
+            robots_data = await fetch_robots(normalised_start, discovery_client)
+            crawl_delay_s = _effective_delay(crawl_delay_s, robots_data)
+
+        # ── 2. Fetch sitemap ──────────────────────────────────────────
+        robots_sitemap_urls = robots_data.sitemap_urls if robots_data else []
+        sitemap_result = await fetch_sitemap_recursive(
+            normalised_start, discovery_client,
+            robots_sitemap_urls=robots_sitemap_urls,
+        )
+
+    sitemap_url_set: set[str] = set()
+    for _su in sitemap_result.urls:
+        try:
+            sitemap_url_set.add(normalise_url(_su))
+        except ValueError:
+            sitemap_url_set.add(_su)
+    pages_total: int | None = len(sitemap_url_set) if sitemap_url_set else None
+
+    # Collect discovery info for display
+    _robots_found = robots_data is not None and robots_data.raw_text is not None
+    _robots_rules: list[str] = []
+    if _robots_found and robots_data and robots_data.raw_text:
+        for line in robots_data.raw_text.splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#"):
+                _robots_rules.append(stripped)
+    _sitemap_found = sitemap_result.found
+    _sitemap_url_found = sitemap_result.source_url if _sitemap_found else None
+    _sitemap_url_count = len(sitemap_url_set)
+
+
+    # ── 2.5. HTTPS redirect check ─────────────────────────────────────
+    # If the site is HTTPS, verify that the HTTP version redirects to HTTPS.
+    if normalised_start.startswith("https://"):
+        http_url = "http://" + normalised_start[8:]
+        try:
+            http_result = await fetch_page(http_url, client)
+            # Item 2.1 — gate on a conclusive answer. `fetch_page` returns
+            # status_code=0 with `error` set on a failed request instead of
+            # raising (see FetchResult's docstring), so the `except` below
+            # could never fire for a timeout and status 0 reached the test
+            # as though it were an observation. It is not: on a failed
+            # request `final_url` is the http:// URL we asked for, echoed
+            # back, so `redirects_to_https` was False and the scan reported
+            # the heaviest site-root finding in the catalogue — impact 6 —
+            # about a redirect it had never seen. Three of the four
+            # HTTPS_REDIRECT_MISSING rows in the project database carry a
+            # `redirected_to` byte-identical to their `http_url`, which is
+            # that echo. `status_code` is now recorded either way, because
+            # without it those four rows cannot be told apart after the fact.
+            if http_result.status_code == 0:
+                issues.append(make_issue(
+                    "HTTPS_REDIRECT_UNVERIFIED", normalised_start,
+                    extra={"http_url": http_url,
+                           "status_code": http_result.status_code,
+                           "error": http_result.error}))
+            else:
+                redirects_to_https = (
+                    http_result.final_url is not None
+                    and http_result.final_url.startswith("https://")
+                )
+                if not redirects_to_https:
+                    issues.append(make_issue("HTTPS_REDIRECT_MISSING", normalised_start,
+                                                 extra={"http_url": http_url,
+                                                        "status_code": http_result.status_code,
+                                                        "redirected_to": http_result.final_url}))
+        except Exception:
+            # Unreachable in production: fetch_page is contracted not to let
+            # an exception out (tests/test_unfetchable_url_does_not_abort_crawl.py).
+            # It stays because respx raises AllMockedAssertionError — an
+            # AssertionError, which fetch_page does not catch — for an
+            # unmocked host, and dozens of engine tests mock only robots,
+            # sitemap and the homepage. Narrowing this would make those
+            # tests emit three site-root findings they never asked for.
+            pass
+
+    # ── 2.55. WWW canonicalization check ──────────────────────────────
+    parsed_start = urlparse(normalised_start)
+    host = parsed_start.netloc
+    if host.startswith("www."):
+        alt_host = host[4:]  # remove www.
+    else:
+        alt_host = "www." + host
+    alt_url = f"{parsed_start.scheme}://{alt_host}{parsed_start.path}"
+    try:
+        alt_result = await fetch_page(alt_url, client)
+        # If alt version returns 200 and doesn't redirect to the primary, flag it
+        if (alt_result.status_code == 200
+            and (not alt_result.final_url or urlparse(alt_result.final_url).netloc == alt_host)):
+            issues.append(make_issue("WWW_CANONICALIZATION", normalised_start,
+                extra={"primary": normalised_start, "alternative": alt_url}))
+    except Exception:
+        pass  # alt version unreachable — that's fine, only one version exists
+
+    # ── 2.6. llms.txt check ───────────────────────────────────────────
+    # Check for /llms.txt and /llms-full.txt at the root (spec §2.1).
+    parsed_root = urlparse(normalised_start)
+    root_url = f"{parsed_root.scheme}://{parsed_root.netloc}"
+    try:
+        llms_txt_url = f"{root_url}/llms.txt"
+        llms_res = await fetch_page(llms_txt_url, client)
+        # Item 2.1 — `!= 200` treated every non-200 as "the file is not
+        # there", including a failed request (status 0) and a 400. Only two
+        # answers establish absence: 404 and 410. 2 of the 39
+        # LLMS_TXT_MISSING rows in the project database carry status 0.
+        if not _probe_is_conclusive(llms_res.status_code):
+            issues.append(make_issue("LLMS_TXT_UNVERIFIED", normalised_start,
+                                         extra={"expected_url": llms_txt_url,
+                                                "status_code": llms_res.status_code,
+                                                "error": llms_res.error}))
+        elif llms_res.status_code != 200:
+            issues.append(make_issue("LLMS_TXT_MISSING", normalised_start,
+                                       extra={"expected_url": llms_txt_url,
+                                              "status_code": llms_res.status_code}))
+        else:
+            # Validity per https://llmstxt.org: an llms.txt is a Markdown
+            # file whose ONLY required element is the H1 project-title line
+            # ("# Name"). A '>' blockquote summary, detail text, '##' link
+            # sections, and the link count are all OPTIONAL — the spec sets
+            # no cap. So the only structural failure we flag is a body that
+            # is not a Markdown llms.txt at all: a soft-404 web page or a
+            # file with no H1 title. (Strip a leading UTF-8 BOM first —
+            # Yoast and other generators emit one before the '#'.)
+            body = (llms_res.text or llms_res.html or "").lstrip("﻿")
+            has_h1 = bool(re.search(r"^# \S", body, re.MULTILINE))
+            if not has_h1:
+                issue = make_issue("LLMS_TXT_INVALID", normalised_start)
+                issue.description = (
+                    "/llms.txt is not a valid llms.txt file: it has no "
+                    "'# Title' heading (see https://llmstxt.org). The URL "
+                    "may be returning a normal web page (soft 404) instead "
+                    "of a Markdown file."
+                )
+                issues.append(issue)
+    except Exception:
+        pass
+
+    # ── 2.7. AI bot access checks ─────────────────────────────────────
+    # Check robots.txt for AI crawler blocks, misconfiguration, and deprecated directives.
+    try:
+        from api.services.ai_readiness import check_ai_bot_access
+        ai_bot_issues = check_ai_bot_access(robots_data, normalised_start)
+        issues.extend(ai_bot_issues)
+    except Exception as e:
+        log.warning("ai_bot_check_error", extra={"error": str(e)})
+
+    # ── 2.8. ai.txt check (GEO.6.2) ─────────────────────────────────────
+    try:
+        ai_txt_url = f"{root_url}/ai.txt"
+        ai_txt_res = await fetch_page(ai_txt_url, client)
+        # Item 2.1 — same rule as llms.txt above. 2 of the 62
+        # AI_TXT_MISSING rows in the project database carry status 0, and
+        # one carries 400 — neither of which establishes that /ai.txt is
+        # absent.
+        if not _probe_is_conclusive(ai_txt_res.status_code):
+            issues.append(make_issue("AI_TXT_UNVERIFIED", normalised_start,
+                                         extra={"expected_url": ai_txt_url,
+                                                "status_code": ai_txt_res.status_code,
+                                                "error": ai_txt_res.error}))
+        elif ai_txt_res.status_code != 200:
+            issues.append(make_issue("AI_TXT_MISSING", normalised_start,
+                                         extra={"expected_url": ai_txt_url,
+                                                "status_code": ai_txt_res.status_code}))
+    except Exception:
+        pass
+
+    # If no sitemap found, record that as an issue.
+    #
+    # This was hand-built rather than made with make_issue(), and so shipped
+    # with every scored field at the dataclass default: impact 0 against the
+    # registry's declared 2, effort 0 against 2, priority_rank 0 against 8,
+    # and an empty human_description where the catalogue says "No Sitemap".
+    # Two consequences, both measured:
+    #   * the health-score query filters `page_url IS NOT NULL`
+    #     (job_store_base.py), and page_url was None, so a missing sitemap
+    #     never moved the score at all;
+    #   * info_tier is derived from the STORED impact (api/models/issue.py),
+    #     and info_tier(0) is "low" where info_tier(2) is "medium" — so the
+    #     finding was hidden at info_detail="notable" purely because of how
+    #     the row was constructed.
+    # The sibling site-root checks a few lines above — HTTPS_REDIRECT_MISSING,
+    # LLMS_TXT_MISSING, AI_TXT_MISSING, WWW_CANONICALIZATION — all call
+    # make_issue() with the homepage URL. The correct contract was next door
+    # (P13); this one call site simply never adopted it.
+    #
+    # The description now comes from the catalogue, which is the documented
+    # source of truth and what docs/issue-codes.md publishes. The sitemap
+    # module's own wording is kept in `extra` so nothing is lost.
+    # Spec: §4.28 of docs/functional-specification.md
+    # Tests: tests/test_issue_construction_contract.py
+    if sitemap_result.missing_issue:
+        issues.append(make_issue(
+            "SITEMAP_MISSING", normalised_start,
+            extra={"detail": sitemap_result.missing_issue["message"]}))
+
+    return Preflight(
+        robots_data=robots_data,
+        crawl_delay_s=crawl_delay_s,
+        sitemap_url_set=sitemap_url_set,
+        pages_total=pages_total,
+        robots_found=_robots_found,
+        robots_rules=_robots_rules,
+        sitemap_found=_sitemap_found,
+        sitemap_url_found=_sitemap_url_found,
+        sitemap_url_count=_sitemap_url_count,
+        issues=issues,
+    )
+
+
 def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
     """The result of a crawl that never started.
 
@@ -628,207 +889,27 @@ async def run_crawl(
         # client, which checks every redirect hop. The page loop below keeps
         # `make_client()` because `fetch_page` runs that check itself, and
         # duplicating it would mean a second DNS resolution per page.
-        robots_data: RobotsData | None = None
-        async with make_ssrf_guarded_client() as discovery_client:
-            if settings.respect_robots:
-                robots_data = await fetch_robots(normalised_start, discovery_client)
-                crawl_delay_s = _effective_delay(crawl_delay_s, robots_data)
+        preflight = await _preflight(normalised_start, settings, client,
+                                     crawl_delay_s, log)
+        robots_data = preflight.robots_data
+        crawl_delay_s = preflight.crawl_delay_s
+        sitemap_url_set = preflight.sitemap_url_set
+        pages_total = preflight.pages_total
+        _robots_found = preflight.robots_found
+        _robots_rules = preflight.robots_rules
+        _sitemap_found = preflight.sitemap_found
+        _sitemap_url_found = preflight.sitemap_url_found
+        _sitemap_url_count = preflight.sitemap_url_count
 
-            # ── 2. Fetch sitemap ──────────────────────────────────────────
-            robots_sitemap_urls = robots_data.sitemap_urls if robots_data else []
-            sitemap_result = await fetch_sitemap_recursive(
-                normalised_start, discovery_client,
-                robots_sitemap_urls=robots_sitemap_urls,
-            )
-
-        sitemap_url_set: set[str] = set()
-        for _su in sitemap_result.urls:
-            try:
-                sitemap_url_set.add(normalise_url(_su))
-            except ValueError:
-                sitemap_url_set.add(_su)
-        pages_total: int | None = len(sitemap_url_set) if sitemap_url_set else None
-
-        # Collect discovery info for display
-        _robots_found = robots_data is not None and robots_data.raw_text is not None
-        _robots_rules: list[str] = []
-        if _robots_found and robots_data and robots_data.raw_text:
-            for line in robots_data.raw_text.splitlines():
-                stripped = line.strip()
-                if stripped and not stripped.startswith("#"):
-                    _robots_rules.append(stripped)
-        _sitemap_found = sitemap_result.found
-        _sitemap_url_found = sitemap_result.source_url if _sitemap_found else None
-        _sitemap_url_count = len(sitemap_url_set)
-
+        # The preflight's site-root findings start the job's issue list. The
+        # four accumulators below were initialised inside that block only
+        # because that is where the code sat; they belong to the crawl, not to
+        # the preflight, so they are created here, next to their first use.
+        all_issues: list[Issue] = list(preflight.issues)
         all_pages: list[ParsedPage] = []
-        all_issues: list[Issue] = []
         favicon_emitted = False
         hsts_checked_hosts: set[str] = set()
 
-        # ── 2.5. HTTPS redirect check ─────────────────────────────────────
-        # If the site is HTTPS, verify that the HTTP version redirects to HTTPS.
-        if normalised_start.startswith("https://"):
-            http_url = "http://" + normalised_start[8:]
-            try:
-                http_result = await fetch_page(http_url, client)
-                # Item 2.1 — gate on a conclusive answer. `fetch_page` returns
-                # status_code=0 with `error` set on a failed request instead of
-                # raising (see FetchResult's docstring), so the `except` below
-                # could never fire for a timeout and status 0 reached the test
-                # as though it were an observation. It is not: on a failed
-                # request `final_url` is the http:// URL we asked for, echoed
-                # back, so `redirects_to_https` was False and the scan reported
-                # the heaviest site-root finding in the catalogue — impact 6 —
-                # about a redirect it had never seen. Three of the four
-                # HTTPS_REDIRECT_MISSING rows in the project database carry a
-                # `redirected_to` byte-identical to their `http_url`, which is
-                # that echo. `status_code` is now recorded either way, because
-                # without it those four rows cannot be told apart after the fact.
-                if http_result.status_code == 0:
-                    all_issues.append(make_issue(
-                        "HTTPS_REDIRECT_UNVERIFIED", normalised_start,
-                        extra={"http_url": http_url,
-                               "status_code": http_result.status_code,
-                               "error": http_result.error}))
-                else:
-                    redirects_to_https = (
-                        http_result.final_url is not None
-                        and http_result.final_url.startswith("https://")
-                    )
-                    if not redirects_to_https:
-                        all_issues.append(make_issue("HTTPS_REDIRECT_MISSING", normalised_start,
-                                                     extra={"http_url": http_url,
-                                                            "status_code": http_result.status_code,
-                                                            "redirected_to": http_result.final_url}))
-            except Exception:
-                # Unreachable in production: fetch_page is contracted not to let
-                # an exception out (tests/test_unfetchable_url_does_not_abort_crawl.py).
-                # It stays because respx raises AllMockedAssertionError — an
-                # AssertionError, which fetch_page does not catch — for an
-                # unmocked host, and dozens of engine tests mock only robots,
-                # sitemap and the homepage. Narrowing this would make those
-                # tests emit three site-root findings they never asked for.
-                pass
-
-        # ── 2.55. WWW canonicalization check ──────────────────────────────
-        parsed_start = urlparse(normalised_start)
-        host = parsed_start.netloc
-        if host.startswith("www."):
-            alt_host = host[4:]  # remove www.
-        else:
-            alt_host = "www." + host
-        alt_url = f"{parsed_start.scheme}://{alt_host}{parsed_start.path}"
-        try:
-            alt_result = await fetch_page(alt_url, client)
-            # If alt version returns 200 and doesn't redirect to the primary, flag it
-            if (alt_result.status_code == 200
-                and (not alt_result.final_url or urlparse(alt_result.final_url).netloc == alt_host)):
-                all_issues.append(make_issue("WWW_CANONICALIZATION", normalised_start,
-                    extra={"primary": normalised_start, "alternative": alt_url}))
-        except Exception:
-            pass  # alt version unreachable — that's fine, only one version exists
-
-        # ── 2.6. llms.txt check ───────────────────────────────────────────
-        # Check for /llms.txt and /llms-full.txt at the root (spec §2.1).
-        parsed_root = urlparse(normalised_start)
-        root_url = f"{parsed_root.scheme}://{parsed_root.netloc}"
-        try:
-            llms_txt_url = f"{root_url}/llms.txt"
-            llms_res = await fetch_page(llms_txt_url, client)
-            # Item 2.1 — `!= 200` treated every non-200 as "the file is not
-            # there", including a failed request (status 0) and a 400. Only two
-            # answers establish absence: 404 and 410. 2 of the 39
-            # LLMS_TXT_MISSING rows in the project database carry status 0.
-            if not _probe_is_conclusive(llms_res.status_code):
-                all_issues.append(make_issue("LLMS_TXT_UNVERIFIED", normalised_start,
-                                             extra={"expected_url": llms_txt_url,
-                                                    "status_code": llms_res.status_code,
-                                                    "error": llms_res.error}))
-            elif llms_res.status_code != 200:
-                all_issues.append(make_issue("LLMS_TXT_MISSING", normalised_start,
-                                           extra={"expected_url": llms_txt_url,
-                                                  "status_code": llms_res.status_code}))
-            else:
-                # Validity per https://llmstxt.org: an llms.txt is a Markdown
-                # file whose ONLY required element is the H1 project-title line
-                # ("# Name"). A '>' blockquote summary, detail text, '##' link
-                # sections, and the link count are all OPTIONAL — the spec sets
-                # no cap. So the only structural failure we flag is a body that
-                # is not a Markdown llms.txt at all: a soft-404 web page or a
-                # file with no H1 title. (Strip a leading UTF-8 BOM first —
-                # Yoast and other generators emit one before the '#'.)
-                body = (llms_res.text or llms_res.html or "").lstrip("﻿")
-                has_h1 = bool(re.search(r"^# \S", body, re.MULTILINE))
-                if not has_h1:
-                    issue = make_issue("LLMS_TXT_INVALID", normalised_start)
-                    issue.description = (
-                        "/llms.txt is not a valid llms.txt file: it has no "
-                        "'# Title' heading (see https://llmstxt.org). The URL "
-                        "may be returning a normal web page (soft 404) instead "
-                        "of a Markdown file."
-                    )
-                    all_issues.append(issue)
-        except Exception:
-            pass
-
-        # ── 2.7. AI bot access checks ─────────────────────────────────────
-        # Check robots.txt for AI crawler blocks, misconfiguration, and deprecated directives.
-        try:
-            from api.services.ai_readiness import check_ai_bot_access
-            ai_bot_issues = check_ai_bot_access(robots_data, normalised_start)
-            all_issues.extend(ai_bot_issues)
-        except Exception as e:
-            log.warning("ai_bot_check_error", extra={"error": str(e)})
-
-        # ── 2.8. ai.txt check (GEO.6.2) ─────────────────────────────────────
-        try:
-            ai_txt_url = f"{root_url}/ai.txt"
-            ai_txt_res = await fetch_page(ai_txt_url, client)
-            # Item 2.1 — same rule as llms.txt above. 2 of the 62
-            # AI_TXT_MISSING rows in the project database carry status 0, and
-            # one carries 400 — neither of which establishes that /ai.txt is
-            # absent.
-            if not _probe_is_conclusive(ai_txt_res.status_code):
-                all_issues.append(make_issue("AI_TXT_UNVERIFIED", normalised_start,
-                                             extra={"expected_url": ai_txt_url,
-                                                    "status_code": ai_txt_res.status_code,
-                                                    "error": ai_txt_res.error}))
-            elif ai_txt_res.status_code != 200:
-                all_issues.append(make_issue("AI_TXT_MISSING", normalised_start,
-                                             extra={"expected_url": ai_txt_url,
-                                                    "status_code": ai_txt_res.status_code}))
-        except Exception:
-            pass
-
-        # If no sitemap found, record that as an issue.
-        #
-        # This was hand-built rather than made with make_issue(), and so shipped
-        # with every scored field at the dataclass default: impact 0 against the
-        # registry's declared 2, effort 0 against 2, priority_rank 0 against 8,
-        # and an empty human_description where the catalogue says "No Sitemap".
-        # Two consequences, both measured:
-        #   * the health-score query filters `page_url IS NOT NULL`
-        #     (job_store_base.py), and page_url was None, so a missing sitemap
-        #     never moved the score at all;
-        #   * info_tier is derived from the STORED impact (api/models/issue.py),
-        #     and info_tier(0) is "low" where info_tier(2) is "medium" — so the
-        #     finding was hidden at info_detail="notable" purely because of how
-        #     the row was constructed.
-        # The sibling site-root checks a few lines above — HTTPS_REDIRECT_MISSING,
-        # LLMS_TXT_MISSING, AI_TXT_MISSING, WWW_CANONICALIZATION — all call
-        # make_issue() with the homepage URL. The correct contract was next door
-        # (P13); this one call site simply never adopted it.
-        #
-        # The description now comes from the catalogue, which is the documented
-        # source of truth and what docs/issue-codes.md publishes. The sitemap
-        # module's own wording is kept in `extra` so nothing is lost.
-        # Spec: §4.28 of docs/functional-specification.md
-        # Tests: tests/test_issue_construction_contract.py
-        if sitemap_result.missing_issue:
-            all_issues.append(make_issue(
-                "SITEMAP_MISSING", normalised_start,
-                extra={"detail": sitemap_result.missing_issue["message"]}))
 
         # ── 3. Crawl queue setup ──────────────────────────────────────────
         # Queue entries are (url, depth); homepage depth = 0, sitemap-seeded = None
