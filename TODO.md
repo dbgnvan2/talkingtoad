@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (11)
+## Adjacent — found while fixing, deliberately not swept in (12)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -504,6 +504,23 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   findings a small site gets, which is a behaviour change needing its own
   micro-spec, and because the honest interim is a disclosure that the checks
   were suppressed — the same shape as the rest of item 4.
+
+- [ ] **Two locations missing the same field are reported as one.** `_check_nap`
+  labels a node by its *type* string, not by any per-node identity, so two
+  `LocalBusiness` nodes on one page each missing its own `address` both come
+  back as the string `LocalBusiness.address`. Item 6's merge keys
+  `ENTITY_NAP_INCOMPLETE` on that string, so the row reads "1 identity field
+  absent" when two nodes lack it. Before item 6 the raw list was passed
+  through, so the same site listed `LocalBusiness.address` twice — a row that
+  looked duplicated but at least hinted at two. Neither says "two locations,
+  both missing an address". The cause is the node label, not the merge: a key
+  cannot distinguish nodes the labeller never distinguished. Found by
+  re-checking the item 6 gate's Q3, which answered this question with a test
+  name that does not exist (`test_dedupe_key_is_per_node`) and a mechanism that
+  is not the code's. Not fixed in the item 6 batch, because the gate that
+  approved it never saw a fix, and giving `_check_nap` a per-node identity
+  changes what every `ENTITY_NAP_INCOMPLETE` row says — a behaviour change
+  needing its own micro-spec.
 
 ## Parked — needs a decision, not a fix (9)
 
