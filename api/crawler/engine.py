@@ -33,6 +33,7 @@ from api.crawler.issue_checker import (
     check_page,
     check_url_structure,
     collapse_per_target_occurrences,
+    is_comparable_content,
     issue_for_status,
     issues_for_redirect,
     make_issue,
@@ -1760,7 +1761,34 @@ async def run_crawl(
         # (P31): single-page mode, a content-type partial scan, and the
         # max_pages budget. Cancellation returns earlier and never reaches this
         # line; a crawl that raised is recorded by the router's failure path.
-        html_pages = [p for p in all_pages if p.title is not None or p.meta_description is not None or p.h1_tags]
+        # An error page is not content, and this list is the whole
+        # content-assessment population: the cross-page duplicate pass (7
+        # below), citation-source accessibility (7b), the JS-render checks (7c)
+        # and the orphan-coverage count all read it.
+        #
+        # The per-page HTML branch has always skipped its checks on >=400
+        # ("they are error pages, not real content", ~line 913) and the asset
+        # branch got the same guard in D1 — but the page was appended to
+        # `all_pages` 47 lines BEFORE that decision, so it still entered every
+        # cross-page comparison. A themed 404 carries a title, a meta
+        # description and an H1, so it satisfied the filter below and was
+        # compared against the real pages: seven dead internal links produced
+        # seven BROKEN_LINK_404 *plus* seven invented TITLE_DUPLICATE whose
+        # `duplicate_urls` cited the six other nonexistent URLs. Measured
+        # before the fix: 158 TITLE_DUPLICATE rows on 4xx pages across 29 jobs
+        # in the project database.
+        #
+        # `all_pages` is unchanged — the page WAS crawled, it is stored, and
+        # its status is reported. Only content assessment is withheld. The
+        # links it carries still reach the link graph via `link_source_pages`
+        # below, so excluding it cannot manufacture an orphan.
+        # Spec: §4.27 of docs/functional-specification.md
+        # Tests: tests/test_error_pages_are_not_content.py
+        html_pages = [
+            p for p in all_pages
+            if (p.title is not None or p.meta_description is not None or p.h1_tags)
+            and is_comparable_content(p)
+        ]
         if settings.single_page:
             # No sitemap seeding and no link following: one page, no graph.
             orphan_status = "skipped_single_page"

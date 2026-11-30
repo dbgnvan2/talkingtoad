@@ -52,6 +52,26 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 _MERSENNE_PRIME = (1 << 61) - 1
 
 
+def is_comparable_content(page: ParsedPage) -> bool:
+    """True when this page's CONTENT may be assessed against other pages.
+
+    An error page is not content. A themed 404 carries a title, a meta
+    description and an H1, so it satisfies every "looks like a real page"
+    filter the crawler applies — and then gets compared against the real
+    pages, which is how one dead internal link turned into a duplicate-content
+    finding on seven nonexistent URLs.
+
+    This is the ONE definition of that rule. The engine filters its
+    content-assessment population with it (api/crawler/engine.py, the
+    ``html_pages`` list), and ``check_cross_page`` applies it again to whatever
+    it is handed, so no caller can bypass it — the per-page HTML branch had
+    this guard from the start and the cross-page pass simply never received it.
+
+    Spec: §4.27 of docs/functional-specification.md
+    """
+    return page.status_code < 400
+
+
 def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
                      link_graph_complete: bool = True,
                      link_source_pages: list[ParsedPage] | None = None) -> list[Issue]:
@@ -83,9 +103,23 @@ def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
             manufactures orphans on an otherwise complete crawl. Candidates are
             still drawn from *pages* — only the links come from here.
 
+    Error pages (>=400) are dropped from *pages* on entry — see
+    :func:`is_comparable_content`. They are NOT dropped from
+    *link_source_pages*: a 404 page's nav anchors are real anchors, and
+    removing them from the link graph would manufacture orphans.
+
     Returns a flat list of issues (one per affected URL, not per pair).
     """
     issues: list[Issue] = []
+
+    # The link graph is resolved BEFORE the content filter, so an error page
+    # still contributes the links it carries while contributing no content.
+    if link_source_pages is None:
+        link_source_pages = list(pages)
+    # One filter, covering every check below — duplicates, near-duplicates,
+    # orphans and the entity checks alike. Applied here rather than only in the
+    # engine so that a direct caller cannot reintroduce the defect.
+    pages = [p for p in pages if is_comparable_content(p)]
 
     # Build lookup maps — skip redirect pages (3xx status or has redirect_url).
     # The grouping key is .casefold()ed so semantically-identical titles
@@ -194,9 +228,9 @@ def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
     # yields zero orphans, which every surface renders as a clean bill of
     # health unless it is told otherwise.
     if link_graph_complete:
-        issues.extend(_check_orphan_pages(
-            pages, start_url,
-            link_source_pages if link_source_pages is not None else pages))
+        # link_source_pages was resolved on entry, before the content filter,
+        # so it still carries the error pages' anchors.
+        issues.extend(_check_orphan_pages(pages, start_url, link_source_pages))
 
     # ── "Search Everywhere" GEO — brand-entity + body-uniqueness (P1) ────────
     # Only non-redirect pages participate (same filter as duplicate detection).

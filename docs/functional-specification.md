@@ -2605,6 +2605,75 @@ The adversarial one is `test_total_media_is_not_the_orphan_count`: the defect's
 signature is `total == count`, which a fixture of 7 orphans in a 7-item library
 cannot tell apart from a correct answer, so the fixture is 400 and 7.
 
+### 4.27 An error page is not content (Phase 8 item 1, 2026-11-29)
+
+A page that answered 4xx or 5xx was fed into the cross-page duplicate checks and
+compared against the site's real pages.
+
+The intent was never in doubt. `engine.py` states it at the HTML branch — *"Skip
+SEO checks on 4xx/5xx pages — they are error pages, not real content"* — and
+that line sits **47 lines after** the `all_pages.append(page)` that put the page
+into the comparison population. A themed 404 carries a title, a meta description
+and an H1, so it satisfied the `title is not None or meta_description is not
+None or h1_tags` filter and entered the duplicate grouping like any other page.
+
+Seven dead internal links therefore produced, for that one defect:
+
+```
+BROKEN_LINK_404      x 7
+TITLE_DUPLICATE      x 7   <- invented
+META_DESC_DUPLICATE  x 7   <- invented
+CANONICAL_MISSING    x 7   <- invented
+```
+
+with `duplicate_urls` on each row citing the six other nonexistent URLs as the
+pages it duplicates. **Measured in the project database before the fix: 158
+`TITLE_DUPLICATE` rows sitting on a page the crawl itself recorded as 4xx, across
+29 jobs.** `META_DESC_DUPLICATE` and `CANONICAL_MISSING` reproduce in a live
+crawl but had no stored rows, so the realised exposure was the title duplicates.
+
+**The same fix was already one layer down.** The asset branch received it in D1:
+*"ten broken `<img>` tags returning the same error page would hash identically
+and fabricate `IMG_DUPLICATE_CONTENT` on nine of them"*. The page-level
+duplicate checks never did — one rule, two implementations, and the wrong one
+shipped (P13).
+
+**One definition, two call sites.** `is_comparable_content(page)` in
+`api/crawler/checkers/cross_page.py` is the only statement of the rule. The
+engine filters its content-assessment population with it — the `html_pages`
+list, which feeds the cross-page pass, citation-source accessibility, the
+JS-render checks and the orphan-coverage count — and `check_cross_page` applies
+it again to whatever it is handed, so a direct caller cannot reintroduce the
+defect.
+
+One consequence is deliberate: `orphan_detection.pages_analysed` is
+`len(html_pages)`, so it no longer counts error pages. That field already
+documented itself as "the population the check actually reasons over", and an
+error page contributes no images and no content to reason over, so the
+disclosure the Orphaned Images tab renders from it became narrower and truer in
+the same change.
+
+**What is withheld is assessment, not the page.** `all_pages` is unchanged: the
+URL was reached, the row is stored, and `BROKEN_LINK_404` still reports what it
+answered. Nor are the error page's anchors dropped — `link_source_pages` is
+resolved *before* the content filter, because a 404 page's nav is real markup
+and removing it from the link graph would manufacture an `ORPHAN_PAGE` on every
+page reachable only through it. That would trade one false positive for another.
+
+> **A page that failed is evidence about that URL, not evidence about the site.**
+> Every check that compares pages to each other, or reasons about what the site
+> contains, draws from pages that answered.
+
+→ `tests/test_error_pages_are_not_content.py` (9 cases), all driving `run_crawl`
+rather than the checker directly — the defect survived a 5946-test suite because
+every cross-page fixture in it is status 200. Two adversarial partners, because
+the cheap way to pass the headline test is to stop reporting duplicates:
+`TestRealDuplicatesAreStillReported` (two live pages sharing a title still
+report it) and `TestWithholdingAssessmentDoesNotManufactureAnOrphan` (a page
+linked only from the 404 page is still not an orphan). Mutating
+`is_comparable_content` to `return True` turns 4 of the 9 red and leaves both
+partners green.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (3)
+## Adjacent — found while fixing, deliberately not swept in (4)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -371,6 +371,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   around line 3690). `json` became redundant when Phase 4.1 added it at module scope;
   `urlparse` already was. `Path` in the same block is *not* redundant — the module binds
   `Path as _PathLib` — which is why the block is left whole rather than half-cleaned.
+
+- [ ] **The two branches file `BROKEN_LINK_*` against different pages.** For an internal
+  HTML 4xx/5xx, `engine.py` leaves `page_url` as the dead URL and puts the linking pages
+  in `extra.sources`. The asset branch, a few lines above, does the opposite: it sets
+  `broken.page_url = all_sources[0]`. Both are defensible — the finding is *about* the
+  dead URL, but it is *actionable* on the page carrying the anchor — and the dashboard
+  therefore groups broken internal pages and broken internal assets under different page
+  rows for the same kind of defect. Found while writing
+  `tests/test_error_pages_are_not_content.py` (Phase 8 item 1): the test initially asserted
+  the asset branch's behaviour for both. Deciding which is right changes how findings are
+  grouped on screen, which CLAUDE.md reserves for the owner, so it is logged rather than
+  picked.
 
 - [ ] **`create_job`'s INSERT is a fixed column list, and silently drops nine model fields**
   (`api/services/sqlite_store.py`). A `CrawlJob` constructed with `phase`, `orphan_detection`,

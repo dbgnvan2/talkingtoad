@@ -50,7 +50,10 @@ from api.crawler.checkers.registry import (  # noqa: F401
     _sig_words,
     _titles_mismatch,
 )
-from api.crawler.checkers.cross_page import check_cross_page  # noqa: F401
+from api.crawler.checkers.cross_page import (  # noqa: F401
+    check_cross_page,
+    is_comparable_content,
+)
 from api.crawler.checkers.images import check_asset  # noqa: F401
 from api.crawler.checkers.url_structure import check_url_structure  # noqa: F401
 from api.crawler.checkers.crawlability import (  # noqa: F401
