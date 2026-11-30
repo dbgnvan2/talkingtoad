@@ -2548,5 +2548,65 @@
     "how_it_can_mislead": "Evidence tier: Established. Google publishes that it picks one canonical address when several serve the same content, and this check confirms the situation directly by fetching the other version once. It does not read the rel=\"canonical\" tag, so a site that serves both versions but names one as canonical in its pages — which usually resolves the problem — is still flagged: that is the main false positive. If the other version cannot be reached during the scan the check stays silent, so an absent finding is not proof. A correct-looking-but-wrong result is this being reported on a site that already handles the split correctly with canonical tags.",
     "fix": "This one needs your developer or host. Choose one version as the real address and ask for a permanent (301) redirect from the other — most hosting panels have a \"Primary domain\" or redirect setting, and Cloudflare does it with a rule. Use the chosen version consistently in your own links and printed materials.",
     "confidence": "Established"
+  },
+  "HTTPS_REDIRECT_UNVERIFIED": {
+    "category": "security",
+    "severity": "info",
+    "title": "HTTPS redirect could not be checked",
+    "mission_impact": "We do not know whether someone typing your address without 'https' lands safely on the secure version, because the check itself did not complete.",
+    "definition": "To test this, TalkingToad asks for the http:// version of your address and watches where it ends up. This time that request got no answer at all — it timed out, the name did not resolve, the connection failed, or it bounced in a redirect loop. So the test ran but produced no result. This note records that gap. It is not a report that the redirect is missing; that is a separate finding, and you have not been given it.",
+    "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: without it, a failed probe used to be recorded as a missing redirect — a warning heavy enough to sit near the top of the fix list — and the owner was sent to fix a redirect that already worked.",
+    "good_vs_bad": {
+      "good": "A re-run completes the check and reports nothing, meaning http:// does redirect to https:// as it should.",
+      "bad": "Every re-run fails the same way, which can mean the http:// port is closed or firewalled — worth asking your host about, since visitors who omit 'https' may get nothing at all."
+    },
+    "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own request, not your server: this says with certainty that we got no answer, and nothing whatsoever about whether the redirect exists. The correct-looking-but-wrong reading is to treat this note as the redirect problem itself and go reconfigure a working redirect. The reverse mistake is the quieter one — a site that genuinely fails to redirect looks identical to us when the probe fails, so a real fault can hide behind this note and is not flagged. Only a scan that completes can tell the two apart.",
+    "fix": "Re-run the scan. If the check keeps failing, type your address with http:// in a browser and confirm it lands on the https:// version; if it does not, that is a real problem to raise with whoever runs your hosting.",
+    "confidence": "Measured"
+  },
+  "LLMS_TXT_UNVERIFIED": {
+    "category": "ai_readiness",
+    "severity": "info",
+    "title": "llms.txt could not be checked",
+    "mission_impact": "We cannot tell you whether you have an llms.txt file, because the request for it got no answer — so treat this as unknown, not as settled either way.",
+    "definition": "TalkingToad asks for yoursite.com/llms.txt and reads what comes back. This time nothing came back: no HTTP response at all, whether through a timeout, a connection failure, or a redirect loop. The old behaviour compared the response code against 200 and so counted a failed request as a 404, reporting the file absent on the strength of no evidence. This note is what that case produces now.",
+    "impact": "Nothing is known to be wrong, and this costs your health score nothing. What it buys you is that one of your AI-readiness checks is openly marked incomplete rather than silently passing, so the panel is not quietly claiming a coverage it does not have.",
+    "good_vs_bad": {
+      "good": "A re-run completes and tells you plainly whether /llms.txt is there.",
+      "bad": "Repeated runs fail the same way, which usually points at the site rejecting or dropping requests for files at the root."
+    },
+    "how_it_can_mislead": "Evidence tier: Established. The one thing established here is that our request got no answer; it is certain about that and silent about your site. The correct-looking-but-wrong reading is to treat this note as the missing-file finding and go create the file; you have not been told you need one. The reverse mistake matters more: a site that genuinely has no such file looks identical to us when the request fails, so a real absence can hide behind this note and is not flagged. Only a scan that completes can tell the two apart. Note also that the tier shown is the highest this panel's scale offers rather than a claim about llms.txt itself, which remains a proposal no engine has committed to reading.",
+    "fix": "Re-run the scan. Nothing needs changing on your site because of this note on its own.",
+    "confidence": "Established"
+  },
+  "AI_TXT_UNVERIFIED": {
+    "category": "ai_readiness",
+    "severity": "info",
+    "title": "ai.txt could not be checked",
+    "mission_impact": "We cannot tell you whether you have an ai.txt file, because the request for it got no answer — so treat this as unknown, not as settled either way.",
+    "definition": "TalkingToad asks for yoursite.com/ai.txt and reads what comes back. This time nothing came back: no HTTP response at all. The old behaviour compared the response code against 200, so a failed request was counted as the file being absent and reported as such.",
+    "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that the check is marked incomplete instead of passing silently.",
+    "good_vs_bad": {
+      "good": "A re-run completes and tells you plainly whether /ai.txt is there.",
+      "bad": "Repeated runs fail the same way, which usually points at the site rejecting or dropping requests for files at the root."
+    },
+    "how_it_can_mislead": "Evidence tier: Established. The one thing established here is that our request got no answer; it is certain about that and silent about your site. The correct-looking-but-wrong reading is to treat this note as the missing-file finding and go create the file; you have not been told you need one. The reverse mistake matters more: a site that genuinely has no such file looks identical to us when the request fails, so a real absence can hide behind this note and is not flagged. Only a scan that completes can tell the two apart. ai.txt is in any case one of several competing proposals that no major engine has adopted, so even a confirmed absence would be an option rather than a defect.",
+    "fix": "Re-run the scan. Nothing needs changing on your site because of this note on its own.",
+    "confidence": "Established"
+  },
+  "BROKEN_LINK_4XX": {
+    "category": "broken_link",
+    "severity": "info",
+    "title": "Link refused by the destination",
+    "mission_impact": "Someone clicking this link does not reach the page — a funder's application form, a referral partner, a resource you recommend.",
+    "definition": "The destination answered our request with a 4xx error that is not a 404 or a 410. A 400 means the address as written is malformed; a 409 or 412 means the server rejected the request's conditions; a 402 means payment is required. In every case the server understood what was asked and declined to serve it. Statuses that mean 'we will not answer a robot' — 401, 403, 429 and their relatives — are reported separately as unverified links, because those often work fine for a person.",
+    "impact": "Broken outbound links are not a ranking factor, which is why this is scored low. The cost is to the reader: a nonprofit site's outbound links are usually the ones that matter most — the grant portal, the partner agency, the registration form — and a visitor who hits a refusal rarely comes back to try a second route.",
+    "good_vs_bad": {
+      "good": "The link to your funder's application form opens the form.",
+      "bad": "It returns a 400 because the address picked up a stray space or a doubled 'https://' when it was pasted in."
+    },
+    "how_it_can_mislead": "Evidence tier: Established. The status itself is certain — the server sent it — but it describes our request, and a destination can treat an automated request differently from a browser. The main false positive is a server that answers 4xx to anything without a full set of browser headers while serving people normally; we retry with GET when the status suggests the method was the problem, but not every such server says so. The correct-looking-but-wrong reading is the reverse: assuming every 4xx here is the destination's fault when the commonest cause by far is a typo on your own page.",
+    "fix": "Click the link. If it loads for you, the destination is probably refusing automated requests and nothing needs changing. If it does not, check the address character by character — most of these are a malformed URL — and either correct it or remove the link.",
+    "confidence": "Established"
   }
 }

@@ -66,13 +66,24 @@ class TestTierDefinition:
         for impact in range(0, 11):
             assert (info_tier(impact) is None) == (severity_from_impact(impact) != "info"), impact
 
-    def test_counts_snapshot_9_61_53(self):
-        """A recalibration that crosses a tier boundary must be a visible diff."""
+    def test_counts_snapshot(self):
+        """A recalibration that crosses a tier boundary must be a visible diff.
+
+        The numbers used to be in the test's NAME (``..._9_61_53``), so every
+        legitimate change renamed a test as well as editing it, and a stale name
+        outlived two edits. They belong in the assertion, which is where a
+        reader looks.
+        """
         counts = {"high": 0, "medium": 0, "low": 0}
         for code, spec in _CATALOGUE.items():
             if spec.severity == "info":
                 counts[info_tier(derive_impact(code))] += 1
-        assert counts == {"high": 9, "medium": 61, "low": 53}, counts
+        # 2026-11-29, Phase 8 item 2 registered four codes:
+        #   low  53 -> 56  the three *_UNVERIFIED probes, all impact 0, which
+        #                  is the bottom of the low tier by definition
+        #   med  61 -> 62  BROKEN_LINK_4XX at impact 2, scored with
+        #                  BROKEN_LINK_404 rather than with 5XX
+        assert counts == {"high": 9, "medium": 62, "low": 56}, counts
 
     def test_thresholds_are_the_documented_values(self):
         assert INFO_TIER_HIGH_MIN_IMPACT == 3

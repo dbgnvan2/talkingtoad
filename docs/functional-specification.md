@@ -368,7 +368,7 @@ High-level inventory. Each row maps to detailed sections later.
 |---|---|---|---|
 | Async crawl engine | Crawls up to 500 pages with rate limiting + robots.txt respect | ✅ Shipped | §4 |
 | Scan content-type scoping | Partial scan by Pages / Posts / category / Custom Post Types via REST or typed sitemaps | ✅ Shipped | §4.9 |
-| 170 issue codes | 170 SEO and AI-readiness issue checks | ✅ Shipped | §4 |
+| 174 issue codes | 174 SEO and AI-readiness issue checks | ✅ Shipped | §4 |
 | Cross-page duplicate detection | Title / meta / title+meta duplicates across pages | ✅ Shipped | §4 |
 | Confidence labelling | All 60 AI-readiness codes labelled Established/Reasonable-proxy/Heuristic | ✅ Shipped | §4.6 |
 | GSC OAuth integration | OAuth flow to pull performance metrics (clicks/impressions) | ✅ Shipped | §4.8 |
@@ -421,7 +421,7 @@ High-level inventory. Each row maps to detailed sections later.
 
 ## 4. Audit capabilities
 
-The crawler emits **170 distinct issue codes** organised into 13
+The crawler emits **174 distinct issue codes** organised into 13
 categories. Each code has: impact (0–10), effort (0–5), fixability
 (`wp_fixable` / `content_edit` / `developer_needed`), and a confidence label.
 
@@ -545,7 +545,7 @@ deploy gate; monotonicity is preserved (`test_agent_score_monotonic_non_increasi
 
 ### 4.0.2 Info tiers and the `info_detail` scan setting (2026-09-01)
 
-123 of the 170 catalogue codes are `info` (72%), and the band is not flat: severity is
+127 of the 174 catalogue codes are `info` (73%), and the band is not flat: severity is
 derived from impact (`severity_from_impact`: ≥8 critical · 4–7 warning · ≤3 info), and the
 info band spans impact 0–3. The owner asked for the info codes to be graded and for a scan
 to choose how much info it shows — **and for that choice to move the health score**.
@@ -1497,14 +1497,14 @@ bound in bytes. On the reference site the pass measures 32 of 34 images for
 independent probe identified.
 → `tests/test_image_dimensions.py`, § IM1 above.
 
-**V1 — every scored code declares what it rests on.** TalkingToad scores 170
+**V1 — every scored code declares what it rests on.** TalkingToad scores 174
 codes and stated all of them in one voice, so a user could not tell a finding
 backed by a W3C success criterion from one resting on a number we chose. Worse,
 several checks cite a real source for the *subject* while firing on a
 *threshold* that source does not publish: Google documents the title link and
 publishes no length limit, so our 60 characters read as Google's rule.
 
-`api/crawler/checkers/data/authority.yaml` now records, for each of the 170
+`api/crawler/checkers/data/authority.yaml` now records, for each of the 174
 codes, one of three bases:
 
 | Basis | Meaning | Required fields | Count |
@@ -1865,7 +1865,7 @@ operator cares about. Three properties define it:
    two things depending on whether a column is NULL is how the two get confused
    and a presentational filter starts moving someone's grade.
 3. **It always declares what it removed.** Every filtered response carries
-   `filtered: {domain, hidden, by_rule}`. **123 of the 170 catalogue codes are
+   `filtered: {domain, hidden, by_rule}`. **127 of the 174 catalogue codes are
    `info`**, so the severity rule hides roughly 72% of findings — a list that
    simply came back shorter would read as a cleaner site (P31/P24).
 
@@ -1898,7 +1898,7 @@ A filtered report **says so**. `filter_caveat_note()` renders one sentence into
 the PDF's *Limits reached during this crawl* section and cell `D6` of the Excel
 Summary sheet, naming each rule and its count. That is provenance, not different
 content: the person who opens a forwarded report is usually not the operator who
-set the filter, and with 123 of 170 codes at `info` a filtered report can omit
+set the filter, and with 127 of 174 codes at `info` a filtered report can omit
 most findings while looking complete. The note is absent when nothing was
 hidden, so it stays a signal.
 
@@ -2061,7 +2061,7 @@ broken config fails loudly rather than silently defaulting (P2).
 
 TalkingToad's readers are nonprofit staff. A flagged code with a one-line tooltip teaches
 nothing; a code with a short, honest explanation turns the tool into a coach. This is the V4
-plan (`PLAN-V4.0.md`) delivered for all 170 codes.
+plan (`PLAN-V4.0.md`) delivered for all 174 codes.
 
 **One authored source.** `frontend/src/data/issueHelp.json` holds every explanation;
 `issueHelp.js` is a thin loader with unchanged exports; `api/services/issue_help_data.py` is
@@ -2835,6 +2835,200 @@ sample — the test-design failure that let the defect ship. The headline case
 asserts the group counts sum to the total the response reports; mutating the
 panel back to `limit: 100` turns 3 of the 8 red.
 
+### 4.32 A probe that got no answer is not a finding about the site (Phase 8 item 2.1, 2026-11-29)
+
+`fetch_page` returns `status_code=0` with `error` set when a request fails,
+rather than raising — the `FetchResult` docstring says so, and
+`tests/test_crawl_engine.py::test_fetch_returns_error_on_network_failure` pins
+it. The three site-root probes in `run_crawl` were each wrapped in
+`except Exception: pass`, so the handler could never fire for a timeout, and 0
+flowed into conditions written for a real HTTP status.
+
+Measured on a healthy mocked site with one probe failing:
+
+| probe | before | the finding's weight |
+|---|---|---|
+| HTTP root times out | `HTTPS_REDIRECT_MISSING`, `redirected_to` = the http:// URL we asked for | impact 6, effort 2 — priority_rank 48, the heaviest site-root finding in the catalogue |
+| `/llms.txt` times out | `LLMS_TXT_MISSING`, `status_code: 0` | impact 1 |
+| `/ai.txt` times out | `AI_TXT_MISSING`, `status_code: 0` | impact 1 |
+
+The HTTPS case is the one that reaches a reader: it told the owner to configure
+a redirect that already worked, near the top of the fix list. On a failed
+request `final_url` is the URL we asked for, echoed back, so
+`redirects_to_https` was False for want of an answer rather than because of one.
+
+The project database agrees. Of 39 `LLMS_TXT_MISSING` rows, 2 carry
+`status_code: 0`; of 62 `AI_TXT_MISSING` rows, 2 carry 0 and one carries 400. Of
+the four `HTTPS_REDIRECT_MISSING` rows, the three that carry evidence all have a
+`redirected_to` byte-identical to their `http_url` — the echo — and **none
+carries a status at all**, so those rows could not be told apart after the fact.
+
+The adjacent WWW canonicalization check is the contrast that shows this was not
+deliberate: it gates on `status_code == 200` and stays silent on a timeout.
+
+**Behaviour.** Each probe gates on a conclusive answer, and a non-answer is
+recorded as a note rather than a defect:
+
+- **The file probes** (`/llms.txt`, `/ai.txt`) ask "does this file exist?", and
+  that question has exactly two answers: a 2xx (it does) or a 404/410 (it does
+  not — RFC 9110 §15.5.5 and §15.5.11). Everything else, 0 included, is
+  inconclusive: a 403 is a refusal, a 500 is the server failing, a 400 is our
+  request being rejected. The rule is `engine._probe_is_conclusive`, and the
+  statuses that establish absence are `engine._PROBE_ABSENT_STATUSES`.
+- **The HTTPS redirect probe** asks a different question — did this address
+  redirect? — and gates on `status_code != 0`, because any real HTTP answer
+  carries an observed `final_url` and a failed request carries none. A 500 from
+  the http root is an answer: it did not redirect, and we saw that it did not.
+- `HTTPS_REDIRECT_MISSING` now records the `status_code` it observed, closing
+  the auditability gap the four database rows exposed.
+
+**Three new codes**, each in its probe's own category so the reader finds the
+note where the check they expected would have been, all at impact 0 (effort
+bucket `none`), because a non-answer must not move the health score in either
+direction — replacing a false defect with a cheap defect is not a fix:
+
+| code | category | scope |
+|---|---|---|
+| `HTTPS_REDIRECT_UNVERIFIED` | security | site |
+| `LLMS_TXT_UNVERIFIED` | ai_readiness | page |
+| `AI_TXT_UNVERIFIED` | ai_readiness | page |
+
+All three carry `needs_full_crawl=True`, matching their siblings: the probes run
+only in `run_crawl`, so a single-page scan declares them in `checks_not_run`.
+
+**A known inconsistency, recorded rather than worked around.** The tier these
+codes publish is not uniform. A non-ai_readiness code takes its confidence label
+from its authority basis, so `HTTPS_REDIRECT_UNVERIFIED` reads "Measured"
+(basis: observation) — the aptest label of the three. An ai_readiness code takes
+its label from `_CALIBRATION` instead, and the impact matrix's keys are the three
+inference tiers, so "Measured" is unreachable and the two file-probe codes
+publish "Established". Reaching it would mean setting `measured=True`, which in
+that table means the Aggarwal measured-effect lane and nothing else. Logged in
+`TODO.md`.
+
+**The `except Exception: pass` blocks stay.** They are unreachable in production
+— `fetch_page` is contracted not to let an exception out — but respx raises
+`AllMockedAssertionError`, an `AssertionError` that `fetch_page` does not catch,
+for an unmocked host, and dozens of engine tests mock only robots.txt,
+sitemap.xml and the homepage. Narrowing them would make those tests emit three
+site-root findings they never asked for. Each now carries a comment saying so,
+and `tests/test_probe_non_answer_is_not_a_verdict.py` registers every probe URL
+for the same reason: an unregistered URL reads as "no finding" and would make a
+broken probe look fixed.
+
+**Tests.** `tests/test_probe_non_answer_is_not_a_verdict.py` — 50 cases. The
+control is written first (a well-configured site root produces nothing, so a
+fixture error cannot pass the rest). Then: a timing-out and a redirect-looping
+HTTP root; every inconclusive status against both file probes; 404 and 410 still
+reported as missing on both; a soft-404 body still reported invalid; the
+conclusiveness rule swept over the status space in both directions, including
+the two weaker fixes a reader reaches for first (`status != 0`, and 2xx-only);
+all three probes failing at once; and one failing probe not silencing the next.
+Mutation-tested: reverting the HTTPS gate, weakening the rule either way, and
+dropping the status from the evidence each turn the headline tests red while the
+controls stay green.
+
+### 4.33 A method refusal is not a verdict about the destination (Phase 8 item 2.2, 2026-11-29)
+
+`_check_external_link` issued a HEAD and retried with GET on 405 alone.
+Measured against a destination that always answers 200 to GET:
+
+```
+HEAD 405 -> 200 (fallback used)    HEAD 404 -> 404 (no fallback)
+HEAD 501 -> 501 (no fallback)      HEAD 500 -> 500 (no fallback)
+full crawl: HEAD 501 -> BROKEN_LINK_5XX ; HEAD 404 -> BROKEN_LINK_404
+```
+
+501 is the status that mattered. RFC 9110 §15.6.2 defines it as the server not
+implementing the method, so the clearest possible "use GET instead" produced a
+broken-link finding the owner acts on by editing a working link out of a page —
+from the same destination that returned a correct 200 when it happened to say
+405 instead.
+
+**Behaviour.** The retry fires on `links.METHOD_REFUSED_STATUSES` —
+`{405, 406, 415, 501}`. 405 and 501 are about the method; 406 and 415 are
+content-negotiation refusals a GET with different headers can get past. If the
+GET retry is refused too, the destination is reported as unverified rather than
+broken: we never learned anything about it, and filing BROKEN_LINK_5XX for a 501
+that survived a retry would be the original defect wearing a retry.
+
+### 4.34 No external-link status is silently reported as working (Phase 8 item 2.3, 2026-11-29)
+
+`issue_for_status` routes 404, 410, 503 and the 5xx range, and returns `None` for
+everything else — so every 4xx outside `{404, 410}` that the engine's earlier
+branches did not catch produced no finding and no `links` row.
+`external_links_checked` is incremented either way, so the scan asserted the
+link had been checked and was fine. Proven end-to-end, all HTTP mocked:
+
+```
+404 -> BROKEN_LINK_404        403 -> EXTERNAL_LINK_SKIPPED
+410 -> BROKEN_LINK_410        429 -> EXTERNAL_LINK_SKIPPED
+400, 402, 405, 406, 407, 408, 409, 415, 451 -> no finding, no links-table row
+```
+
+The full silent set was every 4xx outside `{404, 410, 401, 403, 429}`.
+
+**And the decision had two implementations.** `api/routers/crawl.py` runs its own
+external-link pass for `/scan-page` and the rescan button, with no unverifiable
+branch and no 429 branch at all — it called `issue_for_status` directly. So a
+rescan reported *nothing* for an external 401, 403, 429 or 999 while a full crawl
+of the same page reported `EXTERNAL_LINK_SKIPPED`: one link, two answers,
+depending on which button the reader pressed.
+
+**Behaviour.** One function, `links.external_link_issue`, is the only place an
+external link's final status becomes a finding or does not, and both paths call
+it. `issue_for_status` is left alone deliberately: it answers a different
+question — "is the page I just fetched an error page?" — and four other call
+sites depend on its answer, including `page_unreadable` in the scan router,
+computed as `not err_issues`. Widening it would make a 451 page read as readable
+content and undo Phase 8 item 1.
+
+| status | outcome | why |
+|---|---|---|
+| < 400 | nothing | a real answer, and not an error |
+| 404, 410 | `BROKEN_LINK_404` / `_410` | the target is named absent |
+| `EXTERNAL_UNVERIFIABLE_STATUSES` | `EXTERNAL_LINK_SKIPPED`, impact 0 | the refusal is about us, not the target |
+| 500–599 | `BROKEN_LINK_5XX` / `_503` | unchanged |
+| remaining 4xx | `BROKEN_LINK_4XX` (new) | a visitor clicking this does not get the page |
+| 0 | nothing | left to the engine's timeout branch, which has the error text |
+
+`EXTERNAL_UNVERIFIABLE_STATUSES` is `{401, 403, 407, 408, 429, 451, 503, 999}`
+plus `METHOD_REFUSED_STATUSES`. It replaces `engine._UNVERIFIABLE_STATUSES`,
+which held four of those and lived in a second module from the routing that
+needed it. New members: **407**, a proxy demanding credentials from us, nothing
+to do with the link; **408**, the server timing out waiting for our request —
+the same family as 429 and 503, and retryable rather than terminal (P1); **451**,
+withheld for legal reasons, which is region-specific by definition, so silence
+asserts "works for everyone" and that is exactly the claim the status denies.
+404 and 410 stay out: a deleted page is a definite answer even from a host that
+blocks us, and calling it unverified would drop it to impact 0.
+
+**`BROKEN_LINK_4XX`** is scored `(2, 2)` — with `BROKEN_LINK_404`, not with
+`5XX`: both are a definite refusal of the page, where a 5xx may be a server
+having a bad minute. Broken outbound links are not a ranking factor, which is
+why the impact is low; the cost is to the reader, and a nonprofit's outbound
+links are usually the ones that matter most.
+
+The engine's `else` arm replaces the routing function's `extra` with
+`_broken_link_extra(...)`, so the status is put back after that assignment. It
+matters most for the two codes that do not carry the status in their name: in
+the project database 120 of 500 `BROKEN_LINK_404` rows and 287 of 301
+`BROKEN_LINK_5XX` rows have no `extra` at all, so a finding said a link was
+refused and declined to say how.
+
+**Tests.** `tests/test_external_link_status_is_never_silent.py` — 119 cases. The
+class guard is `test_no_error_status_anywhere_in_the_range_routes_to_nothing`,
+which sweeps 400–451, 460, 499, 500, 503, 520, 599 and 999 against the rule
+itself: every behavioural case names a status somebody thought of, and that one
+covers the space. Its mirror asserts a 2xx/3xx still routes to nothing, so a
+rule that emits for everything is not mistaken for a fix. `TestBothPathsAgree`
+drives the real `/scan-page` handler and the full crawl over the same statuses
+and asserts the same code from both — without it this fix would have landed on
+one path and left the other contradicting it. Mutation-tested: reverting the GET
+retry to 405, dropping the 4xx arm, shrinking the unverifiable set back to four,
+restoring the router's `issue_for_status` call, and removing 404's exemption from
+the unverifiable override each turn tests red.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.
@@ -3045,7 +3239,8 @@ server did not send (LEARNINGS P27).
 >
 > **Every catalogue `severity` literal is pinned to `severity_from_impact(derive_impact(code))`.**
 > `make_issue` derives severity at runtime, and the existing parity test pins the *frontend* help
-> entry, so 169 of 170 stored literals were unchecked and a drifted one would have been silent.
+> entry, so all but one of the stored literals (169 of the 170 codes there were
+> at the time) were unchecked and a drifted one would have been silent.
 >
 > **The image dimension pass's measurable floor is asserted as arithmetic**, not by a clock:
 > `CONCURRENCY x floor(BUDGET_S / TIMEOUT_S)` = 30 against a cap of 150, so the pass is designed
@@ -3065,7 +3260,7 @@ Generate or retrieve curated `/llms.txt` content from crawl data.
 
 ### 5.11b Panel explainers (V4, P7.1 — 2026-09-04)
 
-Every major non-issue tool carries the same five-part explainer the 170 issue codes carry:
+Every major non-issue tool carries the same five-part explainer the 174 issue codes carry:
 **what it is · why it's useful · good vs bad · how it can mislead · how to use**. The labels
 live once in `frontend/src/components/PanelExplainer.jsx`; the copy lives once in
 `frontend/src/data/panelHelp.json`, keyed by panel id. Nine panels are registered.

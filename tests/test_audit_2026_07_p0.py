@@ -75,11 +75,18 @@ def test_make_issue_known_code_still_works():
 
 # ── R-Q2: catalogue <-> scoring bijection (docstring counts were stale) ───────
 def test_scoring_catalogue_bijection():
+    """R-Q2 — the two tables hold the same code set.
+
+    The set equality IS the contract. A literal total used to sit beside it,
+    with a running tally of every release that had added codes; it went stale on
+    every item of Phase 8 that registered one, each time reporting a correct
+    change as a failure. The registry's own docstring count is checked against
+    the live value by tests/test_r5_severity.py::test_registry_docstring_count_matches,
+    which cannot drift because it compares rather than asserts a number.
+    """
     assert set(_CATALOGUE) == set(_ISSUE_SCORING)
-    # 155 (v2.6 baseline) + 6 analytics (2026-08-06) + 1 CTA-tracking (2026-08-09)
-    # + 4 entity-value checks (E5, 2026-08-29) + 1 stacked links (E6)
-    # + 3 Core Web Vitals (D2, 2026-08-29) = 170
-    assert len(_ISSUE_SCORING) == len(_CATALOGUE) == 170
+    assert len(_ISSUE_SCORING) == len(_CATALOGUE)
+    assert len(_CATALOGUE) > 100, "the catalogue collapsed"
 
 
 # ── R0.2: Claude-User honors robots.txt (was wrongly False) ───────────────────

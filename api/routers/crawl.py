@@ -38,7 +38,7 @@ from api.crawler.engine import (
 )
 from api.crawler.content_discovery import discover_scope, resolve_scope_urls
 from api.crawler.fetcher import is_ssrf_safe, fetch_page, make_client, make_ssrf_guarded_client, _RESCAN_TIMEOUT
-from api.crawler.issue_checker import Issue as EngIssue, check_asset, check_page, check_url_structure, collapse_per_target_occurrences, issue_for_status, issue_scope, make_issue
+from api.crawler.issue_checker import Issue as EngIssue, check_asset, check_page, check_url_structure, collapse_per_target_occurrences, external_link_issue, issue_for_status, issue_scope, make_issue
 from api.crawler.checkers.registry import _IMAGE_SIZE_LIMIT_KB
 from api.crawler.normaliser import normalise_url
 from api.crawler.parser import ParsedPage as EngPage, parse_page
@@ -445,7 +445,14 @@ async def _fetch_and_check_page(
                 timeout_issue.extra = {"target_url": target}
                 eng_issues.append(timeout_issue)
             else:
-                broken = issue_for_status(ext_result.status_code, target)
+                # Item 2.3 (P13). This called `issue_for_status` directly while
+                # the full crawl ran a five-branch chain, so a rescan reported
+                # nothing at all for an external 401, 403, 429 or 999 and the
+                # two paths contradicted each other on the same link. Both now
+                # call the one function. `_is_bot_blocking_domain` is already
+                # applied above, before the request, so the flag is not needed
+                # here.
+                broken = external_link_issue(ext_result.status_code, target)
                 if broken:
                     broken.page_url = url
                     broken.extra = {"target_url": target}

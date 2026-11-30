@@ -877,8 +877,8 @@ the health score.
              "by_rule": {"severity:info": 28, "H1_MISSING": 3}}
 ```
 
-Always present, `hidden: 0` when no rules apply. Consumers must render it: 123 of
-170 codes are `info`, so a severity rule removes most findings and a shorter list
+Always present, `hidden: 0` when no rules apply. Consumers must render it: 127 of
+174 codes are `info`, so a severity rule removes most findings and a shorter list
 would otherwise read as a healthier site.
 
 ## Info detail — the `info_detail` scan setting (2026-09-01)

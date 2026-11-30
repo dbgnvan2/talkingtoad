@@ -1144,3 +1144,42 @@ AI_TXT_MISSING:
     declaring AI usage preferences, adopted by no major engine. Reported for
     completeness and scored near zero; robots.txt is the mechanism that
     actually works today.
+
+# ── Item 2.1 — site-root probes that got no HTTP answer ──────────────────
+# All three rest on a direct observation of our own request, not on any
+# published source: we recorded that the probe did not complete. Basis
+# "observation" is what makes the published tier "Measured" for the
+# non-ai_readiness code; the two ai_readiness codes take their label from
+# _CALIBRATION instead and publish "Established" (see the comment there).
+HTTPS_REDIRECT_UNVERIFIED:
+  basis: observation
+  method: >-
+    The HTTP version of the site was requested and returned no HTTP response —
+    a timeout, a DNS or TLS failure, a redirect loop, or a URL our SSRF guard
+    refused to follow. Recorded so a failed probe is never reported as a
+    missing redirect. Says nothing about whether the redirect exists.
+LLMS_TXT_UNVERIFIED:
+  basis: observation
+  method: >-
+    /llms.txt was requested and returned no HTTP response. Recorded so a failed
+    request is never reported as an absent file. Says nothing about whether the
+    file exists.
+AI_TXT_UNVERIFIED:
+  basis: observation
+  method: >-
+    /ai.txt was requested and returned no HTTP response. Recorded so a failed
+    request is never reported as an absent file. Says nothing about whether the
+    file exists.
+
+# ── Item 2.3 — the 4xx space that used to be silent ──────────────────────
+BROKEN_LINK_4XX:
+  basis: citation
+  source: RFC 9110
+  source_type: standard
+  url: https://www.rfc-editor.org/rfc/rfc9110
+  claim: >-
+    RFC 9110 §15.5 defines the 4xx class as the request containing bad
+    syntax or being unfulfillable, so a link whose destination answers 4xx
+    does not serve the page to a visitor who clicks it. §15.5.5 (404) and
+    §15.5.11 (410) are reported separately because they name the target as
+    absent rather than the request as refused.

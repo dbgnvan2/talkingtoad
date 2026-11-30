@@ -62,6 +62,9 @@ from api.crawler.checkers.crawlability import (  # noqa: F401
     _check_crawlability,
 )
 from api.crawler.checkers.links import (  # noqa: F401
+    EXTERNAL_UNVERIFIABLE_STATUSES,
+    METHOD_REFUSED_STATUSES,
+    external_link_issue,
     collapse_per_target_occurrences,
     occurrence_multiplier,
     PER_TARGET_CODES,

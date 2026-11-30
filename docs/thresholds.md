@@ -73,6 +73,26 @@ impossible.
 | Info tier from impact (2026-09-01) | 3 high (Key) · 2 medium (Notable) · 0–1 low | `registry.py` `INFO_TIER_HIGH_MIN_IMPACT` / `INFO_TIER_MEDIUM_MIN_IMPACT` / `info_tier` | — |
 | `info_detail` → lowest info impact shown **and scored** | all 0 · notable 2 · key 3 · none (no info row) | `registry.py` `INFO_DETAIL_MIN_IMPACT` / `info_row_excluded` | — |
 
+## HTTP status-code sets (Phase 8 item 2, 2026-11-29)
+
+These are bounds on *which statuses count as an answer*, not numeric limits, but
+they decide whether a finding is filed, so they belong here. Each set has one
+definition; §4.32–§4.34 of the functional specification say why each member is
+in it.
+
+| Set | Members | Source | Decides |
+|---|---|---|---|
+| `_PROBE_ABSENT_STATUSES` | 404, 410 | `api/crawler/engine.py:170` | the only statuses that establish a site-root file is **absent** (`LLMS_TXT_MISSING`, `AI_TXT_MISSING`) |
+| conclusive probe answer | 2xx ∪ `_PROBE_ABSENT_STATUSES` | `api/crawler/engine.py:173` `_probe_is_conclusive` | anything else (0, 403, 400, 5xx) is a non-answer → `*_UNVERIFIED`, impact 0 |
+| HTTPS-probe answer | any `status_code != 0` | `api/crawler/engine.py` (§2.5 of `run_crawl`) | 0 → `HTTPS_REDIRECT_UNVERIFIED`; any real status carries an observed `final_url` |
+| `METHOD_REFUSED_STATUSES` | 405, 406, 415, 501 | `api/crawler/checkers/links.py:172` | an external-link HEAD is retried with GET on these |
+| `EXTERNAL_UNVERIFIABLE_STATUSES` | 401, 403, 407, 408, 429, 451, 503, 999 ∪ `METHOD_REFUSED_STATUSES` | `api/crawler/checkers/links.py:194` | → `EXTERNAL_LINK_SKIPPED` (impact 0), not a broken-link verdict. 404 and 410 are deliberately **not** members |
+| remaining 4xx | 400–499 outside the two sets above | `api/crawler/checkers/links.py:199` `external_link_issue` | → `BROKEN_LINK_4XX` (impact 2, effort 2) — previously no finding at all |
+
+`engine._UNVERIFIABLE_STATUSES` is an alias of
+`EXTERNAL_UNVERIFIABLE_STATUSES`, kept so the name in the engine's older
+branches still resolves; it is not a second set.
+
 ## HTML / page size
 
 | Threshold | Value | Source | Notes |

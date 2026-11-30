@@ -26,6 +26,8 @@ import httpx
 from api.crawler.fetcher import (FetchResult, fetch_page, make_client,
                                  make_ssrf_guarded_client)
 from api.crawler.issue_checker import (
+    EXTERNAL_UNVERIFIABLE_STATUSES,
+    METHOD_REFUSED_STATUSES,
     Issue,
     check_amphtml_links,
     check_asset,
@@ -34,6 +36,7 @@ from api.crawler.issue_checker import (
     check_url_structure,
     collapse_per_target_occurrences,
     drop_superseded_canonical,
+    external_link_issue,
     is_comparable_content,
     issue_for_status,
     issues_for_redirect,
@@ -146,8 +149,36 @@ _EXT_PER_HOST_DELAY_S = max(0.0, float(os.getenv("TT_EXT_PER_HOST_DELAY_S", "0.2
 #   999 — LinkedIn's non-standard anti-bot response
 # Reported as EXTERNAL_LINK_SKIPPED at impact 0, with the real status in the
 # evidence. 404/410 are excluded above: a deleted page is a definite answer.
-_UNVERIFIABLE_STATUSES: frozenset[int] = frozenset({401, 403, 503, 999})
+# Item 2.3 — moved to api/crawler/checkers/links.py beside the routing
+# function that also needs it, so the set has one definition rather than one
+# per consumer. The comment explaining each member moved with it.
+_UNVERIFIABLE_STATUSES = EXTERNAL_UNVERIFIABLE_STATUSES
 _EXTERNAL_LINK_CAP_PER_JOB = 500
+
+# Item 2.1 — the statuses that let a site-root FILE probe (/llms.txt, /ai.txt)
+# say the file is not there. Asking "does this file exist?" has exactly three
+# answers, and only two of them are answers:
+#   2xx                  — it exists; read the body
+#   404 / 410            — it does not; RFC 9110 §15.5.5/§15.5.11 both mean the
+#                          target is absent, 410 permanently so
+#   anything else, and 0 — we do not know. A 403 is a refusal, a 500 is the
+#                          server failing, a 400 is our request being rejected,
+#                          and 0 is no HTTP answer at all. None of these is
+#                          evidence of absence.
+# The probes compared `status_code != 200`, which collapsed the third group into
+# the second and reported a file missing on the strength of no evidence.
+_PROBE_ABSENT_STATUSES: frozenset[int] = frozenset({404, 410})
+
+
+def _probe_is_conclusive(status_code: int) -> bool:
+    """True when a site-root file probe's status settles whether the file exists.
+
+    Item 2.1. Used by the /llms.txt and /ai.txt probes in :func:`run_crawl`;
+    the HTTPS-redirect probe asks a different question (did this address
+    redirect?) and gates on `status_code != 0` instead, because any real HTTP
+    answer carries an observed `final_url` and no answer carries none.
+    """
+    return 200 <= status_code < 300 or status_code in _PROBE_ABSENT_STATUSES
 
 # E2.2 (rule 8) — how many linking pages to carry in an issue's evidence list.
 # The uncapped total always travels alongside it as `occurrence_urls_total`, so
@@ -519,16 +550,44 @@ async def run_crawl(
             http_url = "http://" + normalised_start[8:]
             try:
                 http_result = await fetch_page(http_url, client)
-                redirects_to_https = (
-                    http_result.final_url is not None
-                    and http_result.final_url.startswith("https://")
-                )
-                if not redirects_to_https:
-                    all_issues.append(make_issue("HTTPS_REDIRECT_MISSING", normalised_start,
-                                                 extra={"http_url": http_url,
-                                                        "redirected_to": http_result.final_url}))
+                # Item 2.1 — gate on a conclusive answer. `fetch_page` returns
+                # status_code=0 with `error` set on a failed request instead of
+                # raising (see FetchResult's docstring), so the `except` below
+                # could never fire for a timeout and status 0 reached the test
+                # as though it were an observation. It is not: on a failed
+                # request `final_url` is the http:// URL we asked for, echoed
+                # back, so `redirects_to_https` was False and the scan reported
+                # the heaviest site-root finding in the catalogue — impact 6 —
+                # about a redirect it had never seen. Three of the four
+                # HTTPS_REDIRECT_MISSING rows in the project database carry a
+                # `redirected_to` byte-identical to their `http_url`, which is
+                # that echo. `status_code` is now recorded either way, because
+                # without it those four rows cannot be told apart after the fact.
+                if http_result.status_code == 0:
+                    all_issues.append(make_issue(
+                        "HTTPS_REDIRECT_UNVERIFIED", normalised_start,
+                        extra={"http_url": http_url,
+                               "status_code": http_result.status_code,
+                               "error": http_result.error}))
+                else:
+                    redirects_to_https = (
+                        http_result.final_url is not None
+                        and http_result.final_url.startswith("https://")
+                    )
+                    if not redirects_to_https:
+                        all_issues.append(make_issue("HTTPS_REDIRECT_MISSING", normalised_start,
+                                                     extra={"http_url": http_url,
+                                                            "status_code": http_result.status_code,
+                                                            "redirected_to": http_result.final_url}))
             except Exception:
-                pass  # network error — cannot determine redirect behaviour
+                # Unreachable in production: fetch_page is contracted not to let
+                # an exception out (tests/test_unfetchable_url_does_not_abort_crawl.py).
+                # It stays because respx raises AllMockedAssertionError — an
+                # AssertionError, which fetch_page does not catch — for an
+                # unmocked host, and dozens of engine tests mock only robots,
+                # sitemap and the homepage. Narrowing this would make those
+                # tests emit three site-root findings they never asked for.
+                pass
 
         # ── 2.55. WWW canonicalization check ──────────────────────────────
         parsed_start = urlparse(normalised_start)
@@ -555,7 +614,16 @@ async def run_crawl(
         try:
             llms_txt_url = f"{root_url}/llms.txt"
             llms_res = await fetch_page(llms_txt_url, client)
-            if llms_res.status_code != 200:
+            # Item 2.1 — `!= 200` treated every non-200 as "the file is not
+            # there", including a failed request (status 0) and a 400. Only two
+            # answers establish absence: 404 and 410. 2 of the 39
+            # LLMS_TXT_MISSING rows in the project database carry status 0.
+            if not _probe_is_conclusive(llms_res.status_code):
+                all_issues.append(make_issue("LLMS_TXT_UNVERIFIED", normalised_start,
+                                             extra={"expected_url": llms_txt_url,
+                                                    "status_code": llms_res.status_code,
+                                                    "error": llms_res.error}))
+            elif llms_res.status_code != 200:
                 all_issues.append(make_issue("LLMS_TXT_MISSING", normalised_start,
                                            extra={"expected_url": llms_txt_url,
                                                   "status_code": llms_res.status_code}))
@@ -595,7 +663,16 @@ async def run_crawl(
         try:
             ai_txt_url = f"{root_url}/ai.txt"
             ai_txt_res = await fetch_page(ai_txt_url, client)
-            if ai_txt_res.status_code != 200:
+            # Item 2.1 — same rule as llms.txt above. 2 of the 62
+            # AI_TXT_MISSING rows in the project database carry status 0, and
+            # one carries 400 — neither of which establishes that /ai.txt is
+            # absent.
+            if not _probe_is_conclusive(ai_txt_res.status_code):
+                all_issues.append(make_issue("AI_TXT_UNVERIFIED", normalised_start,
+                                             extra={"expected_url": ai_txt_url,
+                                                    "status_code": ai_txt_res.status_code,
+                                                    "error": ai_txt_res.error}))
+            elif ai_txt_res.status_code != 200:
                 all_issues.append(make_issue("AI_TXT_MISSING", normalised_start,
                                              extra={"expected_url": ai_txt_url,
                                                     "status_code": ai_txt_res.status_code}))
@@ -1361,13 +1438,30 @@ async def run_crawl(
                     all_issues.append(issue)
                     _record(429)
                 else:
-                    issue = issue_for_status(result.status_code, target)
+                    # Item 2.3. Was `issue_for_status`, which returns None for
+                    # every 4xx except 404/410 — so 400, 402, 409, 412, 421-431
+                    # and the rest produced no finding and no links-table row
+                    # while `external_links_checked` counted them as checked.
+                    # The branches above have already taken the unverifiable
+                    # family and 429, so what reaches here is 404/410, 5xx, or
+                    # a 4xx that really does deny a visitor the page.
+                    issue = external_link_issue(result.status_code, target)
                     if issue:
                         issue.page_url = source_url
                         issue.extra = _broken_link_extra(
                             target_url=target, sources=source_urls,
                             first_source=source_url, anchor_texts=anchor_texts,
                         )
+                        # The assignment above REPLACES whatever extra the
+                        # routing function set, so the status has to be put back.
+                        # It matters most for the two codes that do not carry the
+                        # status in their name: BROKEN_LINK_4XX covers 400, 402,
+                        # 409, 412 and the rest, and BROKEN_LINK_5XX covers
+                        # everything from 500 up — without this the finding says
+                        # a link is refused and declines to say how. In the
+                        # project database 120 of 500 BROKEN_LINK_404 rows and
+                        # 287 of 301 BROKEN_LINK_5XX rows have no extra at all.
+                        issue.extra["status_code"] = result.status_code
                         issue.description = f"Link to {target} returns {result.status_code}"
                         all_issues.append(issue)
                         _record(result.status_code)
@@ -2164,9 +2258,17 @@ def _is_bot_blocking_domain(url: str) -> bool:
 async def _check_external_link(
     url: str, client: httpx.AsyncClient
 ) -> FetchResult | None:
-    """Issue a HEAD request for *url*, falling back to GET on 405."""
+    """Issue a HEAD request for *url*, retrying with GET if HEAD was refused.
+
+    Item 2.2. The retry fired on 405 alone, so 501 — which RFC 9110 §15.6.2
+    defines as the server not implementing the method — reached the routing
+    chain unchanged and was filed as BROKEN_LINK_5XX. Measured against a
+    destination that always answers 200 to GET: HEAD 501 produced
+    BROKEN_LINK_5XX and HEAD 405 produced a correct 200, from the same
+    destination, differing only in which way it said "not this method".
+    """
     result = await fetch_page(url, client, is_head=True)
-    if result.status_code == 405:
+    if result.status_code in METHOD_REFUSED_STATUSES:
         result = await fetch_page(url, client, is_head=False)
     return result
 

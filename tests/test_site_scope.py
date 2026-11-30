@@ -20,7 +20,13 @@ from api.services.job_store_base import compute_impact_health
 
 _NO_SEV = {"critical": 0, "warning": 0, "info": 0}
 
-_SITE_CODES = ["HTTP_PAGE", "HTTPS_REDIRECT_MISSING", "MIXED_CONTENT",
+_SITE_CODES = ["HTTP_PAGE", "HTTPS_REDIRECT_MISSING",
+               # Item 2.1 — the probe's non-answer is a property of the same
+               # one site-wide check, emitted once per job at the start URL, so
+               # it takes its sibling's scope. Its impact is 0, so the scope
+               # charges nothing either way; the declaration is about what the
+               # finding describes, not about what it costs.
+               "HTTPS_REDIRECT_UNVERIFIED", "MIXED_CONTENT",
                "MISSING_HSTS", "WWW_CANONICALIZATION",
                # "Search Everywhere" GEO (P1) — site-level findings.
                "ENTITY_NAME_INCONSISTENT", "AUTHOR_IDENTITY_INCONSISTENT",
@@ -43,7 +49,11 @@ def _row(code: str) -> tuple[str, int, str]:
 
 
 def test_site_codes_declared_site_scope():
-    """R5.1.1 — the five TLS/site-config codes are declared scope='site'."""
+    """R5.1.1 — every TLS/site-config code is declared scope='site'.
+
+    The count is deliberately not stated: it has grown twice since R5.1.1 was
+    written, and a number in a docstring is a claim that goes stale silently.
+    """
     for code in _SITE_CODES:
         assert _CATALOGUE[code].scope == "site", code
         assert issue_scope(code) == "site", code

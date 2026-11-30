@@ -1,5 +1,6 @@
 """Issue data structures, catalogue, scoring, confidence labels, and the
-``make_issue`` factory — split out of ``api/crawler/issue_checker.py`` in
+``make_issue`` factory. 174 issue codes. Split out of
+``api/crawler/issue_checker.py`` in
 v2.6 M9.1 (Cycle K).
 
 BASELINE: v2.6 M9.1 / Cycle U (tag ``v2.6-stabilized``).
@@ -208,6 +209,10 @@ _ISSUE_SCORING: dict[str, tuple[int, int]] = {
     "BROKEN_LINK_404":            (2, 2),
     "BROKEN_LINK_410":            (2, 2),
     "BROKEN_LINK_5XX":            (3, 2),
+    # Item 2.3 — the 4xx space that produced no finding at all. Scored with
+    # BROKEN_LINK_404, not with 5XX: both are a definite refusal of the page
+    # to a visitor, where a 5xx may be a server having a bad minute.
+    "BROKEN_LINK_4XX":            (2, 2),
     "BROKEN_LINK_503":            (1, 3),
     "REDIRECT_LOOP":              (10, 4),
     "REDIRECT_CHAIN":             (2, 3),
@@ -278,9 +283,13 @@ _ISSUE_SCORING: dict[str, tuple[int, int]] = {
     "LANG_MISSING":               (2, 1),
     "TITLE_H1_MISMATCH":          (1, 2),
     "HTTPS_REDIRECT_MISSING":     (6, 2),
+    # Item 2.1 — a probe that got no HTTP answer. Impact 0: a non-answer is
+    # not a defect and must not move the health score in either direction.
+    "HTTPS_REDIRECT_UNVERIFIED":  (0, 1),
     "CANONICAL_SELF_MISSING":     (2, 1),
     # v1.7 AI-Readiness Module
     "LLMS_TXT_MISSING":           (1, 1),
+    "LLMS_TXT_UNVERIFIED":        (0, 1),
     "LLMS_TXT_INVALID":           (1, 2),
     "SEMANTIC_DENSITY_LOW":       (1, 3),
     "DOCUMENT_PROPS_MISSING":     (2, 2),
@@ -365,6 +374,7 @@ _ISSUE_SCORING: dict[str, tuple[int, int]] = {
     "FAQ_ANSWERS_NOT_IN_HTML":    (4, 3),
     "PROMOTIONAL_CONTENT_INTERRUPTS": (1, 3),
     "AI_TXT_MISSING":             (1,  1),
+    "AI_TXT_UNVERIFIED":          (0,  1),
     # Tier 1 GEO heuristics (spec §4.3–4.6)
     "QUERY_COVERAGE_WEAK":        (2, 2),
     "SECTION_VAGUE_OPENER":       (1, 2),
@@ -465,6 +475,7 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "AI_PREVIEW_BLOCKED_AT_BOT": ("Established", "moderate", False),
     "AI_PREVIEW_SUPPRESSED": ("Established", "moderate", False),
     "AI_TXT_MISSING": ("Heuristic", "small", False),
+    "AI_TXT_UNVERIFIED": ("Established", "none", False),
     "AMPHTML_BROKEN": ("Reasonable proxy", "small", False),
     "ANCHOR_TEXT_GENERIC": ("Established", "small", False),
     "CWV_LCP_POOR": ("Established", "moderate", False),
@@ -479,6 +490,7 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "BROKEN_LINK_410": ("Established", "small", False),
     "BROKEN_LINK_503": ("Heuristic", "small", False),
     "BROKEN_LINK_5XX": ("Reasonable proxy", "small", False),
+    "BROKEN_LINK_4XX": ("Established", "small", False),
     "CANONICAL_EXTERNAL": ("Established", "moderate", False),
     "CANONICAL_MISSING": ("Established", "moderate", False),
     "CANONICAL_SELF_MISSING": ("Established", "small", False),
@@ -526,6 +538,22 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "HEADING_SKIP": ("Heuristic", "small", False),
     "HIGH_CRAWL_DEPTH": ("Reasonable proxy", "moderate", False),
     "HTTPS_REDIRECT_MISSING": ("Established", "moderate", False),
+    # The three *_UNVERIFIED codes claim one thing — "this probe got no HTTP
+    # answer" — and claim it with certainty, so the tier is the highest the
+    # taxonomy offers rather than an inference tier. Effort bucket "none"
+    # holds impact at 0 on every tier, which is the point: see _ISSUE_SCORING.
+    #
+    # Note the tier these codes PUBLISH is not uniform, and the split is a
+    # limit of the taxonomy, not a judgement. A non-ai_readiness code takes
+    # its label from its authority basis, so HTTPS_REDIRECT_UNVERIFIED reads
+    # "Measured" (basis: observation) — the aptest label of the four. An
+    # ai_readiness code takes its label from this tuple instead, and the
+    # matrix keys are the three inference tiers, so "Measured" is unreachable
+    # for LLMS_TXT_UNVERIFIED and AI_TXT_UNVERIFIED and they publish
+    # "Established". Logged in TODO.md; not worked around here, because
+    # reaching it would mean setting measured=True, which in this table means
+    # the Aggarwal measured-effect lane and nothing else.
+    "HTTPS_REDIRECT_UNVERIFIED": ("Established", "none", False),
     "HTTP_PAGE": ("Established", "moderate", False),
     "IMG_ALT_DUP_FILENAME": ("Heuristic", "small", False),
     "IMG_ALT_GENERIC": ("Established", "small", False),
@@ -555,6 +583,7 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "LINK_PROFILE_PROMOTIONAL": ("Heuristic", "small", False),
     "LLMS_TXT_INVALID": ("Heuristic", "small", False),
     "LLMS_TXT_MISSING": ("Heuristic", "small", False),
+    "LLMS_TXT_UNVERIFIED": ("Established", "none", False),
     "LOGIN_REDIRECT": ("Heuristic", "none", False),
     "META_DESC_DUPLICATE": ("Established", "small", False),
     "META_DESC_MISSING": ("Established", "small", False),
@@ -745,6 +774,7 @@ def info_row_excluded(impact: int, info_detail: str) -> bool:
 _SITE_SCOPED_CODES: frozenset[str] = frozenset({
     "HTTP_PAGE",
     "HTTPS_REDIRECT_MISSING",
+    "HTTPS_REDIRECT_UNVERIFIED",
     "MIXED_CONTENT",
     "MISSING_HSTS",
     "WWW_CANONICALIZATION",
@@ -921,6 +951,22 @@ _CATALOGUE: dict[str, _IssueSpec] = {
         recommendation="Remove this link. The destination has been permanently removed.",
         human_description="Removed Link",
         fixability="wp_fixable",
+    ),
+    # Item 2.3 — every 4xx outside {404, 410} and the unverifiable family used
+    # to fall through `issue_for_status`'s `return None`, so the link got no
+    # finding and no links-table row while `external_links_checked` counted it.
+    # Proven end-to-end with all HTTP mocked: 400, 402, 405, 406, 407, 408, 409,
+    # 415 and 451 all produced nothing. The ones that survive the routing in
+    # links.py and arrive here are the ones a visitor is genuinely refused.
+    "BROKEN_LINK_4XX": _IssueSpec(
+        category="broken_link", severity="info",
+        description="Link destination refuses the request with a 4xx error",
+        recommendation="Open the link and see what happens. A 4xx that is not a 404 usually "
+                       "means the address is malformed, the destination needs a sign-in it "
+                       "does not advertise, or the page has moved behind a paywall. Either "
+                       "correct the address or remove the link.",
+        human_description="Refused Link",
+        fixability="content_edit",
     ),
     "BROKEN_LINK_5XX": _IssueSpec(
         category="broken_link", severity="info",
@@ -1453,6 +1499,27 @@ _CATALOGUE: dict[str, _IssueSpec] = {
         human_description="Insecure URL Not Redirected",
         fixability="developer_needed",
     ),
+    # Item 2.1 — the HTTPS probe's non-answer. `fetch_page` returns
+    # status_code=0 on a failed request rather than raising (fetcher.py, and the
+    # FetchResult docstring says so), so the probe's `except Exception: pass`
+    # could never fire and a timeout was read as a verdict: measured on a mocked
+    # site whose http root timed out, the scan emitted HTTPS_REDIRECT_MISSING —
+    # a warning at impact 6, the heaviest site-root finding — telling the owner
+    # to fix a redirect that already worked. Three of the four such findings in
+    # the project database carry a `redirected_to` byte-identical to the
+    # `http_url` we asked for, which is the fingerprint of the input echoed back
+    # by a failed request rather than an observed destination.
+    "HTTPS_REDIRECT_UNVERIFIED": _IssueSpec(
+        needs_full_crawl=True,
+        category="security", severity="info", scope="site",
+        description="Could not check the HTTP-to-HTTPS redirect — the HTTP address did not answer",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "check could not complete, so the absence of a redirect warning is not a "
+                       "pass. Re-run the scan; if it keeps failing, open the http:// version of "
+                       "your address in a browser and confirm it lands on https://.",
+        human_description="HTTPS Redirect Not Checked",
+        fixability="developer_needed",
+    ),
     "CANONICAL_SELF_MISSING": _IssueSpec(
         category="metadata", severity="info",
         description="Indexable page has no canonical tag — consider adding a self-referencing canonical",
@@ -1470,6 +1537,20 @@ _CATALOGUE: dict[str, _IssueSpec] = {
         recommendation="Create an /llms.txt file to help LLMs and AI agents (Gemini, Perplexity) "
                        "accurately crawl and cite your high-value content.",
         human_description="Missing AI Instruction File",
+        fixability="content_edit",
+    ),
+    # Item 2.1 — the llms.txt probe's non-answer, same cause as
+    # HTTPS_REDIRECT_UNVERIFIED above. The probe compared `status_code != 200`,
+    # so a failed request (status 0) reported the file absent: 2 of the 39
+    # LLMS_TXT_MISSING rows in the project database carry `status_code: 0`.
+    "LLMS_TXT_UNVERIFIED": _IssueSpec(
+        needs_full_crawl=True,
+        category="ai_readiness", severity="info",
+        description="Could not check for /llms.txt — the request got no answer",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "check could not complete, so neither 'you have one' nor 'you need one' "
+                       "has been established. Re-run the scan to try again.",
+        human_description="llms.txt Not Checked",
         fixability="content_edit",
     ),
     "LLMS_TXT_INVALID": _IssueSpec(
@@ -1929,6 +2010,17 @@ _CATALOGUE: dict[str, _IssueSpec] = {
         recommendation="Consider creating /ai.txt to declare AI usage policies and content permissions. "
                        "Emerging convention; no confirmed AI engine support yet.",
         human_description="No ai.txt File",
+        fixability="developer_needed",
+    ),
+    # Item 2.1 — the ai.txt probe's non-answer, same cause. 2 of the 62
+    # AI_TXT_MISSING rows in the project database carry `status_code: 0`.
+    "AI_TXT_UNVERIFIED": _IssueSpec(
+        needs_full_crawl=True,
+        category="ai_readiness", severity="info",
+        description="Could not check for /ai.txt — the request got no answer",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "check could not complete. Re-run the scan to try again.",
+        human_description="ai.txt Not Checked",
         fixability="developer_needed",
     ),
     # Tier 1 GEO heuristics (spec §4.3–4.6)

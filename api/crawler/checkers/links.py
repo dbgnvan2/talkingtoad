@@ -163,6 +163,74 @@ def check_placeholder_links(page, issues: list[Issue]) -> None:
         ))
 
 
+# Item 2.2 — statuses that can mean "this server does not support HEAD",
+# which is a fact about our request and not about the destination. 405 is the
+# plain case; 501 is the one that mattered most, because RFC 9110 §15.6.2 names
+# it for a method the server does not implement, so the clearest possible "use
+# GET instead" was being filed as BROKEN_LINK_5XX. 406/415 are content
+# negotiation refusals that a GET with different headers can get past.
+METHOD_REFUSED_STATUSES: frozenset[int] = frozenset({405, 406, 415, 501})
+
+# Item 2.3 — an EXTERNAL destination's statuses whose honest reading is "we
+# could not verify this", not "this is broken". Each is ambiguous the same way:
+# the link may work perfectly for a visitor and be refused to us.
+#   401/403 — a bot wall (Cloudflare, Akamai) or a real permission gate; we
+#             cannot tell, and silence asserts the link is fine, which is the
+#             worst of the three possible answers
+#   407     — a proxy demanded credentials from US. Nothing to do with the link
+#   408     — the server timed out waiting for our request; same family as 429
+#             and 503, and retryable rather than terminal (P1)
+#   429     — a rate limit. It answered instantly and told us to slow down
+#   451     — withheld for legal reasons, which is region-specific by
+#             definition: silence here asserts "works for everyone", and that
+#             is exactly the claim the status denies
+#   503     — RFC 9110 §15.6.4 calls it temporary, and it is what most bot
+#             walls send
+#   999     — LinkedIn's non-standard anti-bot response
+# Plus METHOD_REFUSED_STATUSES: if a GET retry still refuses the method, we
+# never learned anything about the destination.
+# 404/410 are deliberately absent: a deleted page is a definite answer even
+# from a host that blocks us, and calling it unverified drops it to impact 0.
+EXTERNAL_UNVERIFIABLE_STATUSES: frozenset[int] = (
+    frozenset({401, 403, 407, 408, 429, 451, 503, 999}) | METHOD_REFUSED_STATUSES
+)
+
+
+def external_link_issue(status_code: int, url: str, *,
+                        unverifiable: bool = False) -> Issue | None:
+    """The one place an EXTERNAL link's final status becomes a finding, or not.
+
+    Item 2.3. ``issue_for_status`` below answers a different question — "is this
+    page I just fetched an error page?" — and four other call sites depend on
+    its answer, including ``page_unreadable`` in the scan router, which is
+    computed as ``not err_issues``. Widening it would make a 451 page read as
+    readable content, so the external-link rule lives here instead.
+
+    Args:
+        status_code: the FINAL status, after :func:`_check_external_link`'s GET
+            retry — so a 405 reaching here means GET was refused too.
+        url: the destination, for the finding's evidence.
+        unverifiable: True when the caller knows the destination refuses
+            automated checks for a reason the status does not carry (the
+            engine's bot-blocking-domain list, matched against ``final_url``).
+    """
+    if status_code < 400 and status_code != 0:
+        return None                      # a real answer, and not an error
+    if status_code in (404, 410):
+        return issue_for_status(status_code, url)
+    if unverifiable or status_code in EXTERNAL_UNVERIFIABLE_STATUSES:
+        return make_issue("EXTERNAL_LINK_SKIPPED", url,
+                          extra={"status_code": status_code})
+    if 500 <= status_code <= 599:
+        return issue_for_status(status_code, url)
+    if 400 <= status_code < 500:
+        # Item 2.3. These were silent: 400, 402, 409, 412, 421-428, 431 and the
+        # rest of the 4xx space. A visitor clicking one of them does not get the
+        # page, so it is a finding, not a note.
+        return make_issue("BROKEN_LINK_4XX", url, extra={"status_code": status_code})
+    return None                          # 0, or a non-standard code we cannot read
+
+
 def issue_for_status(status_code: int, url: str) -> Issue | None:
     """Return a broken-link issue if *status_code* indicates a broken link, else None.
 

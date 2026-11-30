@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (4)
+## Adjacent — found while fixing, deliberately not swept in (10)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -419,6 +419,36 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   coverage check. Left as it is: making the INSERT dynamic touches the store's hottest write
   path and belongs in its own micro-spec, and the silent-drop class is what §4.23 (N1/N2) is
   about — this is the write-side half of it.
+
+<!-- Adjacent, found while fixing Phase 8 item 2 (2026-11-29) -->
+
+- [ ] **736 of 1,312 `links` rows store `is_broken=1` with `status_code IS NULL`** — a broken
+  verdict with no HTTP evidence behind it (56.1% of the table). `check_skipped` is set on **0**
+  rows despite 959 `EXTERNAL_LINK_SKIPPED` findings in `issues`, so the column exists and nothing
+  writes it. And the table persists only broken links, so there is no denominator of checked
+  external links anywhere in the store: `external_links_checked` on the job is the only count, and
+  it increments for a link that produced no finding for any reason. Item 2 stops new silent rows
+  being created; it does not give the stored ones their evidence back, and it does not add the
+  denominator. Needs its own micro-spec — a schema question, not a checker fix.
+- [ ] **The confidence taxonomy has no reachable "Measured" tier for an `ai_readiness` code.**
+  A non-ai_readiness code publishes `BASIS_TIER[authority_for(code)["basis"]]`, so
+  `basis: observation` reads "Measured". An `ai_readiness` code publishes
+  `_AI_READINESS_CONFIDENCE[code]` instead, which is `_CALIBRATION[code][0]` — one of the three
+  *inference* tiers — so "Measured" cannot be expressed there. The visible consequence shipped
+  with item 2: `HTTPS_REDIRECT_UNVERIFIED` reads "Measured" while `LLMS_TXT_UNVERIFIED` and
+  `AI_TXT_UNVERIFIED` read "Established", for the same kind of fact (we asked and got no answer).
+  Setting `measured=True` to reach it is wrong — in that table the flag means the Aggarwal
+  measured-effect lane and nothing else. Recorded in §4.32 rather than worked around.
+- [ ] **`_check_external_link`'s return annotation is `FetchResult | None` and the body cannot
+  return `None`** (`api/crawler/engine.py`). Every path returns a `FetchResult`; `fetch_page`
+  returns one with `status_code=0` rather than `None` on failure. The annotation invites a
+  `if result is None` branch that will never run, which is how a dead guard gets written next to
+  a live one. One-line change, left out of a correctness diff.
+- [ ] **`issue_for_status`'s docstring claims "Only standard HTTP 4xx/5xx codes (400–599) are
+  considered broken"**, which is false of 4xx: it routes 404, 410, 503 and the 5xx range and
+  returns `None` for the rest. The docstring is what made the silent 4xx range (item 2.3) read as
+  deliberate for as long as it did. `external_link_issue` now carries the real rule for external
+  links; `issue_for_status` keeps its narrower job and should say so.
 
 ## Parked — needs a decision, not a fix (9)
 

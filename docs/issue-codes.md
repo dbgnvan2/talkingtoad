@@ -8,20 +8,20 @@ generator: scripts/generate_issue_codes_doc.py
 
 > **This file is auto-generated.** Do not edit by hand — your changes will be overwritten the next time the generator runs. To update an issue code, edit `api/crawler/issue_checker.py` (`_CATALOGUE`, `_ISSUE_SCORING`, `_AI_READINESS_CONFIDENCE`) and re-run `python scripts/generate_issue_codes_doc.py`.
 
-**170 issue codes** across 13 categories.
+**174 issue codes** across 13 categories.
 
 ## Table of contents
 
 - [METADATA](#metadata) (18)
 - [HEADING](#heading) (4)
-- [BROKEN_LINK](#broken_link) (8)
+- [BROKEN_LINK](#broken_link) (9)
 - [REDIRECT](#redirect) (8)
 - [CRAWLABILITY](#crawlability) (17)
 - [SITEMAP](#sitemap) (1)
-- [SECURITY](#security) (6)
+- [SECURITY](#security) (7)
 - [URL_STRUCTURE](#url_structure) (4)
 - [IMAGE](#image) (14)
-- [AI_READINESS](#ai_readiness) (75)
+- [AI_READINESS](#ai_readiness) (77)
 - [ANALYTICS](#analytics) (7)
 - [RENDERING](#rendering) (4)
 - [SEMANTIC_HTML](#semantic_html) (4)
@@ -407,7 +407,7 @@ Heading levels skip (e.g., H1 → H3)
 
 Internal and external links returning 4xx/5xx, login redirects.
 
-_8 codes in this category._
+_9 codes in this category._
 
 ### BROKEN_LINK_404
 **Severity:** 🔵 info | **Tier:** medium | **Impact:** 2 | **Effort:** 2 | **Fixability:** wp_fixable
@@ -436,6 +436,21 @@ Link destination returns 410 Gone
 **Basis:** published source — [IETF RFC 9110 §15.5.11](https://www.rfc-editor.org/rfc/rfc9110) (standard)
 
 > 410 means the resource is permanently gone and the condition is expected to be permanent.
+
+---
+
+### BROKEN_LINK_4XX
+**Severity:** 🔵 info | **Tier:** medium | **Impact:** 2 | **Effort:** 2 | **Fixability:** content_edit
+
+Link destination refuses the request with a 4xx error
+
+**Recommendation:** Open the link and see what happens. A 4xx that is not a 404 usually means the address is malformed, the destination needs a sign-in it does not advertise, or the page has moved behind a paywall. Either correct the address or remove the link.
+
+**Plain-English:** Refused Link
+
+**Basis:** published source — [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) (standard)
+
+> RFC 9110 §15.5 defines the 4xx class as the request containing bad syntax or being unfulfillable, so a link whose destination answers 4xx does not serve the page to a visitor who clicks it. §15.5.5 (404) and §15.5.11 (410) are reported separately because they name the target as absent rather than the request as refused.
 
 ---
 
@@ -965,7 +980,7 @@ No sitemap found for this domain
 
 HTTPS, HSTS, mixed content, unsafe cross-origin links.
 
-_6 codes in this category._
+_7 codes in this category._
 
 ### HTTPS_REDIRECT_MISSING
 **Severity:** 🟡 warning | **Impact:** 6 | **Effort:** 2
@@ -979,6 +994,21 @@ HTTP version of the site does not redirect to HTTPS
 **Basis:** published source — [Google Search Central](https://developers.google.com/search/docs/fundamentals/seo-starter-guide) (vendor)
 
 > Google's own starter guidance is written around a site served over HTTPS, with one scheme serving each URL.
+
+---
+
+### HTTPS_REDIRECT_UNVERIFIED
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Could not check the HTTP-to-HTTPS redirect — the HTTP address did not answer
+
+**Recommendation:** No action is needed from this finding on its own. It records that the check could not complete, so the absence of a redirect warning is not a pass. Re-run the scan; if it keeps failing, open the http:// version of your address in a browser and confirm it lands on https://.
+
+**Plain-English:** HTTPS Redirect Not Checked
+
+**Basis:** measured during the crawl — not a published claim.
+
+> The HTTP version of the site was requested and returned no HTTP response — a timeout, a DNS or TLS failure, a redirect loop, or a URL our SSRF guard refused to follow. Recorded so a failed probe is never reported as a missing redirect. Says nothing about whether the redirect exists.
 
 ---
 
@@ -1350,7 +1380,7 @@ Image takes too long to load (over 1 second)
 
 Site readiness for AI search engines (Google AI Overviews, ChatGPT, Perplexity, etc.). Every code in this category carries a confidence label per the v2.0 spec: **Established** (vendor-confirmed effect), **Reasonable proxy** (industry consensus + Google's published best practices), **Heuristic** (industry consensus only, no vendor confirmation).
 
-_75 codes in this category._
+_77 codes in this category._
 
 ### AI_BOT_BLANKET_DISALLOW
 **Severity:** 🔴 critical | **Confidence:** Established | **Impact:** 9 | **Effort:** 1
@@ -1576,6 +1606,21 @@ No /ai.txt file found at site root
 **Basis:** TalkingToad's own judgement. No published source states this.
 
 > Our judgement, and weak. ai.txt is one of several competing proposals for declaring AI usage preferences, adopted by no major engine. Reported for completeness and scored near zero; robots.txt is the mechanism that actually works today.
+
+---
+
+### AI_TXT_UNVERIFIED
+**Severity:** 🔵 info | **Tier:** low | **Confidence:** Established | **Impact:** 0 | **Effort:** 1
+
+Could not check for /ai.txt — the request got no answer
+
+**Recommendation:** No action is needed from this finding on its own. It records that the check could not complete. Re-run the scan to try again.
+
+**Plain-English:** ai.txt Not Checked
+
+**Basis:** measured during the crawl — not a published claim.
+
+> /ai.txt was requested and returned no HTTP response. Recorded so a failed request is never reported as an absent file. Says nothing about whether the file exists.
 
 ---
 
@@ -2277,6 +2322,21 @@ No llms.txt found at root
 > llms.txt is a published proposal for a root file describing a site's content to language models.
 
 **What the source does not say:** A proposal, not a standard. No engine operator has committed to reading it, so absence is reported as an option, not a defect.
+
+---
+
+### LLMS_TXT_UNVERIFIED
+**Severity:** 🔵 info | **Tier:** low | **Confidence:** Established | **Impact:** 0 | **Effort:** 1 | **Fixability:** content_edit
+
+Could not check for /llms.txt — the request got no answer
+
+**Recommendation:** No action is needed from this finding on its own. It records that the check could not complete, so neither 'you have one' nor 'you need one' has been established. Re-run the scan to try again.
+
+**Plain-English:** llms.txt Not Checked
+
+**Basis:** measured during the crawl — not a published claim.
+
+> /llms.txt was requested and returned no HTTP response. Recorded so a failed request is never reported as an absent file. Says nothing about whether the file exists.
 
 ---
 

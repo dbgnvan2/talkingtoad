@@ -204,6 +204,19 @@ ISSUE_HELP: dict[str, dict] = {
         "mission_impact": "Nothing is broken and nothing is lost — this is noted only so the report is complete.",
         "title": "No ai.txt file at the site root"
     },
+    "AI_TXT_UNVERIFIED": {
+        "confidence": "Established",
+        "definition": "TalkingToad asks for yoursite.com/ai.txt and reads what comes back. This time nothing came back: no HTTP response at all. The old behaviour compared the response code against 200, so a failed request was counted as the file being absent and reported as such.",
+        "fix": "Re-run the scan. Nothing needs changing on your site because of this note on its own.",
+        "good_vs_bad": {
+            "bad": "Repeated runs fail the same way, which usually points at the site rejecting or dropping requests for files at the root.",
+            "good": "A re-run completes and tells you plainly whether /ai.txt is there."
+        },
+        "how_it_can_mislead": "Evidence tier: Established. The one thing established here is that our request got no answer; it is certain about that and silent about your site. The correct-looking-but-wrong reading is to treat this note as the missing-file finding and go create the file; you have not been told you need one. The reverse mistake matters more: a site that genuinely has no such file looks identical to us when the request fails, so a real absence can hide behind this note and is not flagged. Only a scan that completes can tell the two apart. ai.txt is in any case one of several competing proposals that no major engine has adopted, so even a confirmed absence would be an option rather than a defect.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that the check is marked incomplete instead of passing silently.",
+        "mission_impact": "We cannot tell you whether you have an ai.txt file, because the request for it got no answer — so treat this as unknown, not as settled either way.",
+        "title": "ai.txt could not be checked"
+    },
     "AMPHTML_BROKEN": {
         "confidence": "Heuristic",
         "definition": "The page declares an AMP version — a stripped-down mobile format — with a <link rel=\"amphtml\"> tag, but that address did not answer with a 200 OK when we checked it.",
@@ -359,6 +372,19 @@ ISSUE_HELP: dict[str, dict] = {
         "impact": "Visitors clicking the link get an error page. Because 410 is an explicit signal, search engines drop the destination from their index quickly, so there is no chance the address starts working again. Any link on your site pointing there is permanently spent — it sends people and crawlers nowhere.",
         "mission_impact": "This link points at content the other site has deliberately deleted, so a supporter following it reaches nothing.",
         "title": "Broken link — page permanently removed (410)"
+    },
+    "BROKEN_LINK_4XX": {
+        "confidence": "Established",
+        "definition": "The destination answered our request with a 4xx error that is not a 404 or a 410. A 400 means the address as written is malformed; a 409 or 412 means the server rejected the request's conditions; a 402 means payment is required. In every case the server understood what was asked and declined to serve it. Statuses that mean 'we will not answer a robot' — 401, 403, 429 and their relatives — are reported separately as unverified links, because those often work fine for a person.",
+        "fix": "Click the link. If it loads for you, the destination is probably refusing automated requests and nothing needs changing. If it does not, check the address character by character — most of these are a malformed URL — and either correct it or remove the link.",
+        "good_vs_bad": {
+            "bad": "It returns a 400 because the address picked up a stray space or a doubled 'https://' when it was pasted in.",
+            "good": "The link to your funder's application form opens the form."
+        },
+        "how_it_can_mislead": "Evidence tier: Established. The status itself is certain — the server sent it — but it describes our request, and a destination can treat an automated request differently from a browser. The main false positive is a server that answers 4xx to anything without a full set of browser headers while serving people normally; we retry with GET when the status suggests the method was the problem, but not every such server says so. The correct-looking-but-wrong reading is the reverse: assuming every 4xx here is the destination's fault when the commonest cause by far is a typo on your own page.",
+        "impact": "Broken outbound links are not a ranking factor, which is why this is scored low. The cost is to the reader: a nonprofit site's outbound links are usually the ones that matter most — the grant portal, the partner agency, the registration form — and a visitor who hits a refusal rarely comes back to try a second route.",
+        "mission_impact": "Someone clicking this link does not reach the page — a funder's application form, a referral partner, a resource you recommend.",
+        "title": "Link refused by the destination"
     },
     "BROKEN_LINK_503": {
         "confidence": "Established",
@@ -1023,6 +1049,19 @@ ISSUE_HELP: dict[str, dict] = {
         "mission_impact": "Anyone who types your address without \"https\" lands on an unprotected copy of your site.",
         "title": "The insecure address does not redirect"
     },
+    "HTTPS_REDIRECT_UNVERIFIED": {
+        "confidence": "Measured",
+        "definition": "To test this, TalkingToad asks for the http:// version of your address and watches where it ends up. This time that request got no answer at all — it timed out, the name did not resolve, the connection failed, or it bounced in a redirect loop. So the test ran but produced no result. This note records that gap. It is not a report that the redirect is missing; that is a separate finding, and you have not been given it.",
+        "fix": "Re-run the scan. If the check keeps failing, type your address with http:// in a browser and confirm it lands on the https:// version; if it does not, that is a real problem to raise with whoever runs your hosting.",
+        "good_vs_bad": {
+            "bad": "Every re-run fails the same way, which can mean the http:// port is closed or firewalled — worth asking your host about, since visitors who omit 'https' may get nothing at all.",
+            "good": "A re-run completes the check and reports nothing, meaning http:// does redirect to https:// as it should."
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own request, not your server: this says with certainty that we got no answer, and nothing whatsoever about whether the redirect exists. The correct-looking-but-wrong reading is to treat this note as the redirect problem itself and go reconfigure a working redirect. The reverse mistake is the quieter one — a site that genuinely fails to redirect looks identical to us when the probe fails, so a real fault can hide behind this note and is not flagged. Only a scan that completes can tell the two apart.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: without it, a failed probe used to be recorded as a missing redirect — a warning heavy enough to sit near the top of the fix list — and the owner was sent to fix a redirect that already worked.",
+        "mission_impact": "We do not know whether someone typing your address without 'https' lands safely on the secure version, because the check itself did not complete.",
+        "title": "HTTPS redirect could not be checked"
+    },
     "HTTP_PAGE": {
         "confidence": "Established",
         "definition": "This page loads over HTTP rather than HTTPS. HTTPS encrypts the connection between a visitor's browser and your server; plain HTTP does not, so anything typed or shown on the page travels in the open.",
@@ -1412,6 +1451,19 @@ ISSUE_HELP: dict[str, dict] = {
         "impact": "Without it, an AI agent has to infer which of your pages are important by crawling everything, which favours whatever is easiest to reach rather than what you would choose. A short curated file is a low-cost way to point at your programme pages, your contact details and your current campaign instead of an old news post.",
         "mission_impact": "You have no short, curated list telling AI assistants which of your pages actually matter — they will work it out for themselves.",
         "title": "No llms.txt file at the site root"
+    },
+    "LLMS_TXT_UNVERIFIED": {
+        "confidence": "Established",
+        "definition": "TalkingToad asks for yoursite.com/llms.txt and reads what comes back. This time nothing came back: no HTTP response at all, whether through a timeout, a connection failure, or a redirect loop. The old behaviour compared the response code against 200 and so counted a failed request as a 404, reporting the file absent on the strength of no evidence. This note is what that case produces now.",
+        "fix": "Re-run the scan. Nothing needs changing on your site because of this note on its own.",
+        "good_vs_bad": {
+            "bad": "Repeated runs fail the same way, which usually points at the site rejecting or dropping requests for files at the root.",
+            "good": "A re-run completes and tells you plainly whether /llms.txt is there."
+        },
+        "how_it_can_mislead": "Evidence tier: Established. The one thing established here is that our request got no answer; it is certain about that and silent about your site. The correct-looking-but-wrong reading is to treat this note as the missing-file finding and go create the file; you have not been told you need one. The reverse mistake matters more: a site that genuinely has no such file looks identical to us when the request fails, so a real absence can hide behind this note and is not flagged. Only a scan that completes can tell the two apart. Note also that the tier shown is the highest this panel's scale offers rather than a claim about llms.txt itself, which remains a proposal no engine has committed to reading.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. What it buys you is that one of your AI-readiness checks is openly marked incomplete rather than silently passing, so the panel is not quietly claiming a coverage it does not have.",
+        "mission_impact": "We cannot tell you whether you have an llms.txt file, because the request for it got no answer — so treat this as unknown, not as settled either way.",
+        "title": "llms.txt could not be checked"
     },
     "LOGIN_REDIRECT": {
         "confidence": "Measured",

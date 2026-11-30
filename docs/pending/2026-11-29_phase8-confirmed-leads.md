@@ -94,6 +94,15 @@ site with genuinely duplicate titles on two 200-status pages still reports
 
 ## 4. Item 2 — a non-answer is treated as an answer about the destination (P1)
 
+> **FOLDED 2026-11-29.** All three sub-items implemented, tested and merged into
+> §4.32 (4.1), §4.33 (4.2) and §4.34 (4.3) of
+> `docs/functional-specification.md`; the four status sets are in
+> `docs/thresholds.md`. Four new codes:
+> `HTTPS_REDIRECT_UNVERIFIED`, `LLMS_TXT_UNVERIFIED`, `AI_TXT_UNVERIFIED`
+> (impact 0) and `BROKEN_LINK_4XX` (impact 2). Kept here only so the remaining
+> items keep their numbering; this file is deleted when the last of the seven
+> folds in.
+
 Three leads, one rule: a request that failed, or that was refused for a reason
 having nothing to do with the target, must not become a permanent finding about
 the target.
