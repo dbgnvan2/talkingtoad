@@ -458,49 +458,6 @@ def parse_page(
             # Defensive: never let this abort the parse pipeline.
             schema_visible_mismatch_fields = None
 
-    # M3.2: AI_CONTENT_NOT_IN_TEXT — pre-compute at parse time where
-    # soup is in scope. Detects pages whose content is locked in media/embeds.
-    from api.services.extractability import detect_content_not_in_text
-    content_not_in_text_reason = detect_content_not_in_text(soup, _count_words(soup))
-
-    # M3.3: X-Robots-Tag AI-preview directives
-    _ai_preview_suppressed, _ai_bot_blocked, _ai_preview_dir, _ai_bot_blocked_dir = (
-        _parse_x_robots_ai_directives(result.headers)
-    )
-
-    # M3.5: Main content ratio — pre-compute where soup is in scope
-    try:
-        _main_content_ratio_val = _main_content_ratio(soup)
-    except Exception:
-        _main_content_ratio_val = None
-
-    # ── Agent-readiness Phase 1 signals (computed where soup is in scope) ──
-    # Each is wrapped defensively so a parse quirk never aborts the pipeline.
-    try:
-        _js_dep_nav = _detect_js_dependent_navigation(soup)
-    except Exception:
-        _js_dep_nav = False
-    try:
-        _has_main_landmark = _has_landmark(soup, "main", "main")
-    except Exception:
-        _has_main_landmark = True
-    try:
-        _has_nav_landmark = _has_landmark(soup, "nav", "navigation")
-    except Exception:
-        _has_nav_landmark = True
-    try:
-        _non_semantic_buttons = _find_non_semantic_buttons(soup)
-    except Exception:
-        _non_semantic_buttons = []
-    try:
-        _unnamed_interactive = _find_unnamed_interactive(soup)
-    except Exception:
-        _unnamed_interactive = []
-    try:
-        _placeholder_links = _find_placeholder_links(soup, page_url, base_url,
-                                                     base_href=base_href)
-    except Exception:
-        _placeholder_links = []
     # Item 3: one content scope for the whole parse. Built once here and
     # handed to every helper that means "the main content", so the word count,
     # the intro text, the cross-reference count and the query-coverage check
@@ -540,6 +497,55 @@ def parse_page(
             # back in a new place.
             _content, _content_word_list = _wider, _wider_words
 
+    # M3.2: AI_CONTENT_NOT_IN_TEXT — pre-compute at parse time where
+    # soup is in scope. Detects pages whose content is locked in media/embeds.
+    # The scope above is built first and passed in: this check gates on the
+    # word count, so reading a count of its own would let the page report one
+    # number and the finding rest on another. On a page the all-chrome
+    # fallback rescues, that gap is the whole difference between "92 words"
+    # and "content is not in text form" (carried from the item 3 QA gate).
+    from api.services.extractability import detect_content_not_in_text
+    content_not_in_text_reason = detect_content_not_in_text(
+        soup, _count_words(soup, content_root=_content))
+
+    # M3.3: X-Robots-Tag AI-preview directives
+    _ai_preview_suppressed, _ai_bot_blocked, _ai_preview_dir, _ai_bot_blocked_dir = (
+        _parse_x_robots_ai_directives(result.headers)
+    )
+
+    # M3.5: Main content ratio — pre-compute where soup is in scope
+    try:
+        _main_content_ratio_val = _main_content_ratio(soup)
+    except Exception:
+        _main_content_ratio_val = None
+
+    # ── Agent-readiness Phase 1 signals (computed where soup is in scope) ──
+    # Each is wrapped defensively so a parse quirk never aborts the pipeline.
+    try:
+        _js_dep_nav = _detect_js_dependent_navigation(soup)
+    except Exception:
+        _js_dep_nav = False
+    try:
+        _has_main_landmark = _has_landmark(soup, "main", "main")
+    except Exception:
+        _has_main_landmark = True
+    try:
+        _has_nav_landmark = _has_landmark(soup, "nav", "navigation")
+    except Exception:
+        _has_nav_landmark = True
+    try:
+        _non_semantic_buttons = _find_non_semantic_buttons(soup)
+    except Exception:
+        _non_semantic_buttons = []
+    try:
+        _unnamed_interactive = _find_unnamed_interactive(soup)
+    except Exception:
+        _unnamed_interactive = []
+    try:
+        _placeholder_links = _find_placeholder_links(soup, page_url, base_url,
+                                                     base_href=base_href)
+    except Exception:
+        _placeholder_links = []
     # Homepage-only: is contact info present as readable text?
     _contact_in_text: bool | None = None
     if is_homepage:
@@ -1238,7 +1244,7 @@ def _count_external_stylesheets(soup: BeautifulSoup, page_url: str,
 # extractors ignored it entirely — so four checks disagreed about the same
 # page. Everything that means "content" now goes through `_content_root`.
 #
-# Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#5
+# Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §5
 # Tests: tests/test_chrome_is_not_content.py
 # ---------------------------------------------------------------------------
 

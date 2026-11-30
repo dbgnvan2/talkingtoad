@@ -30,6 +30,9 @@ _MIN_WORDS_FOR_DUP = int(os.getenv("TT_MIN_WORDS_FOR_DUP", "150"))  # skip short
 _NEAR_DUP_JACCARD = float(os.getenv("TT_NEAR_DUP_JACCARD", "0.80"))
 _BOILERPLATE_RATIO = float(os.getenv("TT_BOILERPLATE_RATIO", "0.60"))
 _MIN_PAGES_SITE_CHECKS = int(os.getenv("TT_MIN_PAGES_SITE_CHECKS", "3"))
+# How many contributing pages a site-scoped entity row lists by name. The
+# total is always stated alongside, so the cap discloses what it drops (P9).
+_ENTITY_PAGES_LISTED = int(os.getenv("TT_ENTITY_PAGES_LISTED", "20"))
 # Above this eligible-page count, use MinHash prefilter instead of all-pairs
 # exact Jaccard (keeps large crawls fast); at/below it, compare exactly (P9 —
 # the cap is announced, not silent, via the log below).
@@ -683,12 +686,18 @@ def _check_placeholder_values(page, cfg) -> list[dict]:
     return found
 
 
-def _check_default_hours(page, cfg) -> list[dict]:
-    """openingHoursSpecification that is the plugin default for every day."""
+def _check_default_hours(page, cfg, *, nodes=None) -> list[dict]:
+    """openingHoursSpecification that is the plugin default for every day.
+
+    *nodes* is the already-determined set of nodes to inspect — the site's own,
+    when the caller has worked out which those are. Omitted, the helper reads
+    every entity node on the page, which is what a direct caller holding only a
+    page can know.
+    """
     default = cfg["default_hours"]
     want_days = int(default["days"])
     found: list[dict] = []
-    for obj, _types in _entity_nodes(page):
+    for obj, _types in (nodes if nodes is not None else _entity_nodes(page)):
         spec = obj.get("openingHoursSpecification")
         entries = spec if isinstance(spec, list) else ([spec] if isinstance(spec, dict) else [])
         for entry in entries:
@@ -705,7 +714,30 @@ def _check_default_hours(page, cfg) -> list[dict]:
     return found
 
 
-def _self_entity_nodes(page) -> list[tuple[dict, set[str]]]:
+def _host_of(value) -> str | None:
+    """The bare host a schema identifier points at, or None if it names none."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        netloc = urlparse(value.strip()).netloc
+    except Exception:
+        return None
+    return netloc.replace("www.", "").casefold() or None
+
+
+def _host_claim(obj) -> str | None:
+    """The host this node identifies itself with, or None when it names none.
+
+    ``@id`` counts as well as ``url``: Yoast and RankMath identify the site's
+    own node as ``https://site/#organization`` and may carry no ``url`` field at
+    all, so a rule reading only ``url`` would fail to recognise the most common
+    real node there is.
+    """
+    return _host_of(obj.get("url")) or _host_of(obj.get("@id"))
+
+
+def _self_entity_nodes(page, *, site_host: str | None = None,
+                       lone_node_is_ours: bool = True) -> list[tuple[dict, set[str]]]:
     """The entity nodes that describe THIS site, not third parties.
 
     A page listing several Organization nodes (partners, funders, a member
@@ -713,35 +745,49 @@ def _self_entity_nodes(page) -> list[tuple[dict, set[str]]]:
     address is missing would be noise and, worse, unfixable. Mirrors the
     reasoning already applied in ``_org_names`` (P7).
 
-    With exactly one node, that node is us. With several, keep only those whose
-    ``url`` shares the page's host; if none does, we cannot tell which is us and
-    take none.
+    With several nodes, keep only those identifying our host. With exactly one,
+    whether that node is ours is the caller's call. On the homepage it is, even
+    when its ``url`` names somewhere else: that is the site's own node carrying
+    a wrong url, not a stranger's — which is the behaviour shipped before item
+    6 and the behaviour this keeps. Off the homepage it is not, because a page
+    profiling a single partner has exactly that shape, and charging the
+    operator for a stranger's missing address is a confident wrong answer where
+    silence is merely an incomplete one.
+
+    *site_host* is the crawl's own host; omitted, the page's host stands in.
     """
     nodes = list(_entity_nodes(page))
-    if len(nodes) <= 1:
-        return nodes
-    try:
-        host = urlparse(page.url).netloc.replace("www.", "").casefold()
-    except Exception as exc:
-        # Item 4.2: returning [] leaves E5.1-E5.4 with no entity node to
-        # inspect, which is not the same as finding nothing wrong.
-        incomplete.record("entity_node_ownership", exc, url=page.url)
+    if not nodes:
         return []
+    host = site_host
+    if not host:
+        try:
+            host = urlparse(page.url).netloc.replace("www.", "").casefold()
+        except Exception as exc:
+            # Item 4.2: returning [] leaves E5.1-E5.4 with no entity node to
+            # inspect, which is not the same as finding nothing wrong.
+            incomplete.record("entity_node_ownership", exc, url=page.url)
+            return []
+    if lone_node_is_ours and len(nodes) == 1:
+        return nodes
     owned = []
     for obj, types in nodes:
-        url = obj.get("url")
-        if isinstance(url, str) and url.strip():
-            try:
-                if urlparse(url).netloc.replace("www.", "").casefold() == host:
-                    owned.append((obj, types))
-            except Exception as exc:
-                incomplete.record("entity_node_ownership", exc, url=page.url)
-                continue
+        try:
+            claim = _host_claim(obj)
+        except Exception as exc:
+            incomplete.record("entity_node_ownership", exc, url=page.url)
+            continue
+        if claim == host:
+            owned.append((obj, types))
     return owned
 
 
-def _check_nap(page, cfg) -> tuple[list[str], list[dict]]:
-    """Return (missing_fields, empty_fields) for the page's own entity nodes."""
+def _check_nap(page, cfg, *, nodes=None) -> tuple[list[str], list[dict]]:
+    """Return (missing_fields, empty_fields) for the page's own entity nodes.
+
+    *nodes* is the already-determined set of the site's own nodes; omitted, the
+    helper works them out from the page alone.
+    """
     premises_types = set(cfg["premises_types"])
     required = cfg["nap_required_fields"]
     address_subfields = cfg["address_subfields"]
@@ -749,7 +795,7 @@ def _check_nap(page, cfg) -> tuple[list[str], list[dict]]:
     missing: list[str] = []
     empty: list[dict] = []
 
-    for obj, types in _self_entity_nodes(page):
+    for obj, types in (nodes if nodes is not None else _self_entity_nodes(page)):
         node_type = ", ".join(sorted(types))
         is_premises = bool(types & premises_types)
         wanted = list(required["organization"])
@@ -774,12 +820,90 @@ def _check_nap(page, cfg) -> tuple[list[str], list[dict]]:
     return missing, empty
 
 
-def _check_entity_values(pages, start_url) -> list[Issue]:
-    """Site-scoped value checks over the entity graph (E5.1–E5.4).
+class _MergedFindings:
+    """One code's findings across the crawl, deduped, with their pages.
 
-    Emitted once, at the page carrying the entity node — the homepage where
-    possible. These are site facts, not page facts: charging them per page would
-    multiply one settings error across the whole crawl (R5.1).
+    The same misconfigured node printed into every page's footer is one
+    settings error, so an identical finding seen again adds its page to the
+    record and nothing else. ``pages`` keeps every page that produced the
+    finding, duplicate or not, because "it is on seven pages" is the part an
+    operator needs in order to tell a template fault from a one-page typo.
+    """
+
+    __slots__ = ("items", "pages", "_keys")
+
+    def __init__(self) -> None:
+        self.items: list = []
+        self.pages: list[str] = []
+        self._keys: set = set()
+
+    def add(self, key, item, url: str | None) -> None:
+        if url and url not in self.pages:
+            self.pages.append(url)
+        if key in self._keys:
+            return
+        self._keys.add(key)
+        self.items.append(item)
+
+    def __bool__(self) -> bool:
+        return bool(self.items)
+
+    def extras(self) -> dict:
+        return {"pages": self.pages[:_ENTITY_PAGES_LISTED],
+                "pages_total": len(self.pages)}
+
+    def anchor(self, fallback: str) -> str:
+        """The URL to charge the row to.
+
+        ``pages`` is empty when a contributing page carried no URL at all — a
+        page the store should never produce, but `pages[0]` on it would raise
+        inside ``check_cross_page`` and take every site-wide finding down with
+        it, which is the item 4.2 failure this module exists to stop having.
+        """
+        return self.pages[0] if self.pages else fallback
+
+    def on_more_than_one_page(self) -> str:
+        return f" (on {len(self.pages)} pages)" if len(self.pages) > 1 else ""
+
+
+def _entity_scan_order(pages, start_key: str) -> list:
+    """The pages to inspect, homepage first and then by URL, one per URL.
+
+    Deterministic order matters because the first page to produce a finding is
+    the one the row points at, and a crawl's page order is not a promise.
+    """
+    seen: set[str] = set()
+    unique = []
+    for page in pages:
+        url = getattr(page, "url", None) or ""
+        if url in seen:
+            continue
+        seen.add(url)
+        unique.append(page)
+    unique.sort(key=lambda p: ((getattr(p, "url", None) or "").rstrip("/") != start_key,
+                               getattr(p, "url", None) or ""))
+    return unique
+
+
+def _check_entity_values(pages, start_url) -> list[Issue]:
+    """Site-scoped value checks over the entity graph (E5.1-E5.4).
+
+    Emitted once per code, at the first page carrying the node at fault. These
+    are site facts, not page facts: charging them per page would multiply one
+    settings error across the whole crawl (R5.1).
+
+    Item 6: every page whose entity nodes are the site's own is inspected, not
+    only the homepage. The fallback this replaces -- "the homepage, or failing
+    that any page with an entity node" -- could never run, because the homepage
+    is always in ``pages``. A site whose markup sat on ``/about``, and the
+    ordinary WordPress layout with a tidy ``Organization`` on ``/`` and a broken
+    ``LocalBusiness`` on ``/contact``, both reported a clean bill of health.
+
+    The homepage is inspected whatever it carries, because the placeholder scan
+    reads ``WebSite`` nodes too and that is what search engines read for the
+    site entity. An inner page earns its scan by carrying the site's own entity
+    node, which is what keeps a partners page from contributing a third party's
+    gaps.
     """
     if not pages:
         return []
@@ -793,59 +917,94 @@ def _check_entity_values(pages, start_url) -> list[Issue]:
         incomplete.record("entity_value_checks", exc)
         return []
 
-    # Prefer the start URL's page; fall back to the shallowest page that has an
-    # entity node at all.
     start_key = (start_url or "").rstrip("/")
-    candidates = [p for p in pages if (p.url or "").rstrip("/") == start_key]
-    if not candidates:
-        candidates = [p for p in pages if any(True for _ in _entity_nodes(p))]
-    if not candidates:
-        return []
-    page = candidates[0]
-    rep = page.url
+    site_host = _host_of(start_url) or ""
+
+    # Charged to the crawl's own start URL when a contributing page carried no
+    # URL of its own, so a malformed page record costs one row's precision
+    # rather than the whole site-wide pass.
+    _anchor_fallback = start_url or (getattr(pages[0], "url", None) or "")
+
+    placeholders = _MergedFindings()
+    hours = _MergedFindings()
+    empty = _MergedFindings()
+    missing = _MergedFindings()
+
+    for page in _entity_scan_order(pages, start_key):
+        url = getattr(page, "url", None) or ""
+        is_home = url.rstrip("/") == start_key
+        nodes = _self_entity_nodes(page, site_host=site_host,
+                                   lone_node_is_ours=is_home)
+        if not (is_home or nodes):
+            continue
+
+        for found in _check_placeholder_values(page, cfg):
+            placeholders.add(
+                (found["node"], found["field"], found["value"], found["reason"]),
+                dict(found, page=url), url)
+
+        for entry in _check_default_hours(page, cfg, nodes=nodes):
+            hours.add((entry["days"], entry["opens"], entry["closes"]),
+                      dict(entry, page=url), url)
+
+        page_missing, page_empty = _check_nap(page, cfg, nodes=nodes)
+        for field in page_empty:
+            empty.add((field["node"], field["field"]), dict(field, page=url), url)
+        for name in page_missing:
+            missing.add(name, name, url)
 
     issues: list[Issue] = []
 
-    placeholders = _check_placeholder_values(page, cfg)
     if placeholders:
         issues.append(make_issue(
-            "ENTITY_VALUE_PLACEHOLDER", rep,
-            extra={"fields": placeholders[:20], "fields_total": len(placeholders)},
+            "ENTITY_VALUE_PLACEHOLDER", placeholders.anchor(_anchor_fallback),
+            extra={"fields": placeholders.items[:20],
+                   "fields_total": len(placeholders.items),
+                   **placeholders.extras()},
         ))
         listed = ", ".join(f'{f["node"]}.{f["field"]} = "{f["value"]}"'
-                           for f in placeholders[:3])
-        issues[-1].description = f"Placeholder value published in structured data: {listed}"
+                           for f in placeholders.items[:3])
+        issues[-1].description = (
+            f"Placeholder value published in structured data: {listed}"
+            f"{placeholders.on_more_than_one_page()}")
 
-    hours = _check_default_hours(page, cfg)
     if hours:
-        first = hours[0]
+        first = hours.items[0]
         issues.append(make_issue(
-            "ENTITY_HOURS_DEFAULT", rep,
-            extra={"entries": hours[:5],
-                   "opens": first["opens"], "closes": first["closes"]},
+            "ENTITY_HOURS_DEFAULT", hours.anchor(_anchor_fallback),
+            extra={"entries": hours.items[:5],
+                   "opens": first["opens"], "closes": first["closes"],
+                   **hours.extras()},
         ))
         issues[-1].description = (
             f"Opening hours are published as {first['opens']}-{first['closes']} on all "
             f"{first['days']} days — the plugin default, not verified hours"
-        )
+            f"{hours.on_more_than_one_page()}")
 
-    missing, empty = _check_nap(page, cfg)
     if empty:
         issues.append(make_issue(
-            "ENTITY_FIELD_EMPTY", rep,
-            extra={"fields": empty[:20], "fields_total": len(empty)},
+            "ENTITY_FIELD_EMPTY", empty.anchor(_anchor_fallback),
+            extra={"fields": empty.items[:20],
+                   "fields_total": len(empty.items),
+                   **empty.extras()},
         ))
-        listed = ", ".join(f'{f["node"]}.{f["field"]}' for f in empty[:3])
-        issues[-1].description = f"Entity fields are present but empty: {listed}"
+        listed = ", ".join(f'{f["node"]}.{f["field"]}' for f in empty.items[:3])
+        issues[-1].description = (
+            f"Entity fields are present but empty: {listed}"
+            f"{empty.on_more_than_one_page()}")
+
     if missing:
         issues.append(make_issue(
-            "ENTITY_NAP_INCOMPLETE", rep,
-            extra={"missing_fields": missing[:20], "missing_fields_total": len(missing)},
+            "ENTITY_NAP_INCOMPLETE", missing.anchor(_anchor_fallback),
+            extra={"missing_fields": missing.items[:20],
+                   "missing_fields_total": len(missing.items),
+                   **missing.extras()},
         ))
         issues[-1].description = (
-            f"{len(missing)} identity field{'s' if len(missing) != 1 else ''} absent from "
-            f"structured data: {', '.join(missing[:3])}"
-        )
+            f"{len(missing.items)} identity field"
+            f"{'s' if len(missing.items) != 1 else ''} absent from "
+            f"structured data: {', '.join(missing.items[:3])}"
+            f"{missing.on_more_than_one_page()}")
 
     return issues
 

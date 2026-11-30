@@ -1,6 +1,6 @@
 """Item 3 — the template is not the page.
 
-Spec:  docs/pending/2026-11-29_phase8-confirmed-leads.md#5
+Spec:  the Phase 8 confirmed-leads spec (folded 2026-11-30) §5
        docs/functional-specification.md §4.41
 
 `parse_page` had no single notion of "the main content". Three helpers deleted
@@ -635,3 +635,59 @@ class TestTheLinkFlagItself:
             "<main><h1>Fees</h1></main>"))
         assert any(l.url == "https://example.com/about/" and l.is_internal
                    for l in page.links)
+
+
+# ---------------------------------------------------------------------------
+# Carried from the item 3 QA gate (2026-11-30). The gate declared
+# `parser.py:464` consistent with `page.word_count` under Q3 and Q4. True
+# before the all-chrome fallback, false after it: the extractability check ran
+# before the content scope existed, so on a page whose every word is chrome it
+# was handed 0 while the page went on to report the wider count. A page could
+# therefore report 92 words and "content is not in text form" together — a
+# finding resting on a number the page does not report, which is the defect
+# class item 3 exists to remove.
+# ---------------------------------------------------------------------------
+
+
+class TestEveryConsumerReadsTheSameWordCount:
+    @staticmethod
+    def _chrome_only(words: int) -> str:
+        filler = " ".join(["community"] * words)
+        return (f"<header><h1>Our Clinic</h1></header>"
+                f"<footer><p>{filler}</p>"
+                f"<img src='/x.jpg' alt='clinic'></footer>")
+
+    def test_a_chrome_only_page_is_not_called_media_dominated(self):
+        """92 words is well clear of the 50-word media gate. The page may be
+        all template, and the fallback says so in the log, but it must not
+        report a word count and a finding that contradict it."""
+        page = _parse(_doc(self._chrome_only(90)))
+        assert page.word_count > 50
+        assert page.content_not_in_text_reason is None, (
+            f"reported {page.word_count} words and "
+            f"{page.content_not_in_text_reason!r} in the same breath")
+
+    def test_a_genuinely_media_dominated_page_still_says_so(self):
+        """The control. Narrowing the count must not silence the check it
+        feeds: a page with a real body of eight words and an image is media
+        dominated, and the fallback never fires because it has content."""
+        page = _parse(_doc("<main><h1>Gallery</h1><p>Eight words of body text "
+                           "live here</p><img src='/x.jpg' alt='g'></main>"))
+        assert 0 < page.word_count < 50
+        assert page.content_not_in_text_reason == "media_dominated"
+
+    def test_the_embed_gate_reads_the_same_number_too(self):
+        """`answer_in_embed` gates at 100 words on the same value."""
+        body = self._chrome_only(140).replace(
+            "<img src='/x.jpg' alt='clinic'>", "<iframe src='/v'></iframe>")
+        page = _parse(_doc(body))
+        assert page.word_count > 100
+        assert page.content_not_in_text_reason is None
+
+    def test_an_ordinary_page_is_unaffected(self):
+        """Guards the guard: the fix must change only the fallback case."""
+        page = _parse(_doc("<header><h1>Clinic</h1></header><main><p>"
+                           + " ".join(["word"] * 60)
+                           + "</p><img src='/x.jpg' alt='c'></main>"))
+        assert page.word_count == 60
+        assert page.content_not_in_text_reason is None

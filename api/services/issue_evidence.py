@@ -55,6 +55,10 @@ _NOISE_KEYS = frozenset({
     "mixed_content_items_total", "nofollow_links_total", "missing_fields_total",
     "unresolved", "is_lazy_loaded", "faq_heading", "page_type", "year",
     "total_occurrences", "empty_anchor_hrefs",
+    # Item 6: `pages` is listed by name with its own "and N more"
+    # disclosure, so the bare count beside it is the noise this set
+    # exists to drop.
+    "pages_total",
 })
 
 # Keys that are hidden ONLY when a better key is present. ND2 (2026-09-02):
@@ -111,6 +115,12 @@ _KEY_LABELS = {
     "variants": "Name variants found",
     "issues": "Detected problems",
     "anchor_texts": "Anchor text used",
+    # Item 6: the entity-value checks are site-scoped and now read every page
+    # carrying the site's own entity node, so the row must say which pages it
+    # came from. Without this the operator is told a field is wrong and not
+    # where to edit it — and a location stored but never rendered is no
+    # disclosure at all (P25).
+    "pages": "Found on",
 }
 
 _MAX_LINE = 160
@@ -125,6 +135,19 @@ def _label(key: str) -> str:
     if key in _KEY_LABELS:
         return _KEY_LABELS[key]
     return key.replace("_", " ").strip().capitalize()
+
+
+def _page_path(url) -> str | None:
+    """``on /about/`` for a URL, or None when there is no page to name."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        from urllib.parse import urlparse
+
+        path = urlparse(url.strip()).path or "/"
+    except Exception:
+        return None
+    return f"on {path}"
 
 
 def _row_to_line(row: dict) -> str | None:
@@ -166,10 +189,14 @@ def _row_to_line(row: dict) -> str | None:
         node = row.get("node")
         name = f"{node}.{field}" if node else str(field)
         value = row.get("value")
+        # Item 6: a site-scoped entity finding can now draw its fields from
+        # several pages, so a row names the page it came from. Stored and not
+        # rendered, it would be the P25 shape this module was rewritten to fix.
+        where = _page_path(row.get("page"))
+        note = ", ".join(x for x in (row.get("reason"), where) if x)
         if value is not None:
-            return _clip(f'{name} = "{value}"')
-        reason = row.get("reason")
-        return _clip(f"{name}" + (f" ({reason})" if reason else ""))
+            return _clip(f'{name} = "{value}"' + (f" ({note})" if note else ""))
+        return _clip(f"{name}" + (f" ({note})" if note else ""))
 
     # A named entity variant (ENTITY_NAME_INCONSISTENT).
     if row.get("name"):
