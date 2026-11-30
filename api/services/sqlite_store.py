@@ -62,6 +62,34 @@ def _kept_info_sql(info_detail: str, prefix: str = "") -> str:
     return f"({above_info_band} OR {impact} >= {int(floor)})"
 
 
+# SQLite's wording for the one migration error that means "already applied".
+# Item 7.1 (2026-11-29): `_migrate` wrapped 60-odd ALTER statements in five
+# identical `except aiosqlite.OperationalError: pass` handlers, three of them
+# commented "Column already exists" as a statement of fact. That exception class
+# also carries `database is locked`, `attempt to write a readonly database`,
+# `database or disk is full`, `disk I/O error` and `no such table`. Proven
+# against a read-only pre-migration database: every ALTER failed, every failure
+# was swallowed, `init()` logged success, and the store came up with 11 of 37
+# `crawl_jobs` columns — then returned 500 on essentially every request, with
+# the logs pointing at the reader rather than at the startup that caused it.
+_DUPLICATE_COLUMN_MESSAGE = "duplicate column name"
+
+
+def _is_duplicate_column_error(exc: BaseException) -> bool:
+    """True only when the ALTER failed because the column is already there.
+
+    This is the one `OperationalError` a migration may ignore, and ignoring it
+    is what makes `_migrate` idempotent — a store that refused to start on an
+    already-migrated database would be a worse bug than the one this fixes.
+    Every other message means the migration did not happen, so the schema the
+    rest of the process assumes does not exist.
+
+    Spec:  docs/functional-specification.md §4.36
+    Tests: tests/test_migration_failure_is_not_success.py
+    """
+    return _DUPLICATE_COLUMN_MESSAGE in str(exc).lower()
+
+
 class SQLiteJobStore:
     """SQLite-backed job store. Use as an async context manager or call ``init()`` manually."""
 
@@ -79,6 +107,29 @@ class SQLiteJobStore:
         await self._db.commit()
         await self._migrate()
         logger.info("job_store_init", extra={"db_path": self._db_path})
+
+    async def _add_column(self, table: str, col: str, col_type: str) -> None:
+        """Add one column, tolerating only "it is already there".
+
+        One call for all five migration loops: five copies of this rule were
+        five chances to fix four of them (P13). A failure that is not a
+        duplicate column is logged with the column it died on — otherwise the
+        next reader's `no such column: phase` is the only clue anyone gets —
+        and re-raised, so `init()` fails instead of handing out a store with a
+        schema the rest of the process does not have.
+        """
+        try:
+            await self._db.execute(
+                f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"
+            )
+        except aiosqlite.OperationalError as exc:
+            if _is_duplicate_column_error(exc):
+                return
+            logger.error("migration_failed", extra={
+                "table": table, "column": col, "column_type": col_type,
+                "error": str(exc), "db_path": self._db_path,
+            })
+            raise
 
     async def _migrate(self) -> None:
         """Add columns introduced after initial schema creation (idempotent)."""
@@ -105,13 +156,7 @@ class SQLiteJobStore:
             ("last_technical_improvement_at",  "TEXT"),
         ]
         for col, col_type in page_columns:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE crawled_pages ADD COLUMN {col} {col_type}"
-                )
-            except aiosqlite.OperationalError:
-                # Column likely already exists
-                pass
+            await self._add_column("crawled_pages", col, col_type)
 
         # Job level migrations
         job_columns = [
@@ -147,13 +192,7 @@ class SQLiteJobStore:
             ("offsite_links", "TEXT"),
         ]
         for col, col_type in job_columns:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE crawl_jobs ADD COLUMN {col} {col_type}"
-                )
-            except aiosqlite.OperationalError:
-                # Column likely already exists
-                pass
+            await self._add_column("crawl_jobs", col, col_type)
 
         issue_columns = [
             ("impact",             "INTEGER NOT NULL DEFAULT 0"),
@@ -170,13 +209,7 @@ class SQLiteJobStore:
             ("confidence_label",   "TEXT"),
         ]
         for col, col_type in issue_columns:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE issues ADD COLUMN {col} {col_type}"
-                )
-            except aiosqlite.OperationalError:
-                # Column already exists
-                pass
+            await self._add_column("issues", col, col_type)
 
         # Image table migrations (v1.9image)
         image_columns = [
@@ -192,13 +225,7 @@ class SQLiteJobStore:
             ("ai_analysis_metadata", "TEXT"),
         ]
         for col, col_type in image_columns:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE images ADD COLUMN {col} {col_type}"
-                )
-            except aiosqlite.OperationalError:
-                # Column already exists
-                pass
+            await self._add_column("images", col, col_type)
 
         await self._migrate_image_score_nullability()
 
@@ -214,13 +241,7 @@ class SQLiteJobStore:
             ("gsc_top_queries",             "TEXT"),
         ]
         for col, col_type in perf_columns:
-            try:
-                await self._db.execute(
-                    f"ALTER TABLE performance_ledger ADD COLUMN {col} {col_type}"
-                )
-            except aiosqlite.OperationalError:
-                # Column already exists
-                pass
+            await self._add_column("performance_ledger", col, col_type)
 
         await self._db.commit()
 

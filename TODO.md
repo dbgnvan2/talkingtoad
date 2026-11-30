@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (10)
+## Adjacent — found while fixing, deliberately not swept in (11)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -449,6 +449,21 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   returns `None` for the rest. The docstring is what made the silent 4xx range (item 2.3) read as
   deliberate for as long as it did. `external_link_issue` now carries the real rule for external
   links; `issue_for_status` keeps its narrower job and should say so.
+
+<!-- Adjacent, found while fixing Phase 8 item 7 (2026-11-29) -->
+
+- [ ] **The image-issue tally drops a malformed row without counting it**
+  (`api/services/sqlite_store.py:1655-1661`). `get_image_stats` walks every
+  non-NULL `issues` column and tallies the codes inside; a row whose JSON will
+  not parse is skipped by `except (json.JSONDecodeError, TypeError): pass`, so
+  the per-code counts come out low and nothing says by how much (P2/P9). Unlike
+  the migration handlers fixed in item 7 this one cannot simply re-raise — one
+  bad row must not take down the image panel — so the fix is a count of skipped
+  rows surfaced beside the tally, which is a disclosure change and belongs with
+  the §4.x disclosure family rather than in a migration fix. Found while
+  sweeping `sqlite_store.py` for siblings of the swallowed `OperationalError`;
+  the two handlers that remain in that module are this one and the
+  `_migrate_image_score_nullability` block, which already logs and re-raises.
 
 ## Parked — needs a decision, not a fix (9)
 

@@ -3029,6 +3029,136 @@ retry to 405, dropping the 4xx arm, shrinking the unverifiable set back to four,
 restoring the router's `issue_for_status` call, and removing 404's exemption from
 the unverifiable override each turn tests red.
 
+### 4.35 Two spellings of one query string are one page (Phase 8 item 7.2, 2026-11-29)
+
+`normalise_url` is the crawler's page-identity function. The `visited` set
+(`engine.py`), the link queue, the sitemap set and orphan detection all key on
+its output, so whatever it treats as two pages is two pages everywhere at once.
+
+Its docstring promised step 4, *"Rebuild **sorted**, stable query string from
+surviving params"*. Sixteen lines below, the code's own comment said
+*"preserve order of remaining params"*, and the code followed the comment:
+
+```
+https://s.ca/p?a=1&b=2  ->  https://s.ca/p?a=1&b=2
+https://s.ca/p?b=2&a=1  ->  https://s.ca/p?b=2&a=1   same? False
+```
+
+Two statements of one contract, sixteen lines apart, and the reader has no way
+to know which one the code implements. Neither the v1.4 product spec
+(`docs/specs/core-crawler/v1.4-nonprofit-crawler.md` §2.7) nor anything else
+asked for sorting — it asks only that non-tracking parameters be preserved,
+which sorting does — so the docstring asserted a step that was never
+implemented and never required.
+
+**Consequence.** A site that emits both spellings — hand-written links beside
+generated ones, a faceted widget, a sitemap built by a different code path —
+gets one page audited twice: fetched twice, counted twice in `pages_crawled`,
+reported as a duplicate title and description of itself, possibly reported as a
+sitemap gap or an orphan, and taking two slots against `QUERY_VARIANT_CAP = 50`.
+
+**Behaviour (decision 2 at approval: sort).** The surviving parameters are
+sorted **by name** after the tracking strip, so `?a=1&b=2` and `?b=2&a=1`
+normalise to one URL and the docstring is true. The sort is by key only and
+`sorted` is stable, so repeated keys keep their relative order: `?tag=b&tag=a`
+stays `tag=b&tag=a`. A repeated key is often an array whose order carries
+meaning, and sorting by (key, value) would rewrite what the page said.
+
+Page identity changes for URLs that carry two or more query parameters in a
+non-sorted order. Nothing else moves: a single parameter, no parameters, a
+different value (`?page=2` vs `?page=3`), a subset (`?a=1` vs `?a=1&b=2`) and
+the key/value distinction (`?a=b` vs `?b=a`) are all unchanged, and each has a
+test saying so — a canonicaliser that collapses too much is worse than one that
+collapses too little, because the pages it merges go unaudited and the
+dashboard does not say so.
+
+**Tests.** `tests/test_query_order_is_one_page.py` — 18 cases. The engine-level
+half is the half that matters: asserting the normaliser against itself cannot
+catch the consequence, which is the lesson ND3 (§4.10) taught. A homepage links
+both spellings of a search page; the crawl must produce three pages not four,
+`pages_crawled` must read 3, no duplicate-content finding may name the search
+page, and `CANONICAL_MISSING` — which is correct for a page carrying a query
+string — must appear exactly once, which is itself the proof that one page was
+seen. Two further tests pin the contract to one statement: the docstring must
+still say "sorted", and the module must contain no comment claiming order is
+preserved. Mutation-tested: dropping the sort turns 9 cases red, and sorting by
+(key, value) instead of by key turns the repeated-key case red.
+
+### 4.36 A failed migration is not a successful startup (Phase 8 item 7.1, 2026-11-29)
+
+`SQLiteJobStore._migrate` adds the columns introduced after the initial schema —
+60-odd of them across five tables — and it did so inside five identical
+handlers:
+
+```python
+except aiosqlite.OperationalError:
+    # Column already exists        (three of the five; the other two say "likely")
+    pass
+```
+
+The comment is the defect in both spellings. `OperationalError` also carries
+`database is locked`, `attempt to write a readonly database`,
+`database or disk is full`, `disk I/O error` and `no such table`.
+
+**Proven** — a real `init()` against an existing pre-migration database whose
+file is read-only:
+
+```
+init() SUCCEEDED.  crawl_jobs columns 11; has 'phase'? False
+first reader -> OperationalError: no such column: phase
+```
+
+All 26 `crawl_jobs` migrations and every page, issue, image and ledger
+migration failed, every failure was swallowed, and `init()` logged
+`job_store_init`. The store came up with 11 of 37 columns and then returned 500
+on essentially every request, with the logs naming the reader rather than the
+startup that caused it. The real cost is diagnosis: nothing in the record says
+the schema was never applied.
+
+Before this fix the locked-database case failed loudly only by accident — the
+unguarded `PRAGMA table_info(images)` in `_migrate_image_score_nullability`
+hits the same lock and propagates. Reordering or wrapping that one call would
+have silenced the lock case too.
+
+**Behaviour.** One rule, `_is_duplicate_column_error`: a `duplicate column
+name` message means the migration is already applied and is ignored, which is
+what makes `_migrate` idempotent. Every other message means the migration did
+not happen, so it is logged with the table, the column, its type and the
+database path — the next reader's `no such column: phase` is otherwise the only
+clue anyone gets — and re-raised, so `init()` fails rather than handing out a
+store whose schema the rest of the process does not have.
+
+The five handlers are now one call, `_add_column`. Five copies of one rule were
+five chances to fix four of them (P13), and an AST test fails on any new
+`OperationalError` handler in that module whose body swallows without
+classifying the message — so a sixth migration loop cannot bring the old shape
+back.
+
+**The idempotence case is the control, and it is why the fix is not "fail if
+the file is not writable".** On an already-migrated read-only database every
+ALTER raises, and the store must still start: the *reason* the statement failed
+is the only thing that distinguishes "already done" from "could not be done".
+A store that refused to start there would be a worse defect than the one being
+fixed.
+
+**Tests.** `tests/test_migration_failure_is_not_success.py` — 21 cases, the
+controls written first (a second and third `init()` on the same database
+succeed; a migrated database opened read-only starts and answers a read).
+Then: `init()` raises on a read-only pre-migration database; no half-migrated
+store is ever handed out; the helper ignores a duplicate column and raises for
+a missing table; and the classification rule is swept over the messages the
+exception class actually carries, each asserted fatal by name. Mutation-tested:
+restoring the swallow turns 4 red, re-raising even on a duplicate column turns
+the 3 controls red, loosening the match to `column` or to `name` turns the
+sweep red, and adding a sixth loop with the old shape turns the AST guard red.
+
+One test-hygiene fix came out of that mutation run and is recorded here because
+it is a trap for the next person: `aiosqlite` runs each connection on a
+non-daemon thread, so a store left open by a raising `init()` keeps the
+interpreter alive and the run **hangs instead of failing**. The helper closes
+in a `finally` (P30). A control test that hangs rather than failing is a
+control test nobody can read.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

@@ -56,7 +56,9 @@ def normalise_url(url: str) -> str:
     1. Lowercase scheme and host.
     2. Remove fragment identifier.
     3. Strip known tracking/session parameters.
-    4. Rebuild sorted, stable query string from surviving params.
+    4. Rebuild a **sorted** (by parameter name), stable query string from the
+       surviving params, so `?a=1&b=2` and `?b=2&a=1` are one page. Repeated
+       keys keep their relative order.
     5. Strip trailing slash from path (root path "/" is kept), and give an
        EMPTY path the root "/" — ``https://site.ca`` and ``https://site.ca/``
        are the same page (ND3).
@@ -72,13 +74,31 @@ def normalise_url(url: str) -> str:
     scheme = parsed.scheme.lower()
     host = parsed.netloc.lower()
 
-    # Strip tracking params; preserve order of remaining params
+    # Strip tracking params, then sort the survivors BY KEY so two spellings of
+    # one query string are one page.
+    #
+    # Item 7.2 (2026-11-29): this block preserved the site's ordering while the
+    # docstring four lines above step 4 promised a sorted query string. The code
+    # followed the comment, so `?a=1&b=2` and `?b=2&a=1` were two pages —
+    # fetched twice, counted twice in `pages_crawled`, reported as duplicate
+    # titles and descriptions of each other, and each taking a slot against
+    # QUERY_VARIANT_CAP. `normalise_url` is the crawler's page-identity
+    # function (the `visited` set, the link queue, the sitemap set, orphan
+    # detection), so a second spelling is a second page everywhere at once.
+    #
+    # The sort is BY KEY and `sorted` is stable, so repeated keys keep their
+    # relative order: `?tag=b&tag=a` stays `tag=b&tag=a`. A repeated key is
+    # often an array and its order can carry meaning; sorting by (key, value)
+    # would rewrite the caller's list to say something else.
+    #
+    # Spec:  docs/functional-specification.md §4.35
+    # Tests: tests/test_query_order_is_one_page.py
     surviving = [
         (k, v)
         for k, v in parse_qsl(parsed.query, keep_blank_values=True)
         if k not in _STRIP_PARAMS
     ]
-    query = urlencode(surviving)
+    query = urlencode(sorted(surviving, key=lambda kv: kv[0]))
 
     path = parsed.path
 

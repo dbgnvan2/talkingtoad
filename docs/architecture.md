@@ -69,7 +69,9 @@ All URLs are normalised before deduplication (spec §2.7):
 - Lowercase scheme and host
 - Remove fragment identifiers (`#section`)
 - Strip UTM and tracking parameters (`utm_source`, `utm_medium`, `fbclid`, `gclid`, `ref`, `sid`, `session_id`)
-- Preserve all other query parameters
+- Preserve all other query parameters, **sorted by parameter name** so
+  `?a=1&b=2` and `?b=2&a=1` are one page (repeated keys keep their relative
+  order). See `docs/functional-specification.md` §4.35.
 - Cap query-string variants per path at 50
 
 ### External link checking

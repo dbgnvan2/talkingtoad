@@ -600,6 +600,12 @@ the two direct-call tests were written to protect.
 
 ## 9. Item 7 — the data layer's stated contract is not what it does
 
+> **FOLDED 2026-11-29.** Both sub-items implemented, tested and merged into
+> §4.36 (9.1) and §4.35 (9.2) of `docs/functional-specification.md`. Decision 2
+> at approval resolved 9.2 to **sort**. No new numeric bounds, so
+> `docs/thresholds.md` is unchanged. Kept here only so the remaining items keep
+> their numbering; this file is deleted when the last of the seven folds in.
+
 ### 9.1 Migrations swallow every `OperationalError`
 
 **Site:** five handlers — `api/services/sqlite_store.py:112`, `:154`, `:177`,
