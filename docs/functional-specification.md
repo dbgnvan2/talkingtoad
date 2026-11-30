@@ -3660,15 +3660,44 @@ path is worthless if the path was not taken: an early draft of the scoped case
 drained its queue and took the *normal* exit while appearing to test
 cancellation.
 
-**The guard is bidirectional (added 2026-11-30 after the Phase 9 QA gate).**
-`_finish` already refused a keyword that is not a `CrawlResult` field. It now
-also refuses to *omit* one: `omitted = {f.name for f in dataclass_fields(CrawlResult)} - set(fields)`
-must be empty. The gate found that the first assert alone left the dangerous
-direction open — add a 24th field, classify it in the test above, and a
-`_finish` that never names it would report it at its default while all sixteen
-tests passed. Classifying a field is not the same as naming it. The guard runs
-on every crawl, so the suite cannot go green with a field `_finish` has
-forgotten.
+**The guard is bidirectional, and it is written once (added 2026-11-30 after
+two Phase 9 QA gates).** `_finish` already refused a keyword that is not a
+`CrawlResult` field. The completeness check now also refuses to *omit* one. The
+first gate found that the "unknown keyword" assert alone left the dangerous
+direction open: add a 24th field, classify it in the test above, and an exit
+that never names it would report it at its default while all sixteen tests
+passed. Classifying a field is not the same as naming it.
+
+The second gate found the first fix in the wrong place. It lived inside
+`_finish`, but `_finish` is not the only construction site — `_nothing_measured`
+builds a `CrawlResult` on the early-abort path without going anywhere near it,
+so a 24th field still defaulted silently there. One rule with two
+implementations is how the first fix missed half the problem (`LEARNINGS.md`
+P13). The check is therefore a single module-level `_complete(fields)` that
+**both** sites route through:
+
+- `_nothing_measured` → `CrawlResult(**_complete(dict(...)))`
+- `_finish` → `CrawlResult(**_complete(fields))`
+
+`_complete` raises `AssertionError` explicitly rather than using the `assert`
+statement, because `assert` is stripped under `python -O` and a completeness
+guard that vanishes under an optimisation flag is not a guard. (Nothing in this
+repo runs with `-O`; the explicit raise is so that staying true does not depend
+on that.) Because every construction site calls it, the guard runs on every
+crawl and the suite cannot go green with a field an exit path has forgotten.
+Measured: adding a 24th field and classifying it fails 14 of the file's 21
+tests, where the single-site guard failed 10; the newly-caught ones are the
+early-abort path the first fix could not reach.
+
+**A third construction site cannot bypass it quietly.**
+`TestEveryConstructionSiteIsGuarded` reads the engine source, lists every line
+that constructs a `CrawlResult`, and asserts each one calls `_complete()`. It
+is a source-text test rather than a behavioural one because a build site that
+no test exercises is exactly the site that needs catching — behaviour cannot
+see it. Verified against a mutation that routes one site through an unchecked
+passthrough: caught. Three further tests exercise `_complete` directly (a
+missing field, an unknown field, and a complete dict that must pass, so the
+first two cannot be satisfied by any exception at all).
 
 ### 4.44 The preflight is one function, and the queue setup is deliberately not (Phase 9 item 9.4, 2026-11-30)
 
@@ -3677,7 +3706,8 @@ and sitemap discovery, the HTTP→HTTPS redirect check, www canonicalisation,
 llms.txt, ai.txt, AI-bot access, and the missing-sitemap finding — every check
 that happens once per job before the first page is fetched. That block is now
 `_preflight()`, a module-level function returning a `Preflight` record, and
-`run_crawl` is 1,535 lines.
+`run_crawl` is 1,538 lines — 1,535 immediately after the extraction, plus the
+three the §4.43 completeness guard added inside `_finish`.
 
 **Why this seam and not the one below it.** The choice was measured, not
 estimated. For each possible cut point in the region, count the names defined
@@ -3688,12 +3718,15 @@ above it that are read below it:
 | A — preflight and discovery | 631–831 (200) | 14 | **0** |
 | B — queue and budget setup | 835–949 (115) | 26–28 | **12** |
 
-The crossing count moves by one or two depending on exactly where the boundary
-is drawn and whether `_finish`'s own definition is counted inside the region —
-26 by the pre-extraction line numbering above, 28 measured against the file as
-it now stands. That figure is therefore not the load-bearing one. **The twelve
-is**, and it is stable under both boundaries: twelve of the values crossing
-seam B are read by `_finish` to build the result.
+The crossing count is sensitive both to where the boundary is drawn and to what
+counts as a crossing value — whether a module-level constant referenced in the
+region counts, whether a nested definition (`_finish`, `_in_scope`) counts as a
+value, whether a name rebound below the seam counts as read. Re-measurements
+gave 26 and 28 under different combinations of those choices. That figure is
+therefore not the load-bearing one, and no single cause for the spread is
+claimed here. **The twelve is load-bearing**, and it is stable under every
+combination tried: twelve of the values crossing seam B are read by `_finish`
+to build the result.
 
 Seam A was extracted. **Seam B was not, and should not be.** The Phase 9 spec
 rated it "pure initialisation, no output state, no risk"; the measurement

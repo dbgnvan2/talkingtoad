@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (16)
+## Adjacent — found while fixing, deliberately not swept in (19)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -536,7 +536,7 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   three, in the file alone, and in the `a-i` subset. Mechanism: the module's
   fixture sets `_IMAGE_HEAD_BUDGET_S` to `0.1` (line 93) and this test then
   asserts the *complete* result — all three images measured, three flagged.
-  The budget cancels the `asyncio.gather` on expiry, so if three mocked HEAD
+  The budget cancels the pending tasks left by `asyncio.wait` on expiry, so if three mocked HEAD
   requests take longer than 100 ms of wall clock the control test loses an
   image and fails. It is the control case for the budget tests around it, not
   a test of the budget itself, so it does not need the tightened value. Not
