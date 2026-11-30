@@ -293,9 +293,29 @@ async def test_nh9b_rescan_runs_url_structure_checks_on_html_too(store):
 _OVERSIZE = 11 * 1024 * 1024  # over _PDF_SIZE_LIMIT (10 MB)
 
 
+def _oversize_pdf_bytes() -> bytes:
+    """A PDF whose BODY really is over the 10 MB limit.
+
+    Item 4.4 (2026-11-29): the PDF fixtures used to send a 400-byte body with a
+    `content-length: 11 MB` header, because `check_asset` read the header and
+    nothing else. It now prefers the measured body — `fetch_page` reads a PDF's
+    bytes, and a header is only the server's claim about them — so a fixture
+    that declares a size it does not send no longer trips the limit, and should
+    not: the file in that response is 400 bytes.
+    Padded with a PDF comment line so the bytes stay a parseable PDF.
+    """
+    base = _pdf_bytes()
+    pad = b"\n% " + b"x" * (_OVERSIZE - len(base) - 4) + b"\n"
+    return base + pad
+
+
 async def _rescan_with_length(store, url, body, content_type, content_length):
-    """A HEAD-sized response: check_asset reads content-length, not the body,
-    so an 11 MB PDF is declared rather than transferred."""
+    """A response declaring `content-length`, as a static-asset server does.
+
+    For an image the body is never read, so the header is the only size there
+    is. For a PDF the body IS read and is what the size check now measures, so
+    a PDF fixture here must actually be as large as it claims.
+    """
     with respx.mock(assert_all_mocked=False, assert_all_called=False) as rx:
         rx.get(url).mock(return_value=httpx.Response(
             200, content=body,
@@ -307,8 +327,9 @@ async def _rescan_with_length(store, url, body, content_type, content_length):
 
 
 async def test_nh11_rescan_reports_an_oversized_pdf(store):
-    res = await _rescan_with_length(store, PDF_URL, _pdf_bytes(),
-                                    "application/pdf", _OVERSIZE)
+    body = _oversize_pdf_bytes()
+    res = await _rescan_with_length(store, PDF_URL, body,
+                                    "application/pdf", len(body))
     assert "PDF_TOO_LARGE" in {i.issue_code for i in res.issues}, (
         "a re-check of an 11 MB PDF dropped the size finding the crawl "
         "reports — the same class as the URL_UPPERCASE loss")
@@ -483,10 +504,11 @@ async def test_nh8d_both_paths_agree_on_an_OVERSIZED_pdf(store):
     PDF_TOO_LARGE going missing from the rescan path — which is exactly the gap
     the QA gate found in the first half of this fix. This one declares 11 MB on
     both paths, so the size code is inside the compared set."""
-    crawl = await _crawl_with_pdf(_pdf_bytes(), content_length=_OVERSIZE)
+    body = _oversize_pdf_bytes()
+    crawl = await _crawl_with_pdf(body, content_length=len(body))
     crawl_codes = {i.code for i in crawl.issues if PDF_URL in (i.page_url or "")}
-    res = await _rescan_with_length(store, PDF_URL, _pdf_bytes(),
-                                    "application/pdf", _OVERSIZE)
+    res = await _rescan_with_length(store, PDF_URL, body,
+                                    "application/pdf", len(body))
     rescan_codes = {i.issue_code for i in res.issues}
     assert "PDF_TOO_LARGE" in crawl_codes, "the fixture no longer trips the size limit"
     assert crawl_codes == rescan_codes, (

@@ -37,7 +37,13 @@ _SITE_CODES = ["HTTP_PAGE", "HTTPS_REDIRECT_MISSING",
                # page facts: charging them per page would multiply one
                # misconfiguration across the whole crawl.
                "ENTITY_HOURS_DEFAULT", "ENTITY_NAP_INCOMPLETE",
-               "ENTITY_FIELD_EMPTY", "ENTITY_VALUE_PLACEHOLDER"]
+               "ENTITY_FIELD_EMPTY", "ENTITY_VALUE_PLACEHOLDER",
+               # Item 4.2 — a cross-page check that raised did so once for the
+               # whole site, not once per page, so the disclosure is anchored at
+               # the start URL with site scope. The per-page twin,
+               # CHECKS_INCOMPLETE, stays page-scoped: a check can fail on one
+               # page and run fine on the next.
+               "SITE_CHECKS_INCOMPLETE"]
 
 
 def _imp(code: str) -> int:

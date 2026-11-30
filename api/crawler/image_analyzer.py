@@ -51,6 +51,11 @@ GENERIC_ALT_TERMS = {
 # ---------------------------------------------------------------------------
 
 
+# Item 4.5 — how many example URLs the coverage note carries. A bound, not a
+# cap on the finding: `images_unchecked` always states the true total.
+_UNCHECKED_URL_SAMPLE = 10
+
+
 def analyze_image(
     img: ImageInfo,
     config: dict | None = None,
@@ -133,6 +138,10 @@ def analyze_batch(
 
         # Track which issues affect this image
         img.issues = [i.code for i in issues]
+
+    # Item 4.5: say which pages' image sizing could NOT be checked, before the
+    # per-image findings are read as a complete verdict.
+    all_issues.extend(_check_overscale_coverage(images, job_id))
 
     # Check for duplicates across all images
     duplicate_issues = _check_duplicates(images, job_id)
@@ -271,14 +280,14 @@ def _check_performance(
 
     # ── Root cause: IMG_OVERSCALED (intrinsic ≫ rendered) ────────────────────
     overscaled = False
-    if img.width and img.rendered_width and img.rendered_width > 0:
-        ratio = img.width / img.rendered_width
+    if img.width and img.declared_width and img.declared_width > 0:
+        ratio = img.width / img.declared_width
         if ratio > cfg["overscale_ratio"]:
             overscaled = True
             issues.append(make_issue(
                 "IMG_OVERSCALED", img.page_url, job_id=job_id,
                 extra={"image_url": img.url, "intrinsic_width": img.width,
-                       "rendered_width": img.rendered_width, "ratio": round(ratio, 1),
+                       "declared_width": img.declared_width, "ratio": round(ratio, 1),
                        "likely_lcp": is_lcp},
             ))
 
@@ -357,14 +366,14 @@ def _check_responsive(img: ImageInfo, cfg: dict, job_id: str) -> list[Issue]:
 
     # IMG_NO_SRCSET - only flag if image is being scaled down
     if not img.has_srcset:
-        if img.width and img.rendered_width and img.width > img.rendered_width:
+        if img.width and img.declared_width and img.width > img.declared_width:
             issues.append(make_issue(
                 "IMG_NO_SRCSET", img.page_url,
                 job_id=job_id,
                 extra={
                     "image_url": img.url,
                     "intrinsic_width": img.width,
-                    "rendered_width": img.rendered_width,
+                    "declared_width": img.declared_width,
                 }
             ))
 
@@ -432,6 +441,52 @@ def _image_identity(url: str) -> str:
             if k.lower() not in _IMAGE_URL_NOISE_PARAMS]
     return urlunsplit((parts.scheme, parts.netloc, parts.path,
                        urlencode(kept), ""))
+
+
+def _check_overscale_coverage(images: list[ImageInfo], job_id: str) -> list[Issue]:
+    """One note per page for the images IMG_OVERSCALED could not be run on.
+
+    Item 4.5 (2026-11-29). IMG_OVERSCALED needs two numbers: the file's
+    intrinsic width (measured by the dimension pass) and the width the page
+    declares for it. The second comes from the `width` HTML attribute and is
+    absent on most modern markup — a responsive theme sizes images in CSS, and
+    `width="100%"` parses to None. For those images the check cannot run, and
+    before this it produced exactly what a correctly-sized image produces:
+    nothing. Proven on a 2000px file in a 400px column — ratio 1.0, no finding,
+    no record that nothing was checked.
+
+    Reported per PAGE rather than per image on purpose: on a photo-heavy site
+    the per-image form would be hundreds of impact-0 rows, and the reader's
+    question is "was this page's image sizing checked?", not which of 40 images
+    lacked an attribute. The image URLs travel in `extra` for anyone who wants
+    them.
+
+    Only images whose intrinsic width WAS measured are counted: an unmeasured
+    image is already disclosed by `images_measured` / `images_measurable`, and
+    counting it here as well would report one gap twice.
+
+    Spec:  docs/functional-specification.md §4.39
+    Tests: tests/test_overscale_coverage_is_declared.py
+    """
+    by_page: dict[str, list[ImageInfo]] = {}
+    for img in images:
+        if img.width and not img.declared_width:
+            by_page.setdefault(img.page_url or "", []).append(img)
+
+    issues: list[Issue] = []
+    for page_url, imgs in by_page.items():
+        if not page_url:
+            continue
+        issue = make_issue("IMG_OVERSCALE_UNCHECKED", page_url, job_id=job_id)
+        issue.extra = {
+            "images_unchecked": len(imgs),
+            # Bounded: the reader needs examples, not a 400-URL blob in a
+            # database column.
+            "image_urls": [i.url for i in imgs[:_UNCHECKED_URL_SAMPLE]],
+            "sample_of": len(imgs),
+        }
+        issues.append(issue)
+    return issues
 
 
 def _check_duplicates(images: list[ImageInfo], job_id: str) -> list[Issue]:

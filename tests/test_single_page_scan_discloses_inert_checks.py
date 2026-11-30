@@ -112,6 +112,14 @@ def _emitted_by(paths) -> dict[str, set[str]]:
 # it None on this path.
 _GUARDED_OFF = {"NOT_IN_SITEMAP", "HIGH_CRAWL_DEPTH"}
 
+# Not checks, so not checks that failed to run. These two codes (Phase 8 item
+# 4.2) report that one of OUR checks raised; they say nothing about the site.
+# Listing SITE_CHECKS_INCOMPLETE among the checks a single-page scan cannot run
+# would put a non-check in the operator's disclosure and invite them to run a
+# full crawl to find out whether our own code crashed. The disclosure is a list
+# of site facts this scan did not establish, and that is not one of them.
+_NOT_A_CHECK = {"CHECKS_INCOMPLETE", "SITE_CHECKS_INCOMPLETE"}
+
 
 def _single_page_modules() -> list[Path]:
     """Everything the single-page path can actually execute.
@@ -148,7 +156,7 @@ def _expected_unreachable() -> set[str]:
     crawl-only codes in engine.py were missing entirely.
     """
     engine = set(_emitted_by([REPO / "api" / "crawler" / "engine.py"]))
-    candidates = _cross_page_emitted_codes() | engine | _GUARDED_OFF
+    candidates = (_cross_page_emitted_codes() | engine | _GUARDED_OFF) - _NOT_A_CHECK
     return {c for c in candidates - _codes_reachable_on_the_single_page_path()
             if c in _CATALOGUE}
 

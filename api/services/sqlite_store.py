@@ -108,6 +108,30 @@ class SQLiteJobStore:
         await self._migrate()
         logger.info("job_store_init", extra={"db_path": self._db_path})
 
+    async def _column_names(self, table: str) -> set[str]:
+        async with self._db.execute(f"PRAGMA table_info({table})") as cur:
+            return {row[1] for row in await cur.fetchall()}
+
+    async def _rename_column_once(self, table: str, old: str, new: str) -> None:
+        """Rename a column, if and only if that is still the shape on disk.
+
+        Item 4.5. Keyed on the actual columns rather than on catching an error,
+        because a rename can fail for reasons that are NOT "already done" and
+        those must surface (item 7).
+        """
+        cols = await self._column_names(table)
+        if old not in cols or new in cols:
+            return
+        try:
+            await self._db.execute(
+                f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
+        except aiosqlite.OperationalError as exc:
+            logger.error("migration_rename_failed", extra={
+                "table": table, "from": old, "to": new,
+                "error": str(exc), "db_path": self._db_path,
+            })
+            raise
+
     async def _add_column(self, table: str, col: str, col_type: str) -> None:
         """Add one column, tolerating only "it is already there".
 
@@ -154,6 +178,12 @@ class SQLiteJobStore:
             # M6.2: Performance Ledger lifecycle dates
             ("page_created_at",                "TEXT"),
             ("last_technical_improvement_at",  "TEXT"),
+            # Item 4.4: where response_size_bytes came from. Nullable with no
+            # default — a row written before this column existed did not record
+            # a provenance, and a DEFAULT would make it claim one (P12).
+            # MUST stay last in this list: the page INSERT is positional, so the
+            # column order and _page_to_row's tuple order are one contract.
+            ("response_size_source",           "TEXT"),
         ]
         for col, col_type in page_columns:
             await self._add_column("crawled_pages", col, col_type)
@@ -180,6 +210,9 @@ class SQLiteJobStore:
             ("images_collected", "INTEGER"),
             ("images_measured", "INTEGER"),
             ("images_measurable", "INTEGER"),
+            # Item 4.3 — external-link cap disclosure (checked N of M seen)
+            ("external_links_seen_total", "INTEGER"),
+            ("external_links_dropped", "INTEGER"),
             # O2 — orphan-detection coverage (complete / skipped_*)
             ("orphan_detection", "TEXT"),
             # AF10 — sitemap fetch coverage
@@ -212,6 +245,16 @@ class SQLiteJobStore:
             await self._add_column("issues", col, col_type)
 
         # Image table migrations (v1.9image)
+        # Item 4.5 (2026-11-29) — `rendered_width` claimed a layout measurement
+        # it never had; it is the width HTML attribute. Renamed in the model, so
+        # the column follows. Guarded on BOTH names: it runs only on a database
+        # that still has the old column and not the new one, so a fresh database
+        # (whose schema already says `declared_*`) and a second init are both
+        # no-ops. Item 7 made a failed migration raise, so this must not raise
+        # on the ordinary cases.
+        await self._rename_column_once("images", "rendered_width", "declared_width")
+        await self._rename_column_once("images", "rendered_height", "declared_height")
+
         image_columns = [
             ("data_source", "TEXT NOT NULL DEFAULT 'html_only'"),
             # N2 — WP Media Library caption/description. Nullable and without a
@@ -506,6 +549,8 @@ class SQLiteJobStore:
             "images_collected",
             "images_measured",
             "images_measurable",
+            "external_links_seen_total",
+            "external_links_dropped",
             "orphan_detection",
             "sitemap_coverage",
             "analysis_coverage",
@@ -544,7 +589,7 @@ class SQLiteJobStore:
         await self._db.executemany(
             """
             INSERT OR REPLACE INTO crawled_pages VALUES
-              (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
@@ -1488,7 +1533,7 @@ class SQLiteJobStore:
             INSERT OR REPLACE INTO images (
                 job_id, url, page_url, alt, title, caption, description,
                 filename, format,
-                width, height, rendered_width, rendered_height,
+                width, height, declared_width, declared_height,
                 file_size_bytes, load_time_ms, http_status,
                 is_lazy_loaded, has_srcset, srcset_candidates, is_decorative,
                 surrounding_text, content_hash,
@@ -2228,6 +2273,10 @@ def _row_to_job(row: dict) -> CrawlJob:
         # IM1 — same: legacy rows predate these, and None means "not recorded".
         images_measured=row.get("images_measured"),
         images_measurable=row.get("images_measurable"),
+        # Item 4.3 — same contract: legacy rows predate these columns, and None
+        # means "not recorded", never "nothing was dropped".
+        external_links_seen_total=row.get("external_links_seen_total"),
+        external_links_dropped=row.get("external_links_dropped"),
         orphan_detection=json.loads(row["orphan_detection"]) if row.get("orphan_detection") else None,
         sitemap_coverage=json.loads(row["sitemap_coverage"]) if row.get("sitemap_coverage") else None,
         analysis_coverage=json.loads(row["analysis_coverage"]) if row.get("analysis_coverage") else None,
@@ -2280,6 +2329,8 @@ def _page_to_row(p: CrawledPage) -> tuple:
         p.ai_citation_last_updated,
         p.page_created_at,
         p.last_technical_improvement_at,
+        # Item 4.4 — last, matching the last migrated column above.
+        p.response_size_source,
     )
 
 
@@ -2304,6 +2355,8 @@ def _row_to_page(row: dict) -> CrawledPage:
         is_indexable=bool(row["is_indexable"]),
         robots_directive=row["robots_directive"],
         response_size_bytes=row["response_size_bytes"],
+        # Item 4.4 — None on a legacy row: "not recorded", not "measured".
+        response_size_source=row.get("response_size_source"),
         crawled_at=datetime.fromisoformat(row["crawled_at"]),
         has_viewport_meta=bool(row["has_viewport_meta"]),
         schema_types=json.loads(row["schema_types_json"] or "[]"),
@@ -2427,8 +2480,8 @@ def _image_to_row(img: ImageInfo) -> tuple:
         img.format,
         img.width,
         img.height,
-        img.rendered_width,
-        img.rendered_height,
+        img.declared_width,
+        img.declared_height,
         img.file_size_bytes,
         img.load_time_ms,
         img.http_status,
@@ -2504,8 +2557,8 @@ def _row_to_image(row: dict) -> ImageInfo:
         format=row["format"] if row.get("format") is not None else "unknown",
         width=row.get("width"),
         height=row.get("height"),
-        rendered_width=row.get("rendered_width"),
-        rendered_height=row.get("rendered_height"),
+        declared_width=row.get("declared_width"),
+        declared_height=row.get("declared_height"),
         file_size_bytes=row.get("file_size_bytes"),
         load_time_ms=row.get("load_time_ms"),
         http_status=row["http_status"] if row.get("http_status") is not None else 0,

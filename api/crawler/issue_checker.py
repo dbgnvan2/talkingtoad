@@ -50,6 +50,7 @@ from api.crawler.checkers.registry import (  # noqa: F401
     _sig_words,
     _titles_mismatch,
 )
+from api.crawler.checkers import incomplete
 from api.crawler.checkers.cross_page import (  # noqa: F401
     check_cross_page,
     drop_superseded_canonical,
@@ -311,7 +312,36 @@ def _check_non_html_page(page: ParsedPage) -> list:
     return _pdf_document_property_issues(page)
 
 
-def check_page(
+def check_page(page: ParsedPage, **kwargs) -> list[Issue]:
+    """Run all per-page issue checks, and say which of them did not finish.
+
+    Item 4.2 (2026-11-29). The checks live in :func:`_check_page_checks`, whose
+    signature is the real one; this wrapper exists to open the recording scope
+    around them, because six of its `except Exception` handlers only logged and
+    two did nothing at all — and a check that crashed then produced exactly
+    what a check that passed produces. The failures now travel with the page as
+    ``CHECKS_INCOMPLETE`` (impact 0), so the reader can see that this page's
+    verdict is incomplete.
+
+    ``**kwargs`` rather than a repeated signature on purpose: two copies of ten
+    keyword-only parameters is a drift waiting to happen, and every one of them
+    is keyword-only, so nothing can arrive positionally and land in the wrong
+    slot.
+
+    Spec:  docs/functional-specification.md §4.40
+    Tests: tests/test_a_failed_check_is_not_a_clean_result.py
+    """
+    with incomplete.collecting():
+        issues = _check_page_checks(page, **kwargs)
+        failed = incomplete.drain()
+    if failed:
+        note = make_issue("CHECKS_INCOMPLETE", page.url)
+        note.extra = {"checks": failed, "count": len(failed)}
+        issues.append(note)
+    return issues
+
+
+def _check_page_checks(
     page: ParsedPage,
     *,
     sitemap_urls: set[str] | None = None,
@@ -368,7 +398,10 @@ def check_page(
     # to "unknown" if classification errors so checks still run.
     try:
         page_type = infer_page_type(page)
-    except Exception:
+    except Exception as exc:
+        # Item 4.2: "unknown" is a real cadence bucket, so this fallback changes
+        # CONTENT_STALE's threshold rather than skipping it. Recorded, not silent.
+        incomplete.record("page_type_inference", exc, url=page.url)
         page_type = "unknown"
 
     # Pages with noindex directives are intentionally excluded from search — skip SEO
@@ -581,8 +614,11 @@ def check_page(
                     issues.append(make_issue("CONTENT_STALE", url,
                         extra={"last_modified": page.last_modified, "age_days": age_days,
                                "page_type": page_type, "cadence_months": cadence_months}))
-        except Exception:
-            pass
+        except Exception as exc:
+            # Item 4.2: this was a bare `pass` — a date the parser could not
+            # read left no trace, and the page then looked as fresh as one
+            # checked and found current.
+            incomplete.record("CONTENT_STALE", exc, url=url)
 
     # ── Image alt text ────────────────────────────────────────────────────
     if page.img_missing_alt_count > 0:
@@ -805,6 +841,7 @@ def check_page(
                                                    "schema_types": page.schema_types}))
         except Exception as e:
             logger.warning("schema_typing_error", extra={"url": url, "error": str(e)})
+            incomplete.record("schema_typing", e, url=url)
 
     # ── Schema Visible Mismatch (M3.1) ──────────────────────────────────────────
     # Pre-computed at parse time — the field is a list of {"field", "value"} dicts.
@@ -862,6 +899,7 @@ def check_page(
                 issues.append(make_issue("GEO_SUMMARY_BURIED", url))
         except Exception as e:
             logger.warning("answerability_error", extra={"url": url, "error": str(e)})
+            incomplete.record("GEO_SUMMARY_BURIED", e, url=url)
 
     # ── Content Extractability (v2.0) ─────────────────────────────────────────
     if page.is_indexable:
@@ -875,6 +913,7 @@ def check_page(
                                                "issues": assessment["issues"]}))
         except Exception as e:
             logger.warning("extractability_error", extra={"url": url, "error": str(e)})
+            incomplete.record("content_extractability", e, url=url)
 
     # ── Citation Assessment (v2.0) — R6: real citation parser ────────────────
     # Uses build_page_citations() to extract the page's actual external-source
@@ -896,6 +935,7 @@ def check_page(
                 }))
         except Exception as e:
             logger.warning("citation_check_error", extra={"url": url, "error": str(e)})
+            incomplete.record("citation_readiness", e, url=url)
 
     # PDF Metadata — for an HTML response this cannot fire (`pdf_metadata` is
     # only populated when the content type says PDF); a real PDF reaches the

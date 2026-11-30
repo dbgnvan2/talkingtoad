@@ -191,6 +191,64 @@ def is_ssrf_safe(url: str) -> bool:
     return True
 
 
+# Item 4.4 — the size vocabulary, named once. See FetchResult.response_size_source.
+SIZE_FROM_BODY = "body"
+SIZE_FROM_HEADER = "header"
+SIZE_UNREPORTED = "unreported"
+
+
+def header_content_length(headers: dict[str, str] | None) -> int | None:
+    """The Content-Length header as an int, or None when it is absent or junk.
+
+    None, not 0: a server that sends no Content-Length has told us nothing, and
+    0 is a number a reader will divide, compare and print.
+    """
+    if not headers:
+        return None
+    raw = headers.get("content-length")
+    if raw is None:
+        raw = headers.get("Content-Length")
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (ValueError, TypeError):
+        return None
+    return value if value >= 0 else None
+
+
+def resolve_size(result: "FetchResult") -> tuple[int | None, str]:
+    """(bytes, source) for an asset's weight — the ONE place this is decided.
+
+    `fetch_page` only reads the body for HTML, PDF and text/*, so for an image
+    the size can come from nowhere but the header; and a `FetchResult` built by
+    an older call site (or a test) may carry the header without
+    `response_size_source`. Both the display path (`parser.parse_page`) and the
+    scoring path (`checkers.images.check_asset`) call this, so the two can never
+    disagree about whether a size was measured (P13).
+
+    Returns (None, "unreported") when no size is available. A caller must not
+    turn that None into 0.
+    """
+    header = header_content_length(result.headers)
+    if result.response_size_bytes:
+        # A positive count with no "body" stamp: an older construction, or a
+        # header-derived size. Trust the number, name its weaker provenance.
+        source = (SIZE_FROM_BODY
+                  if result.response_size_source == SIZE_FROM_BODY
+                  else SIZE_FROM_HEADER)
+        return result.response_size_bytes, source
+    if header:
+        return header, SIZE_FROM_HEADER
+    if result.response_size_source == SIZE_FROM_BODY:
+        # A body WAS read and it really was empty. Measured, and zero.
+        return 0, SIZE_FROM_BODY
+    if header == 0:
+        # The server explicitly said zero bytes. Also an answer.
+        return 0, SIZE_FROM_HEADER
+    return None, SIZE_UNREPORTED
+
+
 @dataclass
 class FetchResult:
     """Result of fetching a single URL.
@@ -222,6 +280,18 @@ class FetchResult:
     redirect_chain: list[str] = field(default_factory=list)
     is_login_redirect: bool = False
     response_size_bytes: int = 0
+    # Item 4.4 (2026-11-29) — WHERE that number came from, because 0 was
+    # ambiguous between "the body is empty" and "nobody told us the size".
+    #   "body"       — the response body was read and counted; exact.
+    #   "header"     — Content-Length, as the server stated it; not verified.
+    #   "unreported" — no body was read and no usable Content-Length, so
+    #                  `response_size_bytes` is 0 for want of an answer and
+    #                  means NOTHING about the asset's real weight.
+    # A chunked 8 MB image arrives here as ("unreported", 0), and every reader
+    # must render and score that differently from a measured 0 (P31/P12).
+    # Spec:  docs/functional-specification.md §4.38
+    # Tests: tests/test_asset_size_is_measured_or_declared.py
+    response_size_source: str = SIZE_UNREPORTED
     error: str | None = None
 
     @property
@@ -325,10 +395,12 @@ async def fetch_page(
                 # decoded so structural checks in engine.py can read them.
                 is_text = content_type.startswith("text/") and not is_html
                 result_size = 0
+                size_source = SIZE_UNREPORTED
 
                 if not is_head and (is_html or is_pdf or is_text):
                     raw = await response.aread()
                     result_size = len(raw)
+                    size_source = SIZE_FROM_BODY
                     if len(raw) <= _MAX_HTML_BYTES:
                         if is_html:
                             html = raw.decode(response.encoding or "utf-8", errors="replace")
@@ -343,10 +415,17 @@ async def fetch_page(
                         result_content = None
                 else:
                     result_content = None
-                    try:
-                        result_size = int(response.headers.get("content-length", 0))
-                    except (ValueError, TypeError):
+                    # Item 4.4: the body was not read, so the header is all
+                    # there is — and when the server sends none (chunked
+                    # transfer, the common case for a CDN image), the size is
+                    # NOT 0, it is unknown.
+                    header_size = header_content_length(dict(response.headers))
+                    if header_size is None:
                         result_size = 0
+                        size_source = SIZE_UNREPORTED
+                    else:
+                        result_size = header_size
+                        size_source = SIZE_FROM_HEADER
 
                 result = FetchResult(
                     url=url,
@@ -361,6 +440,9 @@ async def fetch_page(
                     redirect_chain=redirect_chain,
                     is_login_redirect=is_login_redirect,
                     response_size_bytes=result_size,
+                    # Item 4.4: a body that was read is measured; anything else
+                    # is the server's word for it, or nothing at all.
+                    response_size_source=size_source,
                 )
 
         except httpx.TooManyRedirects:

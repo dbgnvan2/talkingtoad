@@ -25,6 +25,12 @@ class CrawledPage(BaseModel):
     redirect_url: str | None = None
     redirect_chain: list[str] = Field(default_factory=list)
     response_size_bytes: int = 0
+    # Item 4.4 (2026-11-29) — where `response_size_bytes` came from:
+    # "body" (read and counted), "header" (the server's word for it), or
+    # "unreported" (nothing said, so the 0 above is absence, not a weight).
+    # Legacy rows predate the column and read back as None, which surfaces
+    # render as "not recorded" rather than as a measurement.
+    response_size_source: str | None = None
     crawled_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     # Metadata

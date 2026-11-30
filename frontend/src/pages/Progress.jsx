@@ -79,6 +79,18 @@ export default function Progress() {
               <p className="text-xs text-blue-600">
                 {status.external_links_checked} of {status.external_links_total} links checked
               </p>
+              {/* Item 4.3 (2026-11-29): the bar divides by the work this run
+                  will do, so it fills to 100% even on a capped job. When the
+                  crawl saw more external targets than it will check, say so
+                  here — a full bar must never be read as "all links checked".
+                  Spec: docs/functional-specification.md §4.37 */}
+              {status.external_links_dropped > 0 && (
+                <p className="text-xs text-blue-700 mt-1">
+                  {status.external_links_seen_total} external links found; {status.external_links_dropped} not
+                  checked (per-page and per-job limits). "Checked" below counts only the
+                  {' '}{status.external_links_total} this scan requests.
+                </p>
+              )}
               <div className="mt-2 w-full bg-blue-200 rounded-full h-1.5 overflow-hidden">
                 <div
                   className="bg-blue-600 h-full transition-all duration-300"

@@ -35,8 +35,8 @@ def test_image_dict_includes_all_core_fields():
         format="jpeg",
         width=800,
         height=600,
-        rendered_width=400,
-        rendered_height=300,
+        declared_width=400,
+        declared_height=300,
         file_size_bytes=50000,
         load_time_ms=150,
         http_status=200,
@@ -74,8 +74,8 @@ def test_image_dict_includes_all_core_fields():
     assert result["format"] == image.format
     assert result["width"] == image.width
     assert result["height"] == image.height
-    assert result["rendered_width"] == image.rendered_width
-    assert result["rendered_height"] == image.rendered_height
+    assert result["declared_width"] == image.declared_width
+    assert result["declared_height"] == image.declared_height
     assert result["file_size_bytes"] == image.file_size_bytes
     assert result["file_size_kb"] == round(50000 / 1024, 1)  # Calculated field
     assert result["load_time_ms"] == image.load_time_ms

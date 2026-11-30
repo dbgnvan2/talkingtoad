@@ -64,7 +64,7 @@ def guard_fields() -> dict[str, frozenset[str]]:
     Scoped to the guard, not the enclosing function: a 400-line ``check_page``
     would otherwise attribute every field it touches to every code it emits, and
     the result would be noise. Verified: ``HIGH_CRAWL_DEPTH -> {crawl_depth}``,
-    ``IMG_NO_SRCSET -> {width, rendered_width, has_srcset}``.
+    ``IMG_NO_SRCSET -> {width, declared_width, has_srcset}``.
     """
     from api.crawler.checkers.registry import _CATALOGUE
 

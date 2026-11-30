@@ -470,6 +470,35 @@ IMG_OVERSCALED:
   url: https://web.dev/articles/serve-responsive-images
   claim: Serving an image substantially larger than its display size transfers bytes the user can never see.
   threshold_note: The 2x ratio is ours. No source sets a threshold, and 2x is deliberately lenient so high-density displays are not flagged.
+CHECKS_INCOMPLETE:
+  basis: observation
+  method: >-
+    One or more per-page checks raised an exception while examining this page
+    and were abandoned, and this records which. What is measured is our own
+    run, not the page: it establishes that those checks produced no verdict,
+    and nothing about whether the page would have passed them.
+SITE_CHECKS_INCOMPLETE:
+  basis: observation
+  method: >-
+    One or more site-wide checks raised an exception and were abandoned, and
+    this records which. Establishes that those checks produced no verdict, and
+    nothing about what they would have found.
+IMG_OVERSCALE_UNCHECKED:
+  basis: observation
+  method: >-
+    The page's images were measured, but the page declares no display width for
+    them (no width attribute, or a percentage), so the intrinsic-to-displayed
+    comparison IMG_OVERSCALED makes could not be computed. Recorded so the
+    absence of an overscaled-image finding on this page is not read as a pass.
+    Says nothing about whether the images are in fact oversized for their slot:
+    establishing that needs a layout engine, which a crawler does not have.
+IMG_SIZE_UNREPORTED:
+  basis: observation
+  method: >-
+    The asset was fetched and delivered, but neither a read body nor a
+    Content-Length header gave its byte count, so the size limit could not be
+    evaluated. Recorded so an unmeasured image is not counted as one within the
+    limit. Says nothing about how heavy the image actually is.
 IMG_OVERSIZED:
   basis: heuristic
   rationale: >-
@@ -568,6 +597,12 @@ PAGE_SIZE_LARGE:
   url: https://web.dev/articles/lcp
   claim: Response size is one determinant of how quickly the main content can be rendered.
   threshold_note: The size at which we report is ours. No source sets an HTML weight limit.
+PDF_SIZE_UNREPORTED:
+  basis: observation
+  method: >-
+    The document was fetched and delivered, but no byte count was available
+    from either the body or a Content-Length header, so the 10 MB limit could
+    not be evaluated. Says nothing about the document's real size.
 PDF_TOO_LARGE:
   basis: heuristic
   rationale: >-

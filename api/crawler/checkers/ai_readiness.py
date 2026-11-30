@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from api.crawler.parser import ParsedPage
 
+from api.crawler.checkers import incomplete
 from api.crawler.checkers.registry import Issue, make_issue
 
 logger = logging.getLogger(__name__)
@@ -193,6 +194,9 @@ def _run_geo_checks(page: "ParsedPage", url: str, issues: list) -> None:
                     }))
         except Exception as e:
             logger.warning("link_classifier_error", extra={"url": url, "error": str(e)})
+            # Item 4.2: without this the page's link profile reads as checked
+            # and clean.
+            incomplete.record("link_profile", e, url=url)
 
     # ── GEO.5.1: Invalid JSON-LD ────────────────────────────────────────────
     if page.schema_blocks:

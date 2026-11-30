@@ -359,12 +359,12 @@ CONTRACTS += [
     ("IMG_OVERSIZED",
      lambda: img(file_size_bytes=3_000_000), lambda: img(file_size_bytes=40_000), "image"),
     ("IMG_NO_SRCSET",
-     lambda: img(has_srcset=False, width=2000, rendered_width=400),
-     lambda: img(has_srcset=True, width=2000, rendered_width=400), "image"),
+     lambda: img(has_srcset=False, width=2000, declared_width=400),
+     lambda: img(has_srcset=True, width=2000, declared_width=400), "image"),
     ("IMG_OVERSCALED",
-     lambda: img(width=4000, height=3000, rendered_width=400, rendered_height=300,
+     lambda: img(width=4000, height=3000, declared_width=400, declared_height=300,
                  file_size_bytes=90_000),
-     lambda: img(width=800, height=600, rendered_width=800, rendered_height=600,
+     lambda: img(width=800, height=600, declared_width=800, declared_height=600,
                  file_size_bytes=90_000), "image"),
 ]
 

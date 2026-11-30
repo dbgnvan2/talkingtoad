@@ -1131,10 +1131,10 @@ function ImageCard({ image, jobId, isExpanded, onToggle, onPageClick, isSelected
               )}
 
               {/* Overscaled Warning */}
-              {image.rendered_width && image.width && image.rendered_width < image.width && (
+              {image.declared_width && image.width && image.declared_width < image.width && (
                 <p>
                   <span className="text-gray-600 font-medium">Displayed at:</span>{' '}
-                  <span className="text-amber-700 font-medium">{image.rendered_width}px (intrinsic: {image.width}px) - Overscaled!</span>
+                  <span className="text-amber-700 font-medium">{image.declared_width}px (intrinsic: {image.width}px) - Overscaled!</span>
                 </p>
               )}
 

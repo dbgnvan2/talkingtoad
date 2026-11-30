@@ -12,7 +12,7 @@ from urllib.parse import urlparse, urljoin
 
 from bs4 import BeautifulSoup
 
-from api.crawler.fetcher import FetchResult
+from api.crawler.fetcher import FetchResult, SIZE_FROM_BODY, SIZE_UNREPORTED, resolve_size
 from api.crawler.normaliser import is_same_domain
 from api.services.ai_bots import AI_BOTS, normalize_user_agent
 
@@ -220,6 +220,18 @@ class ParsedPage:
     # Defaults True so a hand-built ParsedPage behaves exactly as before.
     is_html_response: bool = True
 
+    # Item 4.4 (2026-11-29) — WHERE response_size_bytes came from: "body" (read
+    # and counted), "header" (Content-Length, the server's word for it), or
+    # "unreported" (nobody said, so the byte count above is 0 for want of an
+    # answer and means nothing about the asset's weight). A non-HTML asset's
+    # body is never read, so before this every crawled image recorded 0 bytes
+    # and the detail panel printed "Size: 0 KB" for a 3 MB photo. The
+    # vocabulary lives in api/crawler/fetcher.py, next to the resolver both
+    # this module and checkers/images.py call (P13).
+    # Spec:  docs/functional-specification.md §4.38
+    # Tests: tests/test_asset_size_is_measured_or_declared.py
+    response_size_source: str = SIZE_UNREPORTED
+
 
 # Derived from the single AI-bot source of truth (api/services/ai_bots.py) so the
 # X-Robots-Tag AI-directive parser and the robots.txt AI-bot checker can't diverge
@@ -308,8 +320,17 @@ def parse_page(
     page_url = result.final_url or result.url
     # AF5: a PDF has bytes in `.content`, not `.html`, so sizing off `html`
     # reported 0 for all 552 crawled PDFs.
-    size_bytes = (len(result.html.encode("utf-8")) if result.html
-                  else (len(result.content) if result.content else 0))
+    # Item 4.4: when no body was read, fall back to what the server reported
+    # (`resolve_size`) instead of 0 — and keep the two apart, because a crawled
+    # image has no body here at all and used to record 0 bytes whatever its
+    # real weight. `response_size_source` says which of the three happened.
+    if result.html:
+        size_bytes, size_source = len(result.html.encode("utf-8")), SIZE_FROM_BODY
+    elif result.content:
+        size_bytes, size_source = len(result.content), SIZE_FROM_BODY
+    else:
+        resolved, size_source = resolve_size(result)
+        size_bytes = resolved if resolved is not None else 0
 
     # AF5: compute PDF metadata BEFORE the non-HTML early return. It used to sit
     # ~60 lines below, which is unreachable for exactly the content type it
@@ -328,6 +349,7 @@ def parse_page(
             final_url=result.final_url,
             status_code=result.status_code,
             response_size_bytes=size_bytes,
+        response_size_source=size_source,
             pdf_metadata=pdf_metadata,
             content_type=result.content_type,
             is_html_response=False,
@@ -484,6 +506,7 @@ def parse_page(
         final_url=result.final_url,
         status_code=result.status_code,
         response_size_bytes=size_bytes,
+        response_size_source=size_source,
         title=_extract_title(soup),
         meta_description=_extract_meta(soup, "description"),
         og_title=_extract_og(soup, "og:title"),
@@ -1904,8 +1927,8 @@ def _extract_image_data(soup: BeautifulSoup, page_url: str,
             "alt": tag.get("alt"),  # None if missing, "" if empty
             "title": tag.get("title"),
             "filename": filename,
-            "rendered_width": _parse_dimension(tag.get("width")),
-            "rendered_height": _parse_dimension(tag.get("height")),
+            "declared_width": _parse_dimension(tag.get("width")),
+            "declared_height": _parse_dimension(tag.get("height")),
             "is_lazy_loaded": is_lazy,
             "has_srcset": _img_has_srcset(tag),
             "srcset_candidates": _img_srcset_candidates(tag, page_url, base_href),

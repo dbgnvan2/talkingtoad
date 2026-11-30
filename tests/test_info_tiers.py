@@ -83,7 +83,14 @@ class TestTierDefinition:
         #                  is the bottom of the low tier by definition
         #   med  61 -> 62  BROKEN_LINK_4XX at impact 2, scored with
         #                  BROKEN_LINK_404 rather than with 5XX
-        assert counts == {"high": 9, "medium": 62, "low": 56}, counts
+        # 2026-11-29, Phase 8 item 4 registered five more:
+        #   low  56 -> 61  IMG_SIZE_UNREPORTED, PDF_SIZE_UNREPORTED,
+        #                  IMG_OVERSCALE_UNCHECKED, CHECKS_INCOMPLETE and
+        #                  SITE_CHECKS_INCOMPLETE. All five report what this
+        #                  crawl could not measure, so all five are impact 0 —
+        #                  a note about our own gap must not move the site's
+        #                  score in either direction.
+        assert counts == {"high": 9, "medium": 62, "low": 61}, counts
 
     def test_thresholds_are_the_documented_values(self):
         assert INFO_TIER_HIGH_MIN_IMPACT == 3

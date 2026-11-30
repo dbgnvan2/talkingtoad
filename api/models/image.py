@@ -26,8 +26,18 @@ class ImageInfo:
     caption: str | None = None  # WordPress caption (fetched from WP Media Library)
     description: str | None = None  # WordPress description (fetched from WP Media Library)
     filename: str = ""  # Extracted from URL path
-    rendered_width: int | None = None  # from width HTML attribute
-    rendered_height: int | None = None  # from height HTML attribute
+    # Item 4.5 (2026-11-29) — named `rendered_width` / `rendered_height` until
+    # now, which claimed a layout measurement. It is only the `width` / `height`
+    # HTML ATTRIBUTE, absent on most modern markup (responsive themes size
+    # images in CSS, and `width="100%"` parses to None). A static crawler has no
+    # layout engine, so the displayed width is NOT knowable here — hence the
+    # honest name. None means "the page declared no display width", which is
+    # why IMG_OVERSCALED cannot be evaluated for that image; it is NOT evidence
+    # that the image is correctly sized (P31).
+    # Spec:  docs/functional-specification.md §4.39
+    # Tests: tests/test_overscale_coverage_is_declared.py
+    declared_width: int | None = None  # from the width HTML attribute
+    declared_height: int | None = None  # from the height HTML attribute
     is_lazy_loaded: bool = False  # loading="lazy"
     has_srcset: bool = False  # srcset attribute present
     srcset_candidates: list[str] = field(default_factory=list)  # URLs from srcset
@@ -100,8 +110,8 @@ class ImageInfo:
     @property
     def is_overscaled(self) -> bool:
         """Check if intrinsic size is >2x rendered size."""
-        if self.width and self.rendered_width and self.rendered_width > 0:
-            return self.width / self.rendered_width > 2.0
+        if self.width and self.declared_width and self.declared_width > 0:
+            return self.width / self.declared_width > 2.0
         return False
 
     @property
@@ -121,6 +131,6 @@ class ImageInfo:
     @property
     def rendered_dimensions(self) -> str:
         """Rendered dimensions as WxH string."""
-        if self.rendered_width and self.rendered_height:
-            return f"{self.rendered_width}x{self.rendered_height}"
+        if self.declared_width and self.declared_height:
+            return f"{self.declared_width}x{self.declared_height}"
         return "unknown"

@@ -109,6 +109,42 @@ _IMAGE_DIMENSION_TIMEOUT_S = float(os.getenv("TT_IMAGE_DIMENSION_TIMEOUT_S", "8"
 # Budgeting happens before the download, so an image whose HEAD gave no
 # content-length is charged this nominal amount against the budget.
 _IMAGE_DIMENSION_UNKNOWN_SIZE = 150 * 1024
+# Item 4.1 (2026-11-29) — the HEAD metadata pass. Bounded the same way the
+# dimension pass below it is: a wall-clock budget for the pass and a cap on how
+# many HEADs are in flight at once. The budget was a bare 10.0 inline.
+_IMAGE_HEAD_CONCURRENCY = int(os.getenv("TT_IMAGE_HEAD_CONCURRENCY", "10"))
+_IMAGE_HEAD_BUDGET_S = float(os.getenv("TT_IMAGE_HEAD_BUDGET_S", "10"))
+
+
+class _MergingLogAdapter(logging.LoggerAdapter):
+    """A ``LoggerAdapter`` that MERGES ``extra`` instead of replacing it.
+
+    Item 4 (2026-11-29). ``logging.LoggerAdapter.process`` does
+    ``kwargs["extra"] = self.extra``, so every ``extra={...}`` payload logged
+    through the adapter is DISCARDED. Verified on 3.14.7: `image_cap_reached`,
+    `image_dimensions_measured`, `external_link_cap_reached` and
+    `external_check_exception` reached the log with the message and `job_id`
+    only. That removed the one place a dropped count could still have been
+    read — a disclosure that is written and then thrown away is the P25 shape
+    applied to logs.
+
+    The stdlib fixes this with ``merge_extra=True``, but that keyword arrives in
+    **Python 3.13** and the `Dockerfile` pins 3.11, so passing it would raise
+    `TypeError` in the image that ships. Hence the subclass: it behaves the same
+    way on every interpreter the project supports.
+
+    The call site's keys win on a collision, because the call site is the
+    specific one.
+
+    Spec:  docs/functional-specification.md §4.37
+    Tests: tests/test_disclosure_survives_the_log.py
+    """
+
+    def process(self, msg, kwargs):
+        merged = dict(self.extra or {})
+        merged.update(kwargs.get("extra") or {})
+        kwargs["extra"] = merged
+        return msg, kwargs
 
 # Set once at import, not from inside the per-image download: this is a global
 # on the Pillow module, and writing it per image would lower the ceiling for
@@ -456,6 +492,17 @@ class CrawlResult:
     # must say "measured N of M".
     images_measured: int = 0
     images_measurable: int = 0
+    # Item 4.3 (2026-11-29) — external-link cap disclosure, the same shape as
+    # `images_seen_total` / `images_collected` above. `external_links_seen_total`
+    # counts every DISTINCT external target the crawl saw; `external_links_checked`
+    # is how many survived the per-page and per-job caps and were actually
+    # requested. When the two differ the job checked a sample, and every surface
+    # must say "checked N of M" rather than filling a bar to 100% (P9, rule 6).
+    # `external_links_dropped` is the shortfall split out so a reader can see it
+    # without subtracting.
+    # Spec: docs/functional-specification.md §4.37
+    external_links_seen_total: int = 0
+    external_links_dropped: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -496,7 +543,7 @@ async def run_crawl(
         logger.error("invalid_target_url", extra={"job_id": job_id, "url": target_url})
         return CrawlResult(job_id=job_id, pages=[], issues=[], pages_crawled=0, external_links_checked=0)
 
-    log = logging.LoggerAdapter(logger, {"job_id": job_id})
+    log = _MergingLogAdapter(logger, {"job_id": job_id})
 
     async with make_client() as client:
         # ── 1. Fetch robots.txt ────────────────────────────────────────────
@@ -774,6 +821,16 @@ async def run_crawl(
         # Format: {"source_url": str, "target_url": str, "link_text": str|None}
         external_link_queue: list[dict] = []
         external_per_page_count: dict[str, int] = {}
+        # Item 4.3 (2026-11-29) — cap disclosure. Every DISTINCT external target
+        # the crawl saw, cap or no cap, so a capped job can say "checked N of M"
+        # instead of showing a full progress bar over a sample. The image cap
+        # next door has done exactly this since E1.4 (`image_targets_seen` /
+        # `images_seen_total`), which is CLAUDE.md rule 6; the external-link caps
+        # dropped links and counted nothing. Measured with 12 links and the caps
+        # lowered to 5: progress read (checked, total) = (5, 5) with 7 dropped,
+        # and the per-page cap logged nothing at all.
+        external_targets_seen: set[str] = set()
+        external_dropped_page_cap = 0
         # E2.1: a target is FETCHED once (dedupe by URL, unchanged) but every page
         # that links to it is retained. Keeping only the first source is what made
         # 120 broken internal links report as 10 targets with occurrences=1, hiding
@@ -818,6 +875,11 @@ async def run_crawl(
                     sitemap_found=_sitemap_found,
                     sitemap_url_found=_sitemap_url_found,
                     sitemap_url_count=_sitemap_url_count,
+                    # Item 4.3: a cancelled crawl checked NO external links, so
+                    # the honest pair is "checked 0 of N seen" — not 0 of 0,
+                    # which would read as a site with no outbound links.
+                    external_links_seen_total=len(external_targets_seen),
+                    external_links_dropped=external_dropped_page_cap,
                 )
 
             url, current_depth = queue.popleft()
@@ -1119,6 +1181,7 @@ async def run_crawl(
                 else:
                     # Collect external links for later checking (subject to caps)
                     target = link.url
+                    external_targets_seen.add(target)
                     if target in external_target_sources:
                         # Already queued for fetching — record this additional
                         # source and move on. Does NOT consume the per-page quota:
@@ -1139,6 +1202,10 @@ async def run_crawl(
                         external_target_sources[target] = [
                             {"source_url": url, "link_text": link.text}
                         ]
+                    else:
+                        # The per-page cap dropped this target. Counted, not
+                        # silent: before this it left no trace anywhere.
+                        external_dropped_page_cap += 1
 
             # Collect image data for full analysis (v1.9image)
             if is_html:
@@ -1155,6 +1222,25 @@ async def run_crawl(
         # ── 5. External link checking ─────────────────────────────────────
         external_checked = 0
         external_total = min(len(external_link_queue), _EXTERNAL_LINK_CAP_PER_JOB)
+        # `external_total` stays the number of links this phase will actually
+        # check, so the progress bar completes when the work completes. The
+        # shortfall is reported as its own number rather than by making a bar
+        # that can never fill: `external_links_seen_total` is every distinct
+        # target found, and the two differ exactly when something was dropped.
+        external_seen_total = len(external_targets_seen)
+        external_dropped_job_cap = max(
+            0, len(external_link_queue) - _EXTERNAL_LINK_CAP_PER_JOB)
+        external_dropped = external_dropped_page_cap + external_dropped_job_cap
+        if external_dropped:
+            log.info("external_link_cap_dropped", extra={
+                "seen_total": external_seen_total,
+                "queued": len(external_link_queue),
+                "will_check": external_total,
+                "dropped_page_cap": external_dropped_page_cap,
+                "dropped_job_cap": external_dropped_job_cap,
+                "cap_per_page": _EXTERNAL_LINK_CAP_PER_PAGE,
+                "cap_per_job": _EXTERNAL_LINK_CAP_PER_JOB,
+            })
 
         # Update phase to external link checking
         if on_progress and external_total > 0:
@@ -1165,6 +1251,9 @@ async def run_crawl(
                 "phase": "checking_external_links",
                 "external_links_checked": 0,
                 "external_links_total": external_total,
+                # Item 4.3: the coverage claim travels with the bar.
+                "external_links_seen_total": external_seen_total,
+                "external_links_dropped": external_dropped,
             }
             result = on_progress(payload)
             if inspect.isawaitable(result):
@@ -1293,6 +1382,9 @@ async def run_crawl(
                     "phase": "checking_external_links",
                     "external_links_checked": external_checked - len(links_to_check) + completed,
                     "external_links_total": external_total,
+                    # Item 4.3: the coverage claim travels with the bar.
+                    "external_links_seen_total": external_seen_total,
+                    "external_links_dropped": external_dropped,
                 }
                 result_prog = on_progress(payload)
                 if inspect.isawaitable(result_prog):
@@ -1550,19 +1642,70 @@ async def run_crawl(
                             pass
                         return (img_url, {})
 
+                    # Item 4.1 (2026-11-29): this was one `asyncio.wait_for`
+                    # around one unbounded `asyncio.gather`. On expiry every
+                    # child is cancelled, so ONE slow image host emptied the
+                    # cache for every image in the job. Measured on three
+                    # genuinely 3 MB images on a well-behaved host plus one
+                    # unrelated image on a slow one:
+                    #
+                    #   all hosts fast   file_size x3 = 3145728   IMG_OVERSIZED 3
+                    #   one slow host    file_size x3 = None      IMG_OVERSIZED 0
+                    #
+                    # Three real oversized images became invisible because of a
+                    # fourth, unrelated one — and the emptied cache also
+                    # defeats the dimension pass's byte budgeting below, which
+                    # reads these sizes.
+                    #
+                    # The dimension pass ~60 lines down already does this
+                    # correctly, and its comment names this exact anti-pattern
+                    # as removed *there* (P13: one rule, two implementations,
+                    # and only one of them fixed). This pass now matches it:
+                    # bounded concurrency, a wall-clock budget, everything that
+                    # finished is KEPT, and what did not is counted and logged
+                    # rather than inferred from an empty cache.
+                    head_sem = asyncio.Semaphore(_IMAGE_HEAD_CONCURRENCY)
+
+                    async def _head(u: str) -> tuple[str, dict]:
+                        async with head_sem:
+                            return await fetch_head_meta(u)
+
+                    head_tasks = [asyncio.create_task(_head(d["url"]))
+                                  for d in valid_img_data]
+                    head_pending = set(head_tasks)
+                    head_timed_out = 0
+                    head_errored = 0
                     try:
-                        head_tasks = [fetch_head_meta(d["url"]) for d in valid_img_data]
-                        if head_tasks:
-                            head_results = await asyncio.wait_for(
-                                asyncio.gather(*head_tasks, return_exceptions=True),
-                                timeout=10.0
-                            )
-                            for item in head_results:
-                                if isinstance(item, tuple) and item[1]:
-                                    head_metadata_cache[item[0]] = item[1]
-                            print(f"[IMG] Got HEAD metadata for {len(head_metadata_cache)} images")
+                        head_done, head_pending = await asyncio.wait(
+                            head_pending, timeout=_IMAGE_HEAD_BUDGET_S)
+                        head_timed_out = len(head_pending)
+                        for task in head_done:
+                            try:
+                                item = task.result()
+                            except Exception:
+                                head_errored += 1
+                                continue
+                            if isinstance(item, tuple) and item[1]:
+                                head_metadata_cache[item[0]] = item[1]
+                        print(f"[IMG] Got HEAD metadata for {len(head_metadata_cache)} images")
                     except Exception as head_exc:
+                        log.warning("image_head_pass_failed",
+                                    extra={"error": str(head_exc)})
                         print(f"[IMG] HEAD metadata fetch failed: {head_exc}")
+                    finally:
+                        for task in head_pending:
+                            task.cancel()
+                        if head_pending:
+                            await asyncio.gather(*head_pending,
+                                                 return_exceptions=True)
+                    log.info("image_head_metadata", extra={
+                        "attempted": len(valid_img_data),
+                        "answered": len(head_metadata_cache),
+                        "sized": sum(1 for v in head_metadata_cache.values()
+                                     if v.get("file_size") is not None),
+                        "timed_out": head_timed_out,
+                        "errored": head_errored,
+                    })
 
                 # ── Dimension pass (IM1) ─────────────────────────────────
                 # HEAD gives size and content-type but never pixel dimensions,
@@ -1719,8 +1862,8 @@ async def run_crawl(
                         format=fmt,
                         width=width,
                         height=height,
-                        rendered_width=img_data.get("rendered_width"),
-                        rendered_height=img_data.get("rendered_height"),
+                        declared_width=img_data.get("declared_width"),
+                        declared_height=img_data.get("declared_height"),
                         # IM1: prefer the measured byte count when the image was
                         # downloaded — HEAD's content-length can be absent or wrong.
                         file_size_bytes=dim_meta.get("file_size_bytes", file_size),
@@ -1748,6 +1891,9 @@ async def run_crawl(
                         "phase": "analyzing_images",
                         "external_links_checked": external_checked,
                         "external_links_total": external_total,
+                        # Item 4.3: the coverage claim travels with the bar.
+                        "external_links_seen_total": external_seen_total,
+                        "external_links_dropped": external_dropped,
                     }
                     result_prog = on_progress(payload)
                     if inspect.isawaitable(result_prog):
@@ -2018,6 +2164,9 @@ async def run_crawl(
                 "phase": "complete",
                 "external_links_checked": external_checked,
                 "external_links_total": external_total,
+                # Item 4.3: the coverage claim travels with the bar.
+                "external_links_seen_total": external_seen_total,
+                "external_links_dropped": external_dropped,
             }
             result_prog = on_progress(payload)
             if inspect.isawaitable(result_prog):
@@ -2049,6 +2198,8 @@ async def run_crawl(
             orphan_detection=orphan_detection,
             sitemap_coverage=sitemap_coverage,
             analysis_coverage=_build_analysis_coverage(settings),
+            external_links_seen_total=external_seen_total,
+            external_links_dropped=external_dropped,
             images_seen_total=len(image_targets_seen),
             images_collected=len(all_images),
             images_measured=images_measured,

@@ -1793,10 +1793,24 @@ class TestImgOversized:
         codes = _codes(check_asset(result))
         assert "IMG_OVERSIZED" not in codes
 
-    def test_zero_content_length_no_issue(self):
+    def test_an_explicitly_declared_zero_length_is_an_answer(self):
+        """``content-length: 0`` is the server stating a size, so the size
+        check ran and passed. Asserting the whole code set, not just the
+        absence of IMG_OVERSIZED: as a lone negative this test passed whether
+        or not a size had been measured at all, which is the distinction Phase
+        8 item 4.4 is about."""
         result = _image_result("https://example.com/photo.jpg", 0)
-        codes = _codes(check_asset(result))
-        assert "IMG_OVERSIZED" not in codes
+        assert _codes(check_asset(result)) == []
+
+    def test_an_absent_content_length_is_not_an_answer(self):
+        """The case the test above cannot see. No header at all is not a size
+        of zero: the check could not run, and says so.
+        Full coverage: tests/test_asset_size_is_measured_or_declared.py."""
+        result = FetchResult(url="https://example.com/photo.jpg",
+                             final_url="https://example.com/photo.jpg",
+                             status_code=200, content_type="image/jpeg",
+                             headers={})
+        assert _codes(check_asset(result)) == ["IMG_SIZE_UNREPORTED"]
 
 
 # ---------------------------------------------------------------------------

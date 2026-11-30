@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 from api.crawler.normaliser import normalise_url
 from api.crawler.parser import ParsedPage
 
+from api.crawler.checkers import incomplete
 from api.crawler.checkers.registry import Issue, make_issue
 
 # ── "Search Everywhere" GEO — brand-entity + body-uniqueness config (P1) ─────
@@ -103,9 +104,39 @@ def drop_superseded_canonical(issues: list[Issue]) -> list[Issue]:
             if not (i.code == "CANONICAL_SELF_MISSING" and i.page_url in superseded)]
 
 
-def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
-                     link_graph_complete: bool = True,
-                     link_source_pages: list[ParsedPage] | None = None) -> list[Issue]:
+def check_cross_page(*args, **kwargs) -> list[Issue]:
+    """Run the site-wide checks, and say which of them did not finish.
+
+    Item 4.2 (2026-11-29). The checks live in :func:`_check_cross_page_checks`,
+    whose signature is the real one. This wrapper opens the recording scope
+    around them: seven `except Exception` handlers in this module drop a URL, a
+    page or an entire check — `_entity_cfg()` failing removes E5.1–E5.4 for the
+    whole site, and `_self_entity_nodes` returning `[]` leaves those checks
+    with no subject — and every one of them left a dashboard that looked
+    checked and clean. They now travel as ``SITE_CHECKS_INCOMPLETE`` (impact 0).
+
+    Spec:  docs/functional-specification.md §4.40
+    Tests: tests/test_a_failed_check_is_not_a_clean_result.py
+    """
+    with incomplete.collecting():
+        issues = _check_cross_page_checks(*args, **kwargs)
+        failed = incomplete.drain()
+    if failed:
+        pages = args[0] if args else kwargs.get("pages") or []
+        start_url = (args[1] if len(args) > 1 else kwargs.get("start_url")) or None
+        # A site-scoped finding still needs a URL to hang on; the site root is
+        # the one every surface already groups site findings under.
+        anchor = start_url or next((p.url for p in pages if p.url), None)
+        if anchor:
+            note = make_issue("SITE_CHECKS_INCOMPLETE", anchor)
+            note.extra = {"checks": failed, "count": len(failed)}
+            issues.append(note)
+    return issues
+
+
+def _check_cross_page_checks(pages: list[ParsedPage], start_url: str | None = None,
+                             link_graph_complete: bool = True,
+                             link_source_pages: list[ParsedPage] | None = None) -> list[Issue]:
     """Run duplicate-detection checks across all crawled pages.
 
     Detects:
@@ -178,10 +209,14 @@ def check_cross_page(pages: list[ParsedPage], start_url: str | None = None,
             try:
                 if normalise_url(page.canonical_url) != normalise_url(page.url):
                     continue
-            except Exception:
+            except Exception as exc:
                 # If either URL can't be normalised, fall through and keep
                 # the page in the grouping rather than silently dropping it.
-                pass
+                # Item 4.2: keeping it is the safe choice but not a neutral
+                # one — a secondary view we could not recognise can group as a
+                # TITLE_DUPLICATE of the page it canonicals to.
+                incomplete.record("duplicate_grouping_canonical", exc,
+                                  url=page.url)
 
         # Normalise both sides: a whitespace-only title is functionally
         # empty and must NOT bucket-up with other whitespace-only titles
@@ -299,14 +334,20 @@ def _check_orphan_pages(pages: list[ParsedPage], start_url: str | None,
     for page in link_source_pages:
         try:
             page_norm = normalise_url(page.url)
-        except Exception:
+        except Exception as exc:
+            # Item 4.2: with page_norm None, this page's self-links are no
+            # longer recognised as self-links.
+            incomplete.record("orphan_detection", exc, url=page.url)
             page_norm = None
 
         for link in page.links:
             if link.is_internal:
                 try:
                     link_norm = normalise_url(link.url)
-                except Exception:
+                except Exception as exc:
+                    # Item 4.2: a dropped link can MANUFACTURE an ORPHAN_PAGE —
+                    # the page it pointed at then looks unlinked.
+                    incomplete.record("orphan_detection", exc, url=link.url)
                     continue
                 # Drop self-links — a page linking to itself does not
                 # make it discoverable.
@@ -316,7 +357,10 @@ def _check_orphan_pages(pages: list[ParsedPage], start_url: str | None,
     for page in pages:
         try:
             norm = normalise_url(page.url)
-        except Exception:
+        except Exception as exc:
+            # Item 4.2: this page is dropped from the orphan check entirely,
+            # so it can never be reported as an orphan (P31).
+            incomplete.record("orphan_detection", exc, url=page.url)
             continue
         if norm == start_url:
             continue  # homepage is always the entry point
@@ -678,7 +722,10 @@ def _self_entity_nodes(page) -> list[tuple[dict, set[str]]]:
         return nodes
     try:
         host = urlparse(page.url).netloc.replace("www.", "").casefold()
-    except Exception:
+    except Exception as exc:
+        # Item 4.2: returning [] leaves E5.1-E5.4 with no entity node to
+        # inspect, which is not the same as finding nothing wrong.
+        incomplete.record("entity_node_ownership", exc, url=page.url)
         return []
     owned = []
     for obj, types in nodes:
@@ -687,7 +734,8 @@ def _self_entity_nodes(page) -> list[tuple[dict, set[str]]]:
             try:
                 if urlparse(url).netloc.replace("www.", "").casefold() == host:
                     owned.append((obj, types))
-            except Exception:
+            except Exception as exc:
+                incomplete.record("entity_node_ownership", exc, url=page.url)
                 continue
     return owned
 
@@ -737,8 +785,12 @@ def _check_entity_values(pages, start_url) -> list[Issue]:
         return []
     try:
         cfg = _entity_cfg()
-    except Exception:  # noqa: BLE001 — a bad config must not kill a crawl
+    except Exception as exc:  # noqa: BLE001 — a bad config must not kill a crawl
         logger.warning("entity_values_config_unavailable", exc_info=True)
+        # Item 4.2: this removes E5.1-E5.4 from the whole site. Silently, until
+        # now: the panel showed no entity-value findings, which reads as a site
+        # whose contact details are all correct.
+        incomplete.record("entity_value_checks", exc)
         return []
 
     # Prefer the start URL's page; fall back to the shallowest page that has an

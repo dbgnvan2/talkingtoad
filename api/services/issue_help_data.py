@@ -464,6 +464,19 @@ ISSUE_HELP: dict[str, dict] = {
         "mission_impact": "Someone in difficulty reads the first paragraph and then decides whether to stay; make sure it answers them.",
         "title": "The page's main point is not in the opening"
     },
+    "CHECKS_INCOMPLETE": {
+        "confidence": "Measured",
+        "definition": "A scan runs dozens of separate checks over each page. If one of them hits markup it cannot read, that check is abandoned so the rest of the scan can finish — otherwise a single malformed page would end the whole crawl. This note lists the checks that were abandoned on this page. Their findings are missing from your report; it does not mean the page failed them, and it does not mean it passed them.",
+        "fix": "Re-run the scan; an intermittent failure often clears. If the same checks keep being abandoned on the same page, the page contains something the scanner cannot read — an unparseable date, malformed JSON-LD, or markup that breaks the text extractor are the usual causes — and the named check is the clue to which.",
+        "good_vs_bad": {
+            "bad": "A date the scanner cannot parse abandons the content-freshness check, and the page is reported with no freshness finding at all — reading as up to date.",
+            "good": "The scan completes every check on the page, and this note does not appear."
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own run, not your page: this says with certainty that those checks produced no verdict, and nothing about what they would have found. The correct-looking-but-wrong reading is to treat the named checks as failures and start changing the page. The quieter mistake is the one this note exists to stop — reading the missing findings as passes.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: until now an abandoned check left nothing behind but a line in a server log, so a page whose freshness, schema or citation check had crashed looked exactly like a page that had been checked and found clean.",
+        "mission_impact": "Part of this page's report is missing, and we are telling you which part rather than leaving a gap that looks like a clean result.",
+        "title": "Some checks could not be completed on this page"
+    },
     "CHUNKS_NOT_SELF_CONTAINED": {
         "confidence": "Heuristic",
         "definition": "A language model judged that sections of this page cannot be understood in isolation. They open with words like \"This also applies to...\" or \"The second option is...\", which only make sense after the section above.",
@@ -1218,6 +1231,19 @@ ISSUE_HELP: dict[str, dict] = {
         "mission_impact": "Visitors download pixels they can never see, on your slowest pages first.",
         "title": "Image is far larger than it is displayed"
     },
+    "IMG_OVERSCALE_UNCHECKED": {
+        "confidence": "Measured",
+        "definition": "One of the commonest ways a page becomes slow is serving a 2000-pixel photo into a 400-pixel column: the visitor downloads four times the picture they see. To spot that, TalkingToad needs two numbers — the width of the file, which it measures, and the width the page displays it at, which it can only read from the image's width attribute in the HTML. Most modern themes set that width in their stylesheet instead, and a width of \"100%\" is not a number, so on those pages the comparison cannot be made. This note records that gap for the images on this page.",
+        "fix": "No change is required for this note alone, and adding width attributes purely to satisfy it is not worth doing. If you want the check to run, state width and height on your images — which is also good practice, because it reserves the right space while the picture loads and stops the page jumping. Otherwise, compare a large photo against the space it occupies by eye, and resize the file to roughly that width before uploading.",
+        "good_vs_bad": {
+            "bad": "<img src=\"team.jpg\" class=\"w-full\"> — the width lives in the stylesheet, so a crawler cannot know it",
+            "good": "<img src=\"team.jpg\" width=\"400\" height=\"300\"> — the page states its display width, so the comparison can be made"
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is the page's markup, not your layout: this says with certainty that no display width is declared, and nothing about whether the images are oversized for their slot. Establishing that needs a browser laying the page out, which a crawler does not do. The correct-looking-but-wrong reading is to treat this note as a sizing fault and start resizing images that may already be right. The quieter mistake is to read a page with no overscaled-image findings as checked, when the check never ran.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: before this note existed, a page where the check could not run looked exactly like a page where every image was correctly sized. A 2000-pixel photo in a 400-pixel column produced no finding of any kind.",
+        "mission_impact": "We cannot tell you whether this page's photos are much bigger than the space they appear in, because the page does not say how wide it shows them.",
+        "title": "Image sizing could not be checked on this page"
+    },
     "IMG_OVERSIZED": {
         "confidence": "Heuristic",
         "definition": "This image file is larger than 200 KB, as reported by the server when the crawler asked for the file's size. That is the weight of the download, not the size of the picture on screen.",
@@ -1243,6 +1269,19 @@ ISSUE_HELP: dict[str, dict] = {
         "impact": "Re-saving such a file at a sensible quality setting often halves its size with no difference anyone can see. Across a photo-heavy programme or gallery page that adds up to a noticeably faster load on a phone. It matters most for the large picture at the top of a page, which visitors wait on before anything looks finished.",
         "mission_impact": "This picture costs your visitors more data than it needs to.",
         "title": "Image is bigger than its detail requires"
+    },
+    "IMG_SIZE_UNREPORTED": {
+        "confidence": "Measured",
+        "definition": "The crawler asks for an image's size rather than downloading the whole picture, and it reads that size from the Content-Length header the server sends back. This response carried no such header — usually because the image is sent in chunks, which is normal for a content delivery network — so there was no number to compare against the 200 KB limit. This note records that gap. It is not a report that the image is too heavy, and it is not a report that it is fine.",
+        "fix": "No change is required for this note alone. If you want the number, open the image's address directly and check the downloaded file's size on disk. If many of your images carry no length, that is a server or CDN configuration question for whoever runs your hosting, not a content problem.",
+        "good_vs_bad": {
+            "bad": "The server answers with Transfer-Encoding: chunked and no length, so an 8 MB photo and a 40 KB icon look identical to the check",
+            "good": "The server answers with Content-Length: 143204, so the image is measured at 140 KB and passes on the evidence"
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own request, not your picture: this says with certainty that the response carried no size, and nothing at all about how heavy the image is. The correct-looking-but-wrong reading is to treat this note as a size problem and go compressing an image that may already be small. The quieter mistake is the reverse — a genuinely oversized image looks identical to a small one when the size is missing, so a real fault can hide behind this note.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: before this note existed, an image whose size nobody reported was treated exactly like one comfortably inside the limit, so a genuinely heavy photo on a chunked-transfer server produced no finding at all.",
+        "mission_impact": "We cannot tell you whether this picture is slowing your page down, because the server never said how big the file is.",
+        "title": "Image size could not be checked"
     },
     "IMG_SLOW_LOAD": {
         "confidence": "Heuristic",
@@ -1738,6 +1777,19 @@ ISSUE_HELP: dict[str, dict] = {
         "mission_impact": "Dense blocks of text are hard to read on a phone, and readers skim past the point you are making.",
         "title": "Some paragraphs are very long"
     },
+    "PDF_SIZE_UNREPORTED": {
+        "confidence": "Measured",
+        "definition": "TalkingToad flags documents over 10 MB, using the size the server reports for the file. This response carried no size, so the comparison could not be made. This note records that the check did not run on this document — not that the document is too large, and not that it is within the limit.",
+        "fix": "No change is required for this note alone. Download the document and check its size if you want the number; a long list of these points at a server or CDN setting rather than at your content.",
+        "good_vs_bad": {
+            "bad": "The server reports no length, so a 30 MB scanned brochure produces no size finding at all",
+            "good": "The server reports the PDF's length, so a 2 MB report is measured and passes on the evidence"
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own request, not your file. The correct-looking-but-wrong reading is to treat this as a size problem; the quieter mistake is to assume a document behind this note is small, when a genuinely oversized one looks exactly the same to us.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. It exists so that an unmeasured document is not quietly counted as one that passed.",
+        "mission_impact": "We cannot tell you whether this document is a heavy download for your visitors, because the server never said how big it is.",
+        "title": "Document size could not be checked"
+    },
     "PDF_TOO_LARGE": {
         "confidence": "Heuristic",
         "definition": "A PDF linked from your site is over 10 MB, measured from the file size the server reports. Nothing about the document's content is examined — only its weight.",
@@ -2049,6 +2101,19 @@ ISSUE_HELP: dict[str, dict] = {
         "impact": "A sitemap lets a site tell crawlers which URLs exist, and it is the standard way to have pages discovered. Without one, search engines find pages only by following links from other pages. A new event page, or a programme page you removed from the menu last year, can stay invisible in search simply because nothing points at it.",
         "mission_impact": "Search engines have to stumble across your pages by following links, so a page nothing links to may never be found.",
         "title": "No XML sitemap found"
+    },
+    "SITE_CHECKS_INCOMPLETE": {
+        "confidence": "Measured",
+        "definition": "Some checks look at the whole site rather than one page: whether your organisation name and contact details agree across pages, whether any page has nothing linking to it, whether two pages duplicate each other. If one of those is abandoned part-way, this note records which. It is reported once for the site, not once per page.",
+        "fix": "Re-run the scan. If the same checks keep being abandoned, the named check is the clue: orphan-page failures point at URLs the scanner cannot normalise, and entity-value failures point at the scanner's own configuration rather than at your site.",
+        "good_vs_bad": {
+            "bad": "The orphan-page check drops a link it cannot read, and a page that is in fact linked is reported as having nothing pointing to it — or the reverse, a genuine orphan is never reported.",
+            "good": "The scan completes its site-wide checks, and this note does not appear."
+        },
+        "how_it_can_mislead": "Evidence tier: Measured. What is measured is our own run, not your site. The correct-looking-but-wrong reading is to treat the named checks as findings. The quieter mistake is to read a site-wide panel with no findings as a site with no problems, when the check behind it never finished.",
+        "impact": "Nothing is known to be wrong, and this costs your health score nothing. Its value is that it closes a hole: when the entity-values configuration could not be loaded, four checks on your name, address and opening hours silently disappeared, and the panel then showed no contact-detail problems — which reads as contact details that are all correct.",
+        "mission_impact": "Part of your site-level report is missing, and we are naming it rather than leaving a gap that reads as a pass.",
+        "title": "Some site-wide checks could not be completed"
     },
     "SOCIAL_PREVIEW_METADATA_MISSING": {
         "confidence": "Established",

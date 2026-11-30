@@ -38,8 +38,8 @@ def make_image(
     file_size_bytes: int | None = 50_000,
     width: int | None = 800,
     height: int | None = 600,
-    rendered_width: int | None = 400,
-    rendered_height: int | None = 300,
+    declared_width: int | None = 400,
+    declared_height: int | None = 300,
     load_time_ms: int | None = 200,
     http_status: int = 200,
     format: str = "jpeg",
@@ -59,8 +59,8 @@ def make_image(
         file_size_bytes=file_size_bytes,
         width=width,
         height=height,
-        rendered_width=rendered_width,
-        rendered_height=rendered_height,
+        declared_width=declared_width,
+        declared_height=declared_height,
         load_time_ms=load_time_ms,
         http_status=http_status,
         format=format,
@@ -184,14 +184,14 @@ class TestPerformanceAnalysis:
 
     def test_overscaled_flagged(self):
         """IMG_OVERSCALED should be flagged when intrinsic > 2x rendered."""
-        img = make_image(width=2000, rendered_width=400)  # 5x ratio
+        img = make_image(width=2000, declared_width=400)  # 5x ratio
         issues = _check_performance(img, DEFAULT_CONFIG, "test")
         codes = [i.code for i in issues]
         assert "IMG_OVERSCALED" in codes
 
     def test_not_overscaled(self):
         """Images with reasonable scaling should not be flagged."""
-        img = make_image(width=800, rendered_width=600)  # 1.33x ratio
+        img = make_image(width=800, declared_width=600)  # 1.33x ratio
         issues = _check_performance(img, DEFAULT_CONFIG, "test")
         codes = [i.code for i in issues]
         assert "IMG_OVERSCALED" not in codes
@@ -257,21 +257,21 @@ class TestResponsiveAnalysis:
 
     def test_no_srcset_overscaled_flagged(self):
         """IMG_NO_SRCSET should be flagged when image is scaled down without srcset."""
-        img = make_image(has_srcset=False, width=1600, rendered_width=400)
+        img = make_image(has_srcset=False, width=1600, declared_width=400)
         issues = _check_responsive(img, DEFAULT_CONFIG, "test")
         codes = [i.code for i in issues]
         assert "IMG_NO_SRCSET" in codes
 
     def test_has_srcset_not_flagged(self):
         """Images with srcset should not be flagged."""
-        img = make_image(has_srcset=True, width=1600, rendered_width=400)
+        img = make_image(has_srcset=True, width=1600, declared_width=400)
         issues = _check_responsive(img, DEFAULT_CONFIG, "test")
         codes = [i.code for i in issues]
         assert "IMG_NO_SRCSET" not in codes
 
     def test_no_srcset_not_scaled_not_flagged(self):
         """Images not being scaled down should not be flagged."""
-        img = make_image(has_srcset=False, width=400, rendered_width=400)
+        img = make_image(has_srcset=False, width=400, declared_width=400)
         issues = _check_responsive(img, DEFAULT_CONFIG, "test")
         codes = [i.code for i in issues]
         assert "IMG_NO_SRCSET" not in codes
@@ -400,7 +400,7 @@ class TestScoringEngine:
             load_time_ms=5000,
             width=100,
             height=100,
-            rendered_width=10,
+            declared_width=10,
             format="jpeg",
             has_srcset=False,
         )
@@ -461,7 +461,7 @@ class TestAnalyzeImageIntegration:
             file_size_bytes=80_000,
             width=800,
             height=600,
-            rendered_width=800,
+            declared_width=800,
             load_time_ms=150,
             format="webp",
             has_srcset=True,

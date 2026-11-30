@@ -1,5 +1,5 @@
 """Issue data structures, catalogue, scoring, confidence labels, and the
-``make_issue`` factory. 174 issue codes. Split out of
+``make_issue`` factory. 179 issue codes. Split out of
 ``api/crawler/issue_checker.py`` in
 v2.6 M9.1 (Cycle K).
 
@@ -258,6 +258,15 @@ _ISSUE_SCORING: dict[str, tuple[int, int]] = {
     "AMPHTML_BROKEN":             (2, 3),
     "PDF_TOO_LARGE":              (1, 2),
     "IMG_OVERSIZED":              (2, 2),
+    # Item 4.4 — impact 0: the size check could not run, and a note about our
+    # own missing measurement must not move the site's score.
+    # Item 4.2 — a check that crashed. Impact 0: the note says the verdict is
+    # incomplete, and must not itself become a defect on the site's record.
+    "CHECKS_INCOMPLETE":          (0, 1),
+    "SITE_CHECKS_INCOMPLETE":     (0, 1),
+    "IMG_OVERSCALE_UNCHECKED":    (0, 1),
+    "IMG_SIZE_UNREPORTED":        (0, 1),
+    "PDF_SIZE_UNREPORTED":        (0, 1),
     "IMG_ALT_MISSING":            (3, 2),
     # v1.9image - New image issue codes
     "IMG_ALT_TOO_SHORT":          (1, 1),
@@ -568,6 +577,13 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "IMG_OVERSCALED": ("Reasonable proxy", "small", False),
     "IMG_OVERSIZED": ("Established", "small", False),
     "IMG_POOR_COMPRESSION": ("Reasonable proxy", "small", False),
+    # Item 4.4 — a size that was never reported. Effort bucket "none" pins the
+    # impact to 0: a check that could not run must not move the score in either
+    # direction, the same rule the item 2 UNVERIFIED codes follow.
+    "CHECKS_INCOMPLETE": ("Established", "none", False),
+    "SITE_CHECKS_INCOMPLETE": ("Established", "none", False),
+    "IMG_OVERSCALE_UNCHECKED": ("Established", "none", False),
+    "IMG_SIZE_UNREPORTED": ("Established", "none", False),
     "IMG_SLOW_LOAD": ("Reasonable proxy", "small", False),
     "INTERACTIVE_NO_ACCESSIBLE_NAME": ("Heuristic", "small", False),
     "INTERNAL_NOFOLLOW": ("Reasonable proxy", "moderate", False),
@@ -604,6 +620,7 @@ _CALIBRATION: dict[str, tuple[str, str, bool]] = {
     "PAGE_TIMEOUT": ("Reasonable proxy", "large", False),
     "PAGINATION_LINKS_PRESENT": ("Established", "none", False),
     "PARA_TOO_LONG": ("Heuristic", "small", False),
+    "PDF_SIZE_UNREPORTED": ("Established", "none", False),
     "PDF_TOO_LARGE": ("Heuristic", "small", False),
     "PLACEHOLDER_LINK": ("Reasonable proxy", "small", False),
     "PROMOTIONAL_CONTENT_INTERRUPTS": ("Heuristic", "small", False),
@@ -772,6 +789,8 @@ def info_row_excluded(impact: int, info_detail: str) -> bool:
 # architecture-style test can cross-check). See job_store_base for how a
 # site-scoped code is charged exactly once, site-wide.
 _SITE_SCOPED_CODES: frozenset[str] = frozenset({
+    # Item 4.2 — the site-wide checks that did not finish, charged once.
+    "SITE_CHECKS_INCOMPLETE",
     "HTTP_PAGE",
     "HTTPS_REDIRECT_MISSING",
     "HTTPS_REDIRECT_UNVERIFIED",
@@ -1110,6 +1129,73 @@ _CATALOGUE: dict[str, _IssueSpec] = {
         description="PDF file exceeds 10 MB",
         recommendation="Reduce the PDF file size. Large PDFs are slow to download and may be skipped by crawlers.",
         human_description="Oversized Document",
+        fixability="developer_needed",
+    ),
+    # Item 4.2 (2026-11-29) — a check that raised. Fourteen handlers across the
+    # checkers swallow an exception so one bad page cannot end a crawl; six
+    # logged, two did not, and in every case the result was a page that looked
+    # checked and clean. These two codes carry the names of the checks whose
+    # verdict is missing.
+    "CHECKS_INCOMPLETE": _IssueSpec(
+        category="crawlability", severity="info",
+        description="Some checks could not be completed on this page",
+        recommendation="No action is needed from this finding on its own. It records that one or "
+                       "more checks did not finish on this page, so the absence of their findings "
+                       "is not a pass. Re-run the scan; if the same checks keep failing, the page "
+                       "may contain markup the scanner cannot read, and the detail list names "
+                       "which checks were affected.",
+        human_description="Checks Incomplete",
+        fixability="developer_needed",
+    ),
+    "SITE_CHECKS_INCOMPLETE": _IssueSpec(
+        category="crawlability", severity="info", scope="site",
+        description="Some site-wide checks could not be completed",
+        recommendation="No action is needed from this finding on its own. It records that one or "
+                       "more checks that run across the whole site did not finish, so the absence "
+                       "of their findings is not a pass. The detail list names which ones.",
+        human_description="Site Checks Incomplete",
+        fixability="developer_needed",
+    ),
+    # Item 4.5 (2026-11-29) — the overscale check needs a declared display
+    # width, which most modern markup does not carry (CSS sizes the image, and
+    # width="100%" is not a number). Without it the check cannot run, and its
+    # silence was indistinguishable from a pass: a 2000px file in a 400px
+    # column produced no finding at all.
+    "IMG_OVERSCALE_UNCHECKED": _IssueSpec(
+        category="image", severity="info",
+        description="Image sizing could not be checked on this page — no display width is declared",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "oversized-for-its-slot check could not run on these images, because the "
+                       "page does not state the width it displays them at, so the absence of an "
+                       "overscaled-image warning here is not a pass. If a photo looks much larger "
+                       "than the space it sits in, resize the file to roughly that width.",
+        human_description="Image Sizing Not Checked",
+        fixability="developer_needed",
+    ),
+    # Item 4.4 (2026-11-29) — the note that says the size verdict above could
+    # not be reached. `check_asset` gated both size limits on a positive byte
+    # count and coalesced a missing Content-Length to 0, so an asset served
+    # chunked (no Content-Length — the normal case for a CDN image) passed
+    # silently however heavy it was, and the same 0 reached the page record,
+    # where the detail panel prints "Size: 0 KB".
+    "IMG_SIZE_UNREPORTED": _IssueSpec(
+        category="image", severity="info",
+        description="Image size could not be determined — the server reported no length",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "size check could not run on this image, so the absence of an "
+                       "oversized-image warning for it is not a pass. If the image looks large, "
+                       "check its weight by downloading it, or ask your host why responses for "
+                       "it carry no Content-Length.",
+        human_description="Image Size Not Reported",
+        fixability="developer_needed",
+    ),
+    "PDF_SIZE_UNREPORTED": _IssueSpec(
+        category="crawlability", severity="info",
+        description="Document size could not be determined — the server reported no length",
+        recommendation="No action is needed from this finding on its own. It records that the "
+                       "size check could not run on this document, so the absence of an "
+                       "oversized-document warning for it is not a pass.",
+        human_description="Document Size Not Reported",
         fixability="developer_needed",
     ),
     "IMG_OVERSIZED": _IssueSpec(

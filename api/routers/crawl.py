@@ -135,6 +135,7 @@ def _engine_page_to_model(page: EngPage, job_id: str) -> CrawledPage:
         is_indexable=page.is_indexable,
         robots_directive=page.robots_directive,
         response_size_bytes=page.response_size_bytes,
+        response_size_source=page.response_size_source,
         crawled_at=datetime.now(timezone.utc),
         has_viewport_meta=page.has_viewport_meta,
         schema_types=page.schema_types,
@@ -726,6 +727,43 @@ def _checks_a_single_page_scan_cannot_run() -> list[str]:
     return checks_a_single_page_scan_cannot_run()
 
 
+def _checks_that_failed_this_run(issues) -> list[str]:
+    """The checks that RAN and crashed, from this scan's own findings.
+
+    Item 4.2 (2026-11-29). `_checks_a_single_page_scan_cannot_run()` above is a
+    property of the SCOPE — these codes can never be evaluated from one page —
+    and is derived from the registry. This is a different fact about the same
+    reader question: a check that should have run here and was abandoned part
+    way. Both mean "do not read the absence of these findings as a pass", which
+    is why they are reported in one list, and both are also reported apart
+    (`checks_failed_this_run`) so the two reasons stay distinguishable.
+
+    Reads `CHECKS_INCOMPLETE` / `SITE_CHECKS_INCOMPLETE` extras rather than a
+    second channel of its own: the checkers already put the names there, and a
+    parallel route from checker to response is how one rule comes to have two
+    implementations (P13).
+    """
+    names: list[str] = []
+    for issue in issues or []:
+        code = getattr(issue, "issue_code", None) or getattr(issue, "code", None)
+        if code not in ("CHECKS_INCOMPLETE", "SITE_CHECKS_INCOMPLETE"):
+            continue
+        extra = getattr(issue, "extra", None) or {}
+        for name in extra.get("checks") or []:
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def _checks_not_run(issues=None) -> list[str]:
+    """Everything whose absence must not be read as a pass, in one list."""
+    out = list(_checks_a_single_page_scan_cannot_run())
+    for name in _checks_that_failed_this_run(issues):
+        if name not in out:
+            out.append(name)
+    return out
+
+
 async def _fetch_page_as_logged_in_user(url: str, *, bypass_cache: bool = False):
     """Fetch *url* with a WordPress logged-in session, so a draft is readable.
 
@@ -813,6 +851,15 @@ async def _run_crawl_background(
                 phase=p.get("phase", "crawling_pages"),
                 external_links_checked=p.get("external_links_checked", 0),
                 external_links_total=p.get("external_links_total", 0),
+                # Item 4.3: the seen/dropped pair reaches the job DURING the
+                # external phase, not only at the end, so the live progress
+                # panel can say "checked N of M found" while it is capping.
+                # Absent from the earlier page-crawl payloads, so the keys are
+                # only written when the engine actually knows them.
+                **({"external_links_seen_total": p["external_links_seen_total"]}
+                   if "external_links_seen_total" in p else {}),
+                **({"external_links_dropped": p["external_links_dropped"]}
+                   if "external_links_dropped" in p else {}),
             )
 
         result: CrawlResult = await run_crawl(
@@ -898,6 +945,10 @@ async def _run_crawl_background(
             # never read is "not checked", not "clean".
             images_measured=result.images_measured,
             images_measurable=result.images_measurable,
+            # Item 4.3: persist the external-link cap disclosure for the same
+            # reason — a capped job must be able to say "checked N of M found".
+            external_links_seen_total=result.external_links_seen_total,
+            external_links_dropped=result.external_links_dropped,
             # O2: persist WHY orphan detection did or did not run, so no surface
             # has to infer "clean" from an empty result set (P31 corollary).
             orphan_detection=result.orphan_detection,
@@ -1524,6 +1575,8 @@ async def job_status(
         "phase": job.phase,
         "external_links_checked": job.external_links_checked,
         "external_links_total": job.external_links_total,
+        "external_links_seen_total": job.external_links_seen_total,
+        "external_links_dropped": job.external_links_dropped,
     }
 
 
@@ -1844,6 +1897,9 @@ async def get_page_issues(
         "amphtml_url":      crawled_page.amphtml_url,
         "meta_refresh_url": crawled_page.meta_refresh_url,
         "response_size_bytes": crawled_page.response_size_bytes,
+        # Item 4.4: the detail panel needs to know whether that number is a
+        # measurement before it prints "Size: N KB".
+        "response_size_source": crawled_page.response_size_source,
         "word_count":       crawled_page.word_count,
         # M5: AI citation fields
         "ai_citation_count_30d": crawled_page.ai_citation_count_30d,
@@ -2076,6 +2132,7 @@ async def rescan_url(
         "amphtml_url":        page.amphtml_url,
         "meta_refresh_url":   page.meta_refresh_url,
         "response_size_bytes": None,
+        "response_size_source": None,
         "word_count":         page.word_count,
     }
 
@@ -2100,8 +2157,12 @@ async def rescan_url(
         # D2 — a rescan runs the same single-page path as /scan-page, so the
         # same codes are unreachable. Without this, `resolved` on a rescan can
         # read as "these are now fixed" when the check simply never ran.
-        "checks_not_run": _checks_a_single_page_scan_cannot_run(),
+        # Item 4.2 adds the checks that ran here and crashed, for the same
+        # reason: `resolved` must not count a finding that is missing because
+        # its check was abandoned.
+        "checks_not_run": _checks_not_run(new_issues),
         "checks_not_run_reason": _CHECKS_NOT_RUN_REASON,
+        "checks_failed_this_run": _checks_that_failed_this_run(new_issues),
     }
 
 
@@ -2326,9 +2387,11 @@ async def get_page_details(
         ),
         "capture_cap_note": _CAPTURE_CAP_NOTE,
         # D5 — the same disclosure a rescan carries. A live read of one page
-        # cannot evaluate these, so their absence here is not a pass.
-        "checks_not_run": _checks_a_single_page_scan_cannot_run(),
+        # cannot evaluate these, so their absence here is not a pass. Item 4.2
+        # adds any check that ran here and was abandoned.
+        "checks_not_run": _checks_not_run(check.issues),
         "checks_not_run_reason": _CHECKS_NOT_RUN_REASON,
+        "checks_failed_this_run": _checks_that_failed_this_run(check.issues),
     }
 
 
@@ -2574,8 +2637,8 @@ async def _run_single_page_scan(
                 format=_guess_format_from_url(img_url),
                 width=dim.get("width"),
                 height=dim.get("height"),
-                rendered_width=img_data.get("rendered_width"),
-                rendered_height=img_data.get("rendered_height"),
+                declared_width=img_data.get("declared_width"),
+                declared_height=img_data.get("declared_height"),
                 file_size_bytes=dim.get("file_size_bytes"),
                 load_time_ms=dim.get("load_time_ms"),
                 http_status=dim.get("http_status", 0),
@@ -2658,9 +2721,11 @@ async def _run_single_page_scan(
             "issues": len(new_issues),
             # D2 — a single-page scan cannot produce these codes at all, so a
             # result with few or no findings must not read as a full audit.
-            # Derived from the registry; never mirror the list here.
-            "checks_not_run": _checks_a_single_page_scan_cannot_run(),
-            "checks_not_run_reason": _CHECKS_NOT_RUN_REASON}
+            # Derived from the registry; never mirror the list here. Item 4.2
+            # adds the checks that ran on this page and crashed.
+            "checks_not_run": _checks_not_run(new_issues),
+            "checks_not_run_reason": _CHECKS_NOT_RUN_REASON,
+            "checks_failed_this_run": _checks_that_failed_this_run(new_issues)}
     if authenticated is True:
         # D1 — say what this scan was, in the response. A draft is invisible to
         # search engines, so these findings are pre-publication advice, not an
@@ -3931,8 +3996,8 @@ def _image_dict(img) -> dict:
         "format": img.format,
         "width": img.width,
         "height": img.height,
-        "rendered_width": img.rendered_width,
-        "rendered_height": img.rendered_height,
+        "declared_width": img.declared_width,
+        "declared_height": img.declared_height,
         "file_size_bytes": img.file_size_bytes,
         "file_size_kb": round(img.file_size_bytes / 1024, 1) if img.file_size_bytes else None,
         "load_time_ms": img.load_time_ms,

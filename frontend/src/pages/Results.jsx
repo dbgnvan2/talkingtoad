@@ -853,7 +853,20 @@ function PageDetail({ jobId, pageUrl, onRescan, onRecheckResult }) {
           {pageData.robots_directive && <MetadataField label="Robots Directive" value={pageData.robots_directive} />}
           <div className="flex gap-6 text-sm text-gray-500">
             {pageData.word_count != null && <span><strong>Words:</strong> {pageData.word_count}</span>}
-            {pageData.response_size_bytes != null && <span><strong>Size:</strong> {Math.round(pageData.response_size_bytes / 1024)} KB</span>}
+            {/* Item 4.4 (2026-11-29): a non-HTML asset's body is never read, so
+                its size comes from Content-Length or from nowhere — and both
+                used to arrive here as 0, printing "Size: 0 KB" for a 3 MB
+                photo. `response_size_source` says which happened: only "body"
+                and "header" are numbers worth showing (P31).
+                Spec: docs/functional-specification.md §4.38 */}
+            {pageData.response_size_source === 'unreported' ? (
+              <span><strong>Size:</strong> not reported by the server</span>
+            ) : pageData.response_size_bytes != null && (
+              <span>
+                <strong>Size:</strong> {Math.round(pageData.response_size_bytes / 1024)} KB
+                {pageData.response_size_source === 'header' && ' (as reported)'}
+              </span>
+            )}
           </div>
         </div>
       </CollapsibleSection>

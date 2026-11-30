@@ -138,6 +138,16 @@ class CrawlJob(BaseModel):
     # so an unmeasured one is "not checked" and must never render as clean.
     images_measured: int | None = None
     images_measurable: int | None = None
+    # Item 4.3 (2026-11-29) — external-link cap disclosure, the same shape as
+    # the image pair above. `external_links_seen_total` counts every DISTINCT
+    # external target the crawl found; `external_links_checked` is how many were
+    # actually requested after the per-page and per-job caps;
+    # `external_links_dropped` is the shortfall. `external_links_total` stays
+    # what the progress bar divides by (the work this run will do), so the bar
+    # still completes — the coverage claim is made by the seen/checked pair, not
+    # by the bar. Legacy audits read back as None, rendered as "not recorded".
+    external_links_seen_total: int | None = None
+    external_links_dropped: int | None = None
     # O2 (2026-08-29) — whether ORPHAN_PAGE ran, and over how much of the site.
     # `status` is one of complete / skipped_partial_scan / skipped_truncated /
     # skipped_cancelled. ORPHAN_PAGE is an absence-proof, unsound over a partial
