@@ -1,0 +1,491 @@
+{
+ "pdf_pages": [
+  "TalkingToad SEO Audit Report Prepared for: https://example.com Generated on: <DATE> Page 1/14",
+  "TalkingToad SEO Audit - <DATE> Executive Summary An executive summary paragraph. Page 2/14",
+  "TalkingToad SEO Audit - <DATE> Dashboard Summary Health Score: 72 Agent Health Score: 0 Pages Crawled: 12 Total Issues Found: 5 Critical Issues: 0 Warnings: 0 Info Notices: 0 Issues by Category Broken Links: 1 Metadata: 1 Headings: 1 Redirects: 0 Crawlability: 0 Sitemap: 0 Security: 0 URL Structure: 0 Images: 1 AI Readiness: 1 Rendering: 0 Semantic HTML: 0 Analytics & Measurement: 0 Page 3/14",
+  "TalkingToad SEO Audit - <DATE> Top 10 Pages to Fix First These pages have the highest concentration of issues and should be prioritized. https://example.com/a No issues Page 4/14",
+  "TalkingToad SEO Audit - <DATE> Remediation Roadmap Work ordered by impact. No prevalence or traffic data was available for this scan, so the phases below reflect impact alone rather than how widespread a defect is or what a page earns - see Scope, Method and Caveats. Phase 3 - Expand (61-90 days) Everything else, in impact order. [ ] BROKEN_LINK_INTERNAL Owner: Web administrator + content | Impact: 0/10 | Effort: Trivial | 1 page Done when: a re-crawl no longer reports \"BROKEN_LINK_INTERNAL\" on the affected pages [ ] Missing Main Heading Owner: SEO / content | Impact: 0/10 | Effort: Trivial | 1 page Done when: a re-crawl reports 0 indexable pages with no H1 [ ] Images Missing Alt Text Owner: Content + web administrator | Impact: 0/10 | Effort: Trivial | 1 page Done when: a re-crawl reports 0 non-decorative images without alt text [ ] Missing AI Instruction File Owner: SEO / content | Impact: 0/10 | Effort: Trivial | 1 page Done when: a re-crawl no longer reports \"Missing AI Instruction File\" on the affected pages [ ] Missing Name Tag Owner: SEO / content | Impact: 0/10 | Effort: Trivial | 1 page Done when: a re-crawl no longer reports \"Missing Name Tag\" on the affected pages Page 5/14",
+  "TalkingToad SEO Audit - <DATE> What to Do Next These are the highest-priority actions to improve your site's SEO. Work through them in order. [ ] TITLE_MISSING 1 page affected. Fix it [ ] H1_MISSING 1 page affected. Fix it [ ] BROKEN_LINK_INTERNAL 1 page affected. Fix it [ ] IMG_ALT_MISSING 1 page affected. Fix it [ ] LLMS_TXT_MISSING 1 page affected. Fix it Page 6/14",
+  "TalkingToad SEO Audit - <DATE> AI Readiness: llms.txt Status An llms.txt file is a machine-readable index that helps AI agents (like Gemini and ChatGPT) navigate your most important content. Status of live /llms.txt file: MISSING - No /llms.txt file was detected during the crawl. Proposed /llms.txt content (Machine-readable): No proposed content has been saved yet. Use the TalkingToad dashboard to generate and save your optimized llms.txt file. Page 7/14",
+  "TalkingToad SEO Audit - <DATE> Image Health Summary Analysis of images found during the crawl, including accessibility, performance, and optimization metrics. Image Health Score: 0% Total Images: 4 Total Size: 0 KB Avg Load Time: 0ms Page 8/14",
+  "TalkingToad SEO Audit - <DATE> Ai Readiness Details The confidence tier indicates the strength of evidence behind each finding: Established (strong evidence), Reasonable proxy (moderate evidence), Heuristic (limited evidence). LLMS_TXT_MISSING INFO (1 page) LLMS_TXT_MISSING happened here WHY IT MATTERS TO YOU You have no short, curated list telling AI assistants which of your pages actually matter - they will work it out for themselves. WHAT IT IS There is no file at yoursite.com/llms.txt. llms.txt is a proposed plain-text file, similar in spirit to robots.txt, that names your organisation and links to the pages you most want AI systems to read. IMPACT Without it, an AI agent has to infer which of your pages are important by crawling everything, which favours whatever is easiest to reach rather than what you would choose. A short curated file is a low-cost way to point at your programme pages, your contact details and your current campaign instead of an old news post. GOOD vs BAD Good: /llms.txt exists and lists your services, contact, donate and about pages with a one-line description each. Bad: /llms.txt returns 404, so nothing on your site states which pages you would like read first. HOW THIS CAN MISLEAD Evidence tier: Heuristic. llms.txt is a published proposal, not a standard, and no AI engine operator has committed to reading it - so its absence is reported as an option, not a defect, and adding it may change nothing. The correct-looking-but-wrong result is treating a present llms.txt as proof of AI visibility: the file can exist, be perfectly formatted, and still be ignored by every crawler that visits. HOW TO FIX Use TalkingToad's llms.txt generator to build a curated list of your high-value pages, then upload the file to your site root so it is reachable at yoursite.com/llms.txt. On most WordPress hosts that means an FTP or file-manager upload, or a plugin that serves root files. Affected URLs: https://example.com/p Page 9/14",
+  "TalkingToad SEO Audit - <DATE> Broken Link Details BROKEN_LINK_INTERNAL CRITICAL (1 page) BROKEN_LINK_INTERNAL happened here WHAT IT IS BROKEN_LINK_INTERNAL happened here IMPACT Impact score: 0/10. HOW TO FIX Fix it Affected URLs: https://example.com/p Page 10/14",
+  "TalkingToad SEO Audit - <DATE> Heading Details H1_MISSING WARNING (1 page) H1_MISSING happened here WHY IT MATTERS TO YOU The page never states its own subject in a way screen readers and search engines can find. WHAT IT IS This page has no H1, the top-level heading that names what the page is about. Usually it is the largest text at the top, and there should be one per page. IMPACT Accessibility guidance says structure conveyed visually must also be available in the code; a top-level heading is how a page states its subject. Someone using a screen reader jumps between headings to find their place, and with no H1 they land in the middle of the content with no anchor. Search engines lose the same clear statement of topic. GOOD vs BAD Good: The page opens with <h1>Grief Counselling for Families</h1>, then H2 sections beneath it. Bad: The page opens with large styled text in a plain paragraph, so nothing in the code is marked as the main heading. HOW THIS CAN MISLEAD Evidence tier: Established. Before counting, the scan removes a theme banner heading, an H1 that shares no significant words with the page title or carries a banner-style class, because many themes repeat the parent page name as an H1 at the top of every sub-page. That removal is where the misleading cases come from: a page whose only real H1 happens to use different wording from its title can be stripped and then reported as having none. A correct-looking-but-wrong result is a flag on a page that visibly has one clear big heading, where the wording simply did not match the title. HOW TO FIX Make sure the page has one heading marked as Heading 1 stating its main topic. In the WordPress block editor, select the top heading block and set it to H1 in the block settings. If the editor shows an H1 and the scan does not see one, the theme is rendering it differently and a developer should check. Affected URLs: https://example.com/p Page 11/14",
+  "TalkingToad SEO Audit - <DATE> Image Details IMG_ALT_MISSING WARNING (1 page) IMG_ALT_MISSING happened here WHY IT MATTERS TO YOU A supporter using a screen reader learns nothing about this photo of your work. WHAT IT IS Alt text is the short written description of an image that a screen reader speaks aloud and a search engine reads. This image has no alt attribute at all, or one containing only blank space. IMPACT People who are blind or have low vision hear nothing where this image sits, so a photo of your counselling team or a graphic explaining how to donate simply vanishes for them. Search engines also cannot see pictures; alt text is the only description they get. Missing alt text on a meaningful image is a failure of an international accessibility standard (WCAG 2.2), which many funders and public bodies expect nonprofits to meet. GOOD vs BAD Good: alt=\"Counsellor talking with a young person in our drop-in room\" Bad: <img src=\"DSC_0042.jpg\"> with no alt attribute at all HOW THIS CAN MISLEAD Evidence tier: Established. The check treats an image as decorative, and skips it, whenever it carries alt=\"\", role=\"presentation\", aria-hidden=\"true\", or is smaller than 32 by 32 pixels - so a genuinely meaningful photo that someone gave an empty alt=\"\" to silence a plugin passes silently, a false negative. In the other direction, alt=\" \" (a single space) is counted as missing, which is correct but can look like a false alarm because the field appears filled in your editor. A correct-looking-but-wrong result is a page reported clean because every image was marked decorative, when in fact the only picture on the page carries the whole message. HOW TO FIX In WordPress, open the Media Library, click the image, and fill in the Alt Text field - or select the image in the block editor and use Alternative text in the settings sidebar. Describe what the picture shows in one plain sentence. If the image really is pure decoration, leave alt empty on purpose so screen readers skip it. Affected URLs: https://example.com/p Page 12/14",
+  "TalkingToad SEO Audit - <DATE> Metadata Details TITLE_MISSING CRITICAL (1 page) TITLE_MISSING happened here WHY IT MATTERS TO YOU Google has nothing to call this page, so your programme shows up in search under a headline you did not choose. WHAT IT IS This page has no <title> tag in its HTML. The title tag is the clickable headline shown in search results and the text on the browser tab. Every page should have one, and it should be its own. IMPACT Google uses the title element as the main source for the headline it shows in search results. With no title, Google writes one itself, usually by grabbing a line of text from the page. That guess is often a navigation label or a fragment, so someone searching for grief counselling may see a result headed \"Home\" and scroll past it. GOOD vs BAD Good: <title>Grief Counselling in Vancouver - Living Systems</title> Bad: No <title> tag at all, so the browser tab shows the bare web address. HOW THIS CAN MISLEAD Evidence tier: Established. The check reads the HTML the server sends, before any JavaScript runs, and it only looks at pages that are set to be indexed. A false positive is a page whose title is written in by a script after the page loads: your browser tab looks fine, but the tag really is absent from the delivered HTML, and Google may or may not see it. A correct-looking-but-wrong result is a clean scan of a site whose titles are all injected that way, which reads as \"all good\" while search engines see nothing. HOW TO FIX Give the page a clear title of about 30 to 60 characters naming the topic and your organisation. In WordPress, open the page, scroll to the Yoast SEO or Rank Math box and fill in the SEO title field; if that field is filled and the tag is still missing, the theme is dropping it and a developer needs to look. Affected URLs: https://example.com/p Page 13/14",
+  "TalkingToad SEO Audit - <DATE> Scope, Method and Caveats What this audit covered - Pages crawled: 12 - Findings recorded: 5 - Crawl date: <DATE> - Scoring model: <DATE>-r6 Sections omitted from this report - Search Performance and Priority Pages were omitted: no Search Console or GA4 data was supplied for this site, so pages could not be ranked by what they earn. This is missing data, not a finding of no traffic. - Systemic Defects and Site Hygiene were omitted: prevalence could not be computed for this crawl. What this audit did not check - Off-site authority - backlinks, referring domains and directory listings. Search Console link data was not supplied for this site, and third-party authority scores need a commercial index TalkingToad does not license. - Core Web Vitals and real-user performance. Page weight and image size are measured; loading behaviour in a real browser is not. - Server logs, hosting configuration and CDN behaviour. - CMS and plugin configuration. TalkingToad reads only what the site serves publicly; it never signs in to WordPress during a scan. - WCAG conformance. Several accessibility signals are checked, but this is not an accessibility audit and must not be presented as one. - Anything behind a login, and any page excluded by robots.txt. What the scores mean - Health Score: per-page quality, averaged across the site. - Agent Health Score: how readable the site is to AI assistants and answer engines. - Site Hygiene: breadth - how much of the indexable estate is touched by widespread defects. A site can score well on Health and poorly on Hygiene. - Citability grade: how quotable a page is likely to be to an answer engine. - All of these are prioritisation aids. None of them forecasts rankings, traffic, enquiries or revenue. Disclaimer: TalkingToad is an automated tool. Please verify critical findings manually. Page 14/14"
+ ],
+ "xlsx_sheets": {
+  "AI Readiness": [
+   [
+    "AI Readiness Report",
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "Live /llms.txt status:",
+    "MISSING",
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "Proposed /llms.txt Content:",
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "Not generated yet.",
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "Code",
+    "Severity",
+    "Confidence",
+    "Page URL",
+    "Description"
+   ],
+   [
+    "LLMS_TXT_MISSING",
+    "INFO",
+    null,
+    "https://example.com/p",
+    "LLMS_TXT_MISSING happened here"
+   ]
+  ],
+  "Ai Readiness1": [
+   [
+    "Severity",
+    "URL",
+    "Issue Code",
+    "Description",
+    "Recommendation",
+    "What to look for",
+    "Linking pages",
+    "Linking pages (total)"
+   ],
+   [
+    "INFO",
+    "https://example.com/p",
+    "LLMS_TXT_MISSING",
+    "LLMS_TXT_MISSING happened here",
+    "Fix it",
+    null,
+    null,
+    null
+   ]
+  ],
+  "Broken Link": [
+   [
+    "Severity",
+    "URL",
+    "Issue Code",
+    "Description",
+    "Recommendation",
+    "What to look for",
+    "Linking pages",
+    "Linking pages (total)"
+   ],
+   [
+    "CRITICAL",
+    "https://example.com/p",
+    "BROKEN_LINK_INTERNAL",
+    "BROKEN_LINK_INTERNAL happened here",
+    "Fix it",
+    null,
+    null,
+    null
+   ]
+  ],
+  "Heading": [
+   [
+    "Severity",
+    "URL",
+    "Issue Code",
+    "Description",
+    "Recommendation",
+    "What to look for",
+    "Linking pages",
+    "Linking pages (total)"
+   ],
+   [
+    "WARNING",
+    "https://example.com/p",
+    "H1_MISSING",
+    "H1_MISSING happened here",
+    "Fix it",
+    null,
+    null,
+    null
+   ]
+  ],
+  "Image": [
+   [
+    "Severity",
+    "URL",
+    "Issue Code",
+    "Description",
+    "Recommendation",
+    "What to look for",
+    "Linking pages",
+    "Linking pages (total)"
+   ],
+   [
+    "WARNING",
+    "https://example.com/p",
+    "IMG_ALT_MISSING",
+    "IMG_ALT_MISSING happened here",
+    "Fix it",
+    null,
+    null,
+    null
+   ]
+  ],
+  "Images": [
+   [
+    "Image Health Report",
+    null
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Image Health Score:",
+    "0%"
+   ],
+   [
+    "Total Images:",
+    4
+   ],
+   [
+    "Total Size:",
+    "0 KB"
+   ],
+   [
+    "Avg Load Time:",
+    "0ms"
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Images by Format",
+    null
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Top Image Issues",
+    null
+   ]
+  ],
+  "Metadata": [
+   [
+    "Severity",
+    "URL",
+    "Issue Code",
+    "Description",
+    "Recommendation",
+    "What to look for",
+    "Linking pages",
+    "Linking pages (total)"
+   ],
+   [
+    "CRITICAL",
+    "https://example.com/p",
+    "TITLE_MISSING",
+    "TITLE_MISSING happened here",
+    "Fix it",
+    null,
+    null,
+    null
+   ]
+  ],
+  "Roadmap": [
+   [
+    "Remediation Roadmap",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "Phase",
+    "Issue",
+    "Code",
+    "Category",
+    "Owner",
+    "Impact",
+    "Effort",
+    "Pages affected",
+    "Done when"
+   ],
+   [
+    "Phase 3 - Expand (61-90 days)",
+    "BROKEN_LINK_INTERNAL",
+    "BROKEN_LINK_INTERNAL",
+    "broken_link",
+    "Web administrator + content",
+    0,
+    "Trivial",
+    1,
+    "a re-crawl no longer reports \"BROKEN_LINK_INTERNAL\" on the affected pages"
+   ],
+   [
+    "Phase 3 - Expand (61-90 days)",
+    "Missing Main Heading",
+    "H1_MISSING",
+    "heading",
+    "SEO / content",
+    0,
+    "Trivial",
+    1,
+    "a re-crawl reports 0 indexable pages with no H1"
+   ],
+   [
+    "Phase 3 - Expand (61-90 days)",
+    "Images Missing Alt Text",
+    "IMG_ALT_MISSING",
+    "image",
+    "Content + web administrator",
+    0,
+    "Trivial",
+    1,
+    "a re-crawl reports 0 non-decorative images without alt text"
+   ],
+   [
+    "Phase 3 - Expand (61-90 days)",
+    "Missing AI Instruction File",
+    "LLMS_TXT_MISSING",
+    "ai_readiness",
+    "SEO / content",
+    0,
+    "Trivial",
+    1,
+    "a re-crawl no longer reports \"Missing AI Instruction File\" on the affected pages"
+   ],
+   [
+    "Phase 3 - Expand (61-90 days)",
+    "Missing Name Tag",
+    "TITLE_MISSING",
+    "metadata",
+    "SEO / content",
+    0,
+    "Trivial",
+    1,
+    "a re-crawl no longer reports \"Missing Name Tag\" on the affected pages"
+   ]
+  ],
+  "Summary": [
+   [
+    "TalkingToad SEO Audit",
+    null
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Target URL:",
+    "https://example.com"
+   ],
+   [
+    "Health Score:",
+    72
+   ],
+   [
+    "Agent Health Score:",
+    0
+   ],
+   [
+    "Total Pages:",
+    12
+   ],
+   [
+    "Total Issues:",
+    5
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Issues by Category",
+    null
+   ],
+   [
+    null,
+    null
+   ],
+   [
+    "Category",
+    "Count"
+   ],
+   [
+    "Metadata",
+    1
+   ],
+   [
+    "Heading",
+    1
+   ],
+   [
+    "Broken Link",
+    1
+   ],
+   [
+    "Image",
+    1
+   ],
+   [
+    "Ai Readiness",
+    1
+   ]
+  ]
+ }
+}
