@@ -8,7 +8,7 @@ generator: scripts/generate_issue_codes_doc.py
 
 > **This file is auto-generated.** Do not edit by hand — your changes will be overwritten the next time the generator runs. To update an issue code, edit `api/crawler/issue_checker.py` (`_CATALOGUE`, `_ISSUE_SCORING`, `_AI_READINESS_CONFIDENCE`) and re-run `python scripts/generate_issue_codes_doc.py`.
 
-**174 issue codes** across 13 categories.
+**179 issue codes** across 13 categories.
 
 ## Table of contents
 
@@ -16,11 +16,11 @@ generator: scripts/generate_issue_codes_doc.py
 - [HEADING](#heading) (4)
 - [BROKEN_LINK](#broken_link) (9)
 - [REDIRECT](#redirect) (8)
-- [CRAWLABILITY](#crawlability) (17)
+- [CRAWLABILITY](#crawlability) (20)
 - [SITEMAP](#sitemap) (1)
 - [SECURITY](#security) (7)
 - [URL_STRUCTURE](#url_structure) (4)
-- [IMAGE](#image) (14)
+- [IMAGE](#image) (16)
 - [AI_READINESS](#ai_readiness) (77)
 - [ANALYTICS](#analytics) (7)
 - [RENDERING](#rendering) (4)
@@ -688,7 +688,7 @@ Redirect adds or removes a trailing slash — your CMS handles this automaticall
 
 robots.txt blocks, noindex directives, thin content, orphan pages.
 
-_17 codes in this category._
+_20 codes in this category._
 
 ### AMPHTML_BROKEN
 **Severity:** 🔵 info | **Tier:** medium | **Impact:** 2 | **Effort:** 3
@@ -702,6 +702,21 @@ Page declares an AMP version via <link rel="amphtml"> but the AMP URL is not rea
 **Basis:** TalkingToad's own judgement. No published source states this.
 
 > Our judgement. A declared AMP version that does not resolve is a broken reference by inspection. AMP itself is deprecated as a Google Search requirement, so this is reported as cleanup, not as an SEO fault.
+
+---
+
+### CHECKS_INCOMPLETE
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Some checks could not be completed on this page
+
+**Recommendation:** No action is needed from this finding on its own. It records that one or more checks did not finish on this page, so the absence of their findings is not a pass. Re-run the scan; if the same checks keep failing, the page may contain markup the scanner cannot read, and the detail list names which checks were affected.
+
+**Plain-English:** Checks Incomplete
+
+**Basis:** measured during the crawl — not a published claim.
+
+> One or more per-page checks raised an exception while examining this page and were abandoned, and this records which. What is measured is our own run, not the page: it establishes that those checks produced no verdict, and nothing about whether the page would have passed them.
 
 ---
 
@@ -906,6 +921,21 @@ One or more paragraphs exceed 150 words, making content harder to scan and extra
 
 ---
 
+### PDF_SIZE_UNREPORTED
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Document size could not be determined — the server reported no length
+
+**Recommendation:** No action is needed from this finding on its own. It records that the size check could not run on this document, so the absence of an oversized-document warning for it is not a pass.
+
+**Plain-English:** Document Size Not Reported
+
+**Basis:** measured during the crawl — not a published claim.
+
+> The document was fetched and delivered, but no byte count was available from either the body or a Content-Length header, so the 10 MB limit could not be evaluated. Says nothing about the document's real size.
+
+---
+
 ### PDF_TOO_LARGE
 **Severity:** 🔵 info | **Tier:** low | **Impact:** 1 | **Effort:** 2
 
@@ -933,6 +963,21 @@ Page blocked by robots.txt
 **Basis:** published source — [IETF RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) (standard)
 
 > A Disallow rule instructs a conforming crawler not to fetch the matching paths.
+
+---
+
+### SITE_CHECKS_INCOMPLETE
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Some site-wide checks could not be completed
+
+**Recommendation:** No action is needed from this finding on its own. It records that one or more checks that run across the whole site did not finish, so the absence of their findings is not a pass. The detail list names which ones.
+
+**Plain-English:** Site Checks Incomplete
+
+**Basis:** measured during the crawl — not a published claim.
+
+> One or more site-wide checks raised an exception and were abandoned, and this records which. Establishes that those checks produced no verdict, and nothing about what they would have found.
 
 ---
 
@@ -1159,7 +1204,7 @@ URL path contains uppercase characters
 
 Image accessibility, performance, format, srcset, and content checks.
 
-_14 codes in this category._
+_16 codes in this category._
 
 ### IMG_ALT_DUP_FILENAME
 **Severity:** 🔵 info | **Tier:** low | **Impact:** 1 | **Effort:** 1 | **Fixability:** wp_fixable
@@ -1328,6 +1373,21 @@ Image intrinsic size is more than 2x its display size (wasted bandwidth)
 
 ---
 
+### IMG_OVERSCALE_UNCHECKED
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Image sizing could not be checked on this page — no display width is declared
+
+**Recommendation:** No action is needed from this finding on its own. It records that the oversized-for-its-slot check could not run on these images, because the page does not state the width it displays them at, so the absence of an overscaled-image warning here is not a pass. If a photo looks much larger than the space it sits in, resize the file to roughly that width.
+
+**Plain-English:** Image Sizing Not Checked
+
+**Basis:** measured during the crawl — not a published claim.
+
+> The page's images were measured, but the page declares no display width for them (no width attribute, or a percentage), so the intrinsic-to-displayed comparison IMG_OVERSCALED makes could not be computed. Recorded so the absence of an overscaled-image finding on this page is not read as a pass. Says nothing about whether the images are in fact oversized for their slot: establishing that needs a layout engine, which a crawler does not have.
+
+---
+
 ### IMG_OVERSIZED
 **Severity:** 🔵 info | **Tier:** medium | **Impact:** 2 | **Effort:** 2 | **Fixability:** content_edit
 
@@ -1357,6 +1417,21 @@ Image has poor compression efficiency (high bytes per pixel)
 > Images that are not efficiently encoded transfer more bytes than their visual quality requires.
 
 **What the source does not say:** The bytes-per-pixel threshold is ours. It is a proxy: some images legitimately need a high bit rate.
+
+---
+
+### IMG_SIZE_UNREPORTED
+**Severity:** 🔵 info | **Tier:** low | **Impact:** 0 | **Effort:** 1
+
+Image size could not be determined — the server reported no length
+
+**Recommendation:** No action is needed from this finding on its own. It records that the size check could not run on this image, so the absence of an oversized-image warning for it is not a pass. If the image looks large, check its weight by downloading it, or ask your host why responses for it carry no Content-Length.
+
+**Plain-English:** Image Size Not Reported
+
+**Basis:** measured during the crawl — not a published claim.
+
+> The asset was fetched and delivered, but neither a read body nor a Content-Length header gave its byte count, so the size limit could not be evaluated. Recorded so an unmeasured image is not counted as one within the limit. Says nothing about how heavy the image actually is.
 
 ---
 

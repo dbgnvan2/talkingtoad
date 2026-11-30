@@ -465,6 +465,46 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   the two handlers that remain in that module are this one and the
   `_migrate_image_score_nullability` block, which already logs and re-raises.
 
+<!-- Adjacent, found while fixing Phase 8 item 4 (2026-11-29) -->
+
+- [ ] **`is_overscaled` and the checker disagree about what "overscaled" means**
+  (`api/models/image.py:111-115` vs `api/crawler/image_analyzer.py:283-285`).
+  The checker compares `width / declared_width` against
+  `cfg["overscale_ratio"]`, which is configurable and defaults to 2.0. The
+  model property hardcodes `> 2.0`. So a job run with a stricter or looser
+  ratio gets one answer from the finding and a different one from the property
+  — one rule with two implementations (P13), and the second one is not
+  reachable from any config. Nothing on the dashboard reads the property today,
+  which is why this is a latent defect rather than a live one and why it was
+  not swept into item 4: the fix is to delete the property or give it the
+  threshold, and either is a behaviour decision about an unused surface rather
+  than part of the disclosure work. The spec names it adjacent, not fixed.
+
+- [ ] **`check_asset` runs on HTML rescans and silently does nothing**
+  (`api/crawler/checkers/images.py`). Every branch is gated on an image or PDF
+  content type, so an HTML rescan calls the function and gets `[]`. That is the
+  right answer, but it is reached by falling off the end of three conditions
+  rather than by saying "not an asset", and item 4.4 had to add a fourth
+  condition to the same chain. A single early return on content type would make
+  the next addition safe; left alone because touching the control flow of a
+  function three checks already depend on is not worth doing inside a
+  disclosure fix.
+
+- [ ] **The site-scoped cross-page checks are all suppressed below three pages,
+  entity VALUE checks included** (`api/crawler/checkers/cross_page.py:555-557`,
+  `_MIN_PAGES_SITE_CHECKS`). The gate is sensible for the *consistency* checks
+  it was written for — two pages cannot disagree about an entity name in a way
+  worth reporting — but `_check_entity_values` is called after that early
+  return, and E5.1–E5.4 are not consistency checks: a placeholder phone number
+  or an empty address field is just as wrong on a two-page site. So a small
+  site's contact details are never checked, and nothing says so. Found while
+  building item 4.2's site-scope test, which reported "a broken entity config
+  said nothing" on a two-page fixture — true, and nothing to do with the
+  config. Not fixed here because moving the call past the gate changes which
+  findings a small site gets, which is a behaviour change needing its own
+  micro-spec, and because the honest interim is a disclosure that the checks
+  were suppressed — the same shape as the rest of item 4.
+
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML

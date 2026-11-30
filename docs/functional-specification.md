@@ -3159,6 +3159,211 @@ interpreter alive and the run **hangs instead of failing**. The helper closes
 in a `finally` (P30). A control test that hangs rather than failing is a
 control test nobody can read.
 
+### 4.37 A capped, failed or unmeasured pass reports what it did not do (Phase 8 item 4.1/4.3, 2026-11-29)
+
+Three places in the crawl did work, fell short, and reported the shortfall as
+if it were the answer.
+
+**The log adapter, first, because it hid the other two.**
+`logging.LoggerAdapter.process` does `kwargs["extra"] = self.extra` — it
+REPLACES the call site's payload with the adapter's own. The crawl logs through
+`_MergingLogAdapter(logger, {"job_id": job_id})`, and before the fix every
+structured disclosure in the engine arrived with the message and `job_id` and
+nothing else. Verified on 3.14.7 for `image_cap_reached`,
+`image_dimensions_measured`, `external_link_cap_reached` and
+`external_check_exception`. Those lines are the last place a dropped count can
+be recovered once the UI has rendered a total, so a discarded `extra` is P25 —
+computed and never rendered — applied to logs.
+
+The stdlib's fix is `merge_extra=True`, which arrives in **Python 3.13**; the
+`Dockerfile` pins **3.11**, so passing it would raise `TypeError` in the image
+that ships while passing on the 3.14 interpreter development runs. Hence a
+subclass that overrides `process` and merges, with the call site's keys winning
+a collision. `tests/test_disclosure_survives_the_log.py` holds the stdlib's
+discarding behaviour as a control, so if a future release starts merging by
+default the subclass can be removed rather than left as a fix for a bug that no
+longer exists.
+
+**4.1 — the image HEAD metadata pass.** One `asyncio.wait_for` around one
+unbounded `asyncio.gather`. On expiry asyncio cancels every child, so one slow
+image host emptied the metadata cache for every image in the job:
+
+```
+all hosts fast   file_size x3 = 3145728   IMG_OVERSIZED 3
+one slow host    file_size x3 = None      IMG_OVERSIZED 0
+```
+
+Three genuinely oversized images disappeared because of a fourth, unrelated
+one. The dimension pass sixty lines below already did this correctly, and its
+own comment named this anti-pattern as removed *there* — one rule with two
+implementations and only one of them fixed (P13). The pass now matches it:
+bounded concurrency (`TT_IMAGE_HEAD_CONCURRENCY`, 10), a wall-clock budget
+(`TT_IMAGE_HEAD_BUDGET_S`, 10 s — previously a bare `10.0` inline, P4),
+everything that finished KEPT, and the shortfall counted and logged
+(`attempted`, `answered`, `sized`, `timed_out`, `errored`) rather than inferred
+from an empty cache.
+
+The fix's reach is narrower than it first appears, and the tests say so
+explicitly: the dimension pass downloads every candidate and records the bytes
+it read, so for images it fetches the size survives either way. The HEAD cache
+is the only size source for images past the dimension pass's count cap (150) or
+byte budget — which on a photo-heavy site is most of them.
+
+**4.3 — the external-link caps.** Two caps bound the phase: 50 distinct targets
+per page and 500 per job. Both are reasonable; neither was reported. The job
+kept `external_links_total`, which was the capped number, and the progress bar
+and results panel both labelled it "checked". A site with 900 outbound links and
+300 broken ones past the cap showed a complete external-link audit. The
+per-page cap left no trace at all — the dropped target was not counted, not
+logged, not queued.
+
+**Behaviour.** `external_links_seen_total` (every distinct external target
+found) travels beside `external_links_total` (what the phase will check), and
+`external_links_dropped` is their difference, through `CrawlResult`, the job
+record, the status endpoint and the progress UI, which states the shortfall
+under the bar whenever it is non-zero. Both new job columns are nullable, so a
+job crawled before this change reads back as "not recorded" rather than
+claiming nothing was dropped.
+
+**`external_links_total` deliberately stays the number the phase will actually
+check**, so the bar still completes when the work completes. The acceptance
+criterion asked that the bar not read 100%; a bar that can never fill is a
+second defect, not a fix, and the guarantee behind the criterion — that 100%
+must never be read as "all links checked" — is met by stating seen and checked
+as two different numbers beside it. A cancelled crawl reports `checked 0 of N
+seen`, never `0 of 0`, which would read as a site with no outbound links.
+
+### 4.38 An asset whose size nobody reported is not an asset within the limit (Phase 8 item 4.4, 2026-11-29)
+
+`check_asset` read `content-length` itself, coalesced a missing header to 0, and
+then gated both size limits on `size > 0`. An asset served with
+`Transfer-Encoding: chunked` and no length — the normal case for a CDN image —
+passed the size check in silence however heavy it was, and the same 0 reached
+the page record, where the UI printed "Size: 0 KB". Measured on one 8 MB image:
+
+```
+Content-Length: 8388608   -> IMG_OVERSIZED, "Size: 8192 KB"
+chunked, no length        -> no finding at all, "Size: 0 KB"
+```
+
+**Behaviour.** `fetcher.resolve_size` is the single place the question is
+answered, called by both the scoring path (`checkers.images.check_asset`) and
+the display path (`parser.parse_page`), so the two cannot disagree about whether
+a size exists (P13). It returns `(bytes | None, source)` where source is
+`body`, `header` or `unreported`:
+
+- a measured body outranks the header, because a header is the server's claim
+  and the body is what arrived;
+- an explicit `content-length: 0` is an answer, and so is a body that was read
+  and really was empty;
+- junk, negative and absent headers resolve to `None`, which a caller must not
+  turn into 0.
+
+An unreported size on a delivered image or PDF emits `IMG_SIZE_UNREPORTED` or
+`PDF_SIZE_UNREPORTED`, both impact 0 — a note about our own gap must not move
+the site's score in either direction. The note is gated on a 2xx status: a 404
+has no file to weigh and its status is already its own finding, so reporting
+"size not reported" there would be Phase 8 item 1's defect in miniature.
+
+Every size finding now carries `size_source` in `extra`, so a reader can tell a
+measured number from a declared one after the fact. `CrawledPage` gained
+`response_size_source`, nullable: a page stored before this change did not
+record a provenance, and claiming one would be the same defect (P12).
+`response_size_bytes` stays a non-nullable int because the `crawled_pages`
+column is `NOT NULL DEFAULT 0` and SQLite cannot relax that on an existing
+database — writing None would raise `IntegrityError` on every upgraded DB.
+
+Two existing oversized-PDF tests had to start sending the bytes they declare:
+their fixtures served a 400-byte body under an 11 MB `content-length`, which the
+old code believed and the new code does not.
+
+### 4.39 An image whose display width nobody declared is not a well-sized image (Phase 8 item 4.5, 2026-11-29)
+
+`IMG_OVERSCALED` needs two numbers: the file's intrinsic width, measured by the
+dimension pass, and the width the page declares for it. The second came from a
+field called `rendered_width`, which is a claim a static crawler cannot make —
+there is no layout engine here, so no rendered width exists to read. It is the
+`width` HTML attribute, which most modern markup does not carry: a responsive
+theme sizes images in CSS, and `width="100%"` parses to None. For every such
+image the check could not run and produced exactly what a correctly sized image
+produces:
+
+```
+2000px file in a 400px column, width="100%"  ->  no finding
+400px file in a 400px column, width="400"    ->  no finding
+```
+
+**Behaviour.** The field is `declared_width` / `declared_height` — what the HTML
+says. A one-time `ALTER TABLE ... RENAME COLUMN` migrates the `images` table,
+guarded so it runs once and raises rather than swallowing a real failure (§4.36).
+Images whose intrinsic width WAS measured but which declare no display width
+get one `IMG_OVERSCALE_UNCHECKED` note **per page**, impact 0, carrying
+`images_unchecked` (the true total) and up to `_UNCHECKED_URL_SAMPLE` (10)
+example URLs.
+
+Per page rather than per image because on a photo-heavy site the per-image form
+would be hundreds of impact-0 rows, and the reader's question is whether this
+page's image sizing was checked. The sample is bounded; the count is not — ten
+URLs beside the number 10 would read as ten images rather than forty.
+
+Images whose intrinsic width was never measured are excluded: that gap is
+already disclosed by `images_measured` / `images_measurable` on the job record,
+and counting it here as well would report one gap in two places and make the
+numbers disagree.
+
+**No rendered width is computed.** A static crawler cannot know one, and
+inventing one would be a worse defect than the silence. The fix is honest naming
+plus disclosure.
+
+### 4.40 A check that crashed is not a check that passed (Phase 8 item 4.2, 2026-11-29)
+
+Fourteen `except Exception` handlers across `issue_checker.py`,
+`checkers/ai_readiness.py` and `checkers/cross_page.py` keep one broken checker
+from taking down a crawl, which is right. Six of them only logged, two did not
+even do that, and in every case the dashboard afterwards was indistinguishable
+from one where the check had run and found nothing:
+
+```
+schema typing raises   ->  no schema findings  ->  "schema is fine"
+_entity_cfg() raises   ->  no E5.1-E5.4 rows   ->  "contact details are fine"
+```
+
+The last is the worst of them: a bad entity config removes four checks from the
+whole site, and the entity panel then shows no findings, which reads as contact
+details that are all correct. A check that could not run is not a clean result
+(P31), and a log line nobody reads is not a disclosure (P2/P9).
+
+**Behaviour.** `checkers/incomplete.py` is the one place a failed check is
+recorded, so the two scopes have one implementation rather than two (P13):
+`collecting()` opens a scope around an entry point, `record(check, exc)` names
+a check that did not finish, and `drain()` returns the names deduplicated and
+in the order they first failed. `check_page` emits `CHECKS_INCOMPLETE` per page
+and `check_cross_page` emits `SITE_CHECKS_INCOMPLETE` for the site, anchored on
+the start URL — both impact 0, one row however many checks broke, with the
+names in `extra["checks"]`.
+
+A `ContextVar` rather than a parameter: the recording sites sit up to three
+calls deep inside functions whose signatures are part of the checker API, and
+threading a collector through them would be a wider change than the fix. It is
+correct under asyncio because a context is per task and the checkers themselves
+never await, so two pages cannot interleave inside one scope. `drain()` outside
+a scope returns `[]`, which means "nothing failed OR nobody was listening" — a
+caller must not read it as proof that a scope ran clean.
+
+**The two reasons a check can be missing stay apart.** The API returns
+`checks_not_run` (this scope cannot perform the check — a single-page scan has
+no site graph — plus any that failed at runtime, which is what the acceptance
+criterion asks for) and `checks_failed_this_run` separately. One combined list
+would make a crashed checker and a scope limit look identical, which is the
+shape rejected in Phase 8 item 2.
+
+`SITE_CHECKS_INCOMPLETE` is deliberately **not** flagged `needs_full_crawl`.
+That flag drives the single-page scan's list of site facts it did not
+establish, and a note about our own code crashing is not one of them — listing
+it would invite the operator to run a full crawl to find out whether we
+crashed.
+
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

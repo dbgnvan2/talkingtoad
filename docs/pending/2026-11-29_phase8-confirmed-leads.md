@@ -307,6 +307,24 @@ it, and a page with genuine body citations still suppresses the code.
 
 ## 6. Item 4 — work that was capped, dropped or never measured is reported as done
 
+> **FOLDED 2026-11-29.** All five sub-items implemented, tested and merged into
+> `docs/functional-specification.md`: §4.37 (6.1 and 6.3, plus the
+> `LoggerAdapter` fix the other disclosures depended on), §4.38 (6.4), §4.39
+> (6.5) and §4.40 (6.2). Five new impact-0 codes:
+> `IMG_SIZE_UNREPORTED`, `PDF_SIZE_UNREPORTED`, `IMG_OVERSCALE_UNCHECKED`,
+> `CHECKS_INCOMPLETE`, `SITE_CHECKS_INCOMPLETE`. Three new bounds in
+> `docs/thresholds.md` (`TT_IMAGE_HEAD_BUDGET_S`,
+> `TT_IMAGE_HEAD_CONCURRENCY`, `_UNCHECKED_URL_SAMPLE`).
+>
+> Two readings of the acceptance criteria are recorded in §4.37 because they
+> went against the literal wording: `external_links_total` stays the number the
+> phase will actually check, so the progress bar still completes (the
+> "does not read 100%" requirement is met by stating seen and checked as two
+> numbers beside it), and no rendered width is computed for 6.5 because a
+> static crawler cannot know one. Three adjacent issues are in `TODO.md`, not
+> fixed. Kept here only so the remaining items keep their numbering; this file
+> is deleted when the last of the seven folds in.
+
 ### 6.1 One slow image host empties the whole HEAD metadata cache
 
 **Site:** `api/crawler/engine.py:1440-1452` — one `asyncio.wait_for` around one

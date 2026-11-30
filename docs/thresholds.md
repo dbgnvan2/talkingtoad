@@ -302,6 +302,9 @@ single month honestly.
 | IMG_POOR_COMPRESSION — weight that overrides the pixel floor | 50 KB | `min_bytes_for_bpp`, `api/crawler/image_analyzer.py` |
 | Image dimension pass — overall time budget | 45 s | `TT_IMAGE_DIMENSION_BUDGET_S` env, `api/crawler/engine.py` |
 | Image dimension pass — per-image timeout | 8 s | `TT_IMAGE_DIMENSION_TIMEOUT_S` env, `api/crawler/engine.py` |
+| Image HEAD metadata pass — overall time budget | 10 s | `TT_IMAGE_HEAD_BUDGET_S` env, `api/crawler/engine.py` |
+| Image HEAD metadata pass — concurrent requests | 10 | `TT_IMAGE_HEAD_CONCURRENCY` env, `api/crawler/engine.py` |
+| IMG_OVERSCALE_UNCHECKED — example URLs per note | 10 | `_UNCHECKED_URL_SAMPLE`, `api/crawler/image_analyzer.py` |
 
 > **Derived floor (2026-09-05):** the three rows above imply a worst case of
 > `concurrency x floor(budget / timeout)` = **30** images measured on a page where every
