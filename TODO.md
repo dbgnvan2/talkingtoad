@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (23)
+## Adjacent — found while fixing, deliberately not swept in (29)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -419,6 +419,47 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   coverage check. Left as it is: making the INSERT dynamic touches the store's hottest write
   path and belongs in its own micro-spec, and the silent-drop class is what §4.23 (N1/N2) is
   about — this is the write-side half of it.
+
+<!-- Gate 9 non-blocking findings, APPROVED 2026-12-01, carried forward -->
+<!-- Not fixed before the push because chdp's rule is that an APPROVED verdict -->
+<!-- covers the artifact the gate read; fixing even a non-blocking finding -->
+<!-- makes the pushed tree something no gate has seen. These are the next -->
+<!-- batch's work, not deferred indefinitely. -->
+
+- [ ] **G9-O1: the mutation-table parity floor equals the current row count.**
+  `tests/test_mutation_table_matches_the_harness.py` asserts `len(rows) >= 6`
+  against exactly six rows, and its failure message says "the row pattern has
+  stopped matching... Fix _ROW, not this floor" — which misdirects a maintainer
+  who legitimately removed a row. The floor should be decoupled from the count,
+  or its message should name both causes.
+
+- [ ] **G9-O2: the red-set breakdown and the row labels are not compared to the
+  harness.** The parity test checks ids and counts, so a label swap between two
+  rows with the same count would pass, and §4.47's published red-set table is
+  unchecked. Consistent with the published disclaimer, but it is the remaining
+  way the table and the harness can disagree. Also §4.47's "checks this table"
+  has an ambiguous referent — the table immediately above it is the breakdown,
+  while the checks are of the counts table.
+
+- [ ] **G9-O3: `test_the_specification_names_every_mutation_id` is weak.** It
+  passes if the id appears anywhere in the document, including the table being
+  checked, so it catches a rename and not a wrong reference. Accurately
+  described in its own docstring; still worth narrowing to prose references.
+
+- [ ] **G9-O4: `_red()` assumes pytest's short summary carries no " - reason"
+  suffix.** True of the pinned pytest. A future version that appends one would
+  fail loudly on recorded-set equality rather than silently, so there is no
+  wrong-answer path — but the parse is version-coupled.
+
+- [ ] **G9-O5: the harness docstring overstates the risk to an uncommitted
+  change.** It says an unrelated uncommitted edit to `api/crawler/robots.py`
+  "would be at risk". It would not: the file is read into `original` and that
+  exact text is restored. The restore assert is text equality while the
+  docstring claims byte-identical; measured byte-identical.
+
+- [ ] **G9-O6: §4.47's "The second is small because only two tests…" dangles.**
+  After the three-row paragraph was inserted, "the second" (M7's row) has no
+  antecedent left.
 
 <!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
 
