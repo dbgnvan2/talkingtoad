@@ -4124,13 +4124,18 @@ criterion), and `lstrip("\ufeffU")` — a plausible typo that eats the `U` of
 `User-agent` (7 red).
 
 One of those five no longer exists: mutation three, whose site §4.47 deleted
-from `api/routers/crawl.py`. Mutations four and five are still writable against
-the current code — they are rows two and three of §4.47's table, which measures
-them at 2 and 18 red. What changed is the count, not the expressibility: the
-test file grew from 15 tests to 31 and the primitive became `removeprefix`, so
-the same mutation turns a different number of tests red. §4.47's table carries
-the current figures; this paragraph is kept because it is the evidence for the
-fix as it was reviewed, not a current measurement.
+from `api/routers/crawl.py` — that file now contains no `U+FEFF` at all.
+Mutations four and five are still writable, and §4.47's table measures both:
+mutation five is row three (18 red) and mutation four is row five (2 red).
+Mutation four is **not** row two. Row two is `lstrip` instead of
+`removeprefix`, a different mutation that happens to redden the same number of
+tests; the two share only `test_only_one_bom_is_taken_at_the_front`, and
+`test_the_constructor_leaves_an_interior_u_feff_alone` — the adversarial case
+mutation four exists to justify — stays green under row two. What changed
+between the revisions is the count, not the expressibility: the test file grew
+from 15 tests to 31 and the primitive became `removeprefix`. This paragraph is
+kept because it is the evidence for the fix as it was reviewed, not a current
+measurement.
 
 **Not resolved here.** The rescan path still truncates the rule list to ten
 with nothing saying how many were dropped, so a site with forty directives
@@ -4236,7 +4241,7 @@ Recorded consumers at this revision: `api/crawler/engine.py`,
 A third class, pinned: `TestTheThreeParsersDisagreeAboutBlankLines` records
 that the three robots.txt parsers do not agree, which §4.46 implied they did.
 
-**Mutations, measured 2026-11-30 and re-runnable.** These four are the only
+**Mutations, measured 2026-11-30 and re-runnable.** These five are the only
 claims in this section no test can check, because checking them means breaking
 the code deliberately, so they are produced by a committed script —
 `./venv/bin/python tests/tools/mutate_robots_bom.py` — which compares what it
@@ -4248,10 +4253,14 @@ measures against the figures below and restores the file byte-identical.
 | `lstrip` instead of `removeprefix`, both sites | 2 |
 | `lstrip("\ufeffU")`, the typo that eats the `U` of `User-agent` | 18 |
 | `strip()`, the wrong primitive entirely | 11 |
+| `replace` at the constructor site alone (§4.46's mutation four) | 2 |
 
 The first is the one that matters: removing the invariant while leaving the
 parser's own strip in place is exactly the state §4.46 shipped, and it now
-fails eight tests instead of none. The second is small because only two tests
+fails eight tests instead of none. Rows two and five both show 2, and they are
+not the same measurement: only `test_only_one_bom_is_taken_at_the_front` is
+common to them. Equal counts in this table do not imply equal mutations, which
+is the error §4.46 made before the fifth row existed to be cited. The second is small because only two tests
 distinguish a run of BOMs from one, which is the whole behavioural difference
 between the two primitives.
 

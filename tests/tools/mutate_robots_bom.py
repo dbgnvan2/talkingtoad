@@ -34,6 +34,7 @@ SUITE = "tests/test_robots_bom_and_groups.py"
 _ESC = chr(92) + "ufeff"                  # the two-character text \ufeff
 _RP = f'removeprefix("{_ESC}")'
 _INIT = f'raw_text.removeprefix("{_ESC}") if raw_text is not None else None'
+_CTOR = f'raw_text.removeprefix("{_ESC}")'   # the constructor site alone
 
 # (label, what to replace, replacement, failures recorded 2026-11-30)
 MUTATIONS = [
@@ -45,6 +46,14 @@ MUTATIONS = [
      _RP, f'lstrip("{_ESC}U")', 18),
     ("M9 strip(), the wrong primitive entirely",
      _RP, "strip()", 11),
+    # Added after gate 7. 4.46's "mutation four" is `replace` instead of the
+    # strip, which is NOT the same as M7 even though both redden two tests:
+    # M7 reddens a_second_leading_u_feff_is_kept_as_content, this reddens
+    # the_constructor_leaves_an_interior_u_feff_alone, and only
+    # only_one_bom_is_taken_at_the_front is common to both. 4.46 attributed
+    # its figure to M7's row; measuring it is how that stops being possible.
+    ("M10 replace instead of removeprefix at the constructor (4.46's mutation four)",
+     _CTOR, f'raw_text.replace("{_ESC}", "")', 2),
 ]
 
 
