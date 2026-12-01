@@ -27,9 +27,14 @@ found this docstring claiming to name every unreached section while two of them
 written by hand drifts from the code it describes. The set is now derived:
 `test_the_unreached_list_is_exactly_what_the_fixture_misses` renders the
 fixture, subtracts its chapters from the full chapter list, and fails if the
-mapping and the measurement disagree in either direction. Image Details is a
-worksheet rather than a chapter and is covered by
-`tests/test_excel_generator.py`.
+mapping and the measurement disagree in either direction.
+
+"Image Details" is not in that mapping and is not an unreached chapter: this
+fixture opens it as one of the five detailed-issues chapters (asserted below),
+and it is separately a worksheet name, which is why the old prose list carried
+it. The worksheet is covered by `tests/test_excel_sheet_builders.py`. The
+sentence this replaces said it was a worksheet rather than a chapter and named
+`tests/test_excel_generator.py`; gate 15 found both halves false.
 
 Those chapters are protected through the refactor by the tests named there, not
 by this file. The section list below is asserted explicitly so that a fixture
@@ -81,17 +86,42 @@ _PDF_SECTIONS = [
     "Scope, Method and Caveats",
 ]
 
-# The chapters this fixture does not open, and who covers each instead. Checked
-# against a rendered report by TestTheSnapshotIsWorthComparing, so neither a
-# missing entry nor a stale one survives.
+# The chapters this fixture does not open, and the file that does reach each.
+#
+# BOTH SIDES ARE CHECKED, for different things, and neither check is the other.
+# The keys are measured against a rendered report
+# (test_the_unreached_list_is_exactly_what_the_fixture_misses), so an unnamed
+# omission or a stale entry fails. The values are checked only for *mention* --
+# the file exists and names the chapter or its renderer
+# (test_every_named_file_mentions_the_chapter_it_claims). That is weak on
+# purpose and the weakness is stated rather than implied: a mention is not an
+# assertion, so this catches a value pointing at the wrong file (gate 15 found
+# "Core Web Vitals" pointing at a file with no occurrence of "vital" in it) and
+# does not prove the named file tests anything.
 _UNREACHED_CHAPTERS = {
-    "Search Performance": "tests/test_performance_report.py::TestRenderedExports",
-    "Core Web Vitals": "tests/test_performance_report.py",
+    "Search Performance": "tests/test_performance_report.py",
+    # The chapter is opened by the order fixture in test_pdf_section_builders.py.
+    # tests/test_web_vitals.py covers the DATA (D2) and names the chapter only in
+    # its own docstring, so naming it here would be the same false attribution in
+    # a quieter form.
+    "Core Web Vitals": "tests/test_pdf_section_builders.py",
     "Off-Site Authority": "tests/test_offsite.py",
-    "Priority Pages": "tests/test_performance_report.py::TestRenderedExports",
+    "Priority Pages": "tests/test_performance_report.py",
     "Systemic Defects": "tests/test_report_roadmap.py",
     "Proposed Page Copy": "tests/test_blueprints.py",
     "WordPress Configuration": "tests/test_wp_audit.py",
+}
+
+# What a value may be checked against: the chapter heading itself, or the
+# renderer that draws it.
+_CHAPTER_RENDERERS = {
+    "Search Performance": "_render_performance_section",
+    "Core Web Vitals": "_render_web_vitals_section",
+    "Off-Site Authority": "_render_offsite_section",
+    "Priority Pages": "_render_priority_pages_section",
+    "Systemic Defects": "_render_systemic_defects_section",
+    "Proposed Page Copy": "_render_blueprints_section",
+    "WordPress Configuration": "_render_wp_audit_section",
 }
 
 _XLSX_SHEETS = [
@@ -206,9 +236,12 @@ class TestTheSnapshotIsWorthComparing:
         """The coverage claim in this module's docstring, measured.
 
         Deriving it is the point. The previous version was a prose list that
-        named four of the seven unreached chapters and read as though it named
-        all of them, which is the defect class -- absence presented as a
-        measurement -- that this whole phase exists to remove.
+        named five of the seven unreached chapters, in four bullets, and read as
+        though it named all of them. Off-Site Authority and WordPress
+        Configuration were the two it missed. That is the defect class --
+        absence presented as a measurement -- that this whole phase exists to
+        remove, and the first rewrite of this docstring got the count of it
+        wrong, which is why it is spelled out here.
         """
         job, issues, summary = _fixture()
         data = await generate_pdf_report(
@@ -237,6 +270,29 @@ class TestTheSnapshotIsWorthComparing:
             "Image Details", "Metadata Details",
         ], ("the pages that open no known chapter should be exactly the five "
             "detailed-issues categories this fixture supplies")
+
+    @pytest.mark.parametrize("chapter", sorted(_UNREACHED_CHAPTERS))
+    def test_every_named_file_mentions_the_chapter_it_claims(self, chapter):
+        """The values of the mapping, checked for the one thing a file can prove.
+
+        Gate 14 rejected the prose list this mapping replaced. Gate 15 then
+        found the replacement derived on the key side and hand-written on the
+        value side, with one value -- "Core Web Vitals" -> a performance file
+        containing no occurrence of "vital" -- simply false. A mapping half
+        measured is still a claim.
+
+        This asserts only that the named file exists and mentions either the
+        chapter or the renderer that draws it. It does NOT assert that the file
+        covers the chapter; see the note on the mapping.
+        """
+        named = Path(__file__).resolve().parent.parent / _UNREACHED_CHAPTERS[chapter]
+        assert named.exists(), f"{named} does not exist"
+        body = named.read_text(encoding="utf-8")
+        renderer = _CHAPTER_RENDERERS[chapter]
+        assert chapter in body or renderer in body, (
+            f"{_UNREACHED_CHAPTERS[chapter]} is named as the file reaching "
+            f"{chapter!r}, but it mentions neither that heading nor "
+            f"{renderer}. Name the file that does.")
 
     @pytest.mark.asyncio
     async def test_the_fixture_still_writes_every_named_sheet(self):

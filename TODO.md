@@ -746,18 +746,22 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   gate has to re-read, and the fix is a small module per probe rather than an
   edit.
 
-- [ ] **G14-O2: the PDF order assertion does not pin where the detailed-issues
-  chapters sit.** `_order()` in `tests/test_pdf_section_builders.py` collects
-  only headings it knows, and the per-category chapters ("Metadata Details" and
-  the rest) are titled from the category name, so they are not in
-  `_ALL_CHAPTERS` and their position in the document is unpinned. Moving that
-  whole group — the only real risk, since the group is rendered by one call —
-  reddens `test_the_orchestrator_calls_its_renderers_in_that_order` by AST but
-  nothing that reads the rendered PDF. Gate 14 raised the general form of this
-  ("blind to a section inserted between two listed headings"); the insertion
-  case is now caught by `TestTheChapterListIsComplete`, and this is the
-  residue. Fixing it means pinning computed headings, which needs a decision
-  about how much of a category list a test should hard-code.
+- [ ] **G15-O1: the worksheet count is defended only by a set equality.**
+  §4.48 says the golden fixture renders "9 worksheets". `_XLSX_SHEETS` asserts
+  those nine names are present and `test_both_reports_match_the_golden_file`
+  compares the whole snapshot, so a tenth sheet would be caught — but by the
+  snapshot, not by anything that states the number. The PDF side now has a
+  closed-world page enumeration (`test_the_full_report_is_exactly_these_pages`)
+  and the workbook has no equivalent for the full fixture, only for the golden
+  one. Raised by gate 15 as a note. Cheap to close; left because the workbook's
+  tab order is already pinned by `_EXPECTED_TABS` in the builder file and the
+  marginal gain is small.
+
+  *G14-O2, which this replaces, is closed:* it said `_order()` does not pin
+  where the computed detailed-issues chapter titles sit. The closed-world page
+  enumeration added this round pins all 19 pages of the full fixture by their
+  leading line, those three chapters included, and the golden snapshot pins the
+  other five by text equality.
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML

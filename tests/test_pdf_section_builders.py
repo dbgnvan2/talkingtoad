@@ -320,13 +320,23 @@ class TestSectionOrderIsTheCallOrder:
         the order of the whole document is one decision, and splitting it
         across "the old ones" and "the new ones" is how a reorder gets
         through.
+
+        EVERY bare-name call is pinned, not just the ones named `_render_*`.
+        The first version filtered on that prefix, and gate 15 walked through
+        the gap: a renderer called `_site_hygiene_section`, called from this
+        orchestrator, added a whole chapter to the document with the full suite
+        still green. A filter on the naming convention tests the convention,
+        not the call list. `getattr` is excluded because it reads an attribute
+        rather than drawing anything; adding another exclusion here should be
+        an argued decision, which is why the set is named and short.
         """
         tree = ast.parse(inspect.getsource(generate_pdf_report))
         called = [node.func.id for node in ast.walk(tree)
                   if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Name)
-                  and node.func.id.startswith("_render_")]
+                  and node.func.id not in {"getattr"}]
         assert called == [
+            "TalkingToadReport",
             "_render_title_page",
             "_render_executive_summary_section",
             "_render_dashboard_section",
@@ -346,6 +356,46 @@ class TestSectionOrderIsTheCallOrder:
             "_render_caveats_section",
             "_render_disclaimer",
         ]
+
+    @pytest.mark.asyncio
+    async def test_the_full_report_is_exactly_these_pages(self):
+        """A closed-world pin, because every other check here is open-world.
+
+        `_order()` ignores a page-leading line it does not recognise, and the
+        completeness tests above read `chapter_title()` calls and the
+        orchestrator's call list. Gate 15 built a mutant that evades all three:
+        a second chapter rendered INSIDE `_render_systemic_defects_section`,
+        headed with set_font + multi_cell the way the cover page is, guarded on
+        prevalence so the golden fixture never renders it. Nothing was red.
+
+        Enumerating the pages closes that. The four non-chapter entries are a
+        continuation page of the dashboard and the three detailed-issues
+        categories this fixture supplies. If a legitimate change moves these,
+        re-measure deliberately -- a page appearing or vanishing here is the
+        signal, so do not relax the assertion to a count.
+        """
+        headings = _page_headings(await generate_pdf_report(**_everything()))
+        assert headings == [
+            "TalkingToad",
+            "Executive Summary",
+            "Dashboard Summary",
+            "Rendering: 0",
+            "Search Performance",
+            "Core Web Vitals",
+            "Off-Site Authority",
+            "Priority Pages",
+            "Top 10 Pages to Fix First",
+            "Systemic Defects",
+            "Remediation Roadmap",
+            "What to Do Next",
+            "AI Readiness: llms.txt Status",
+            "Image Health Summary",
+            "Ai Readiness Details",
+            "Heading Details",
+            "Metadata Details",
+            "WordPress Configuration",
+            "Scope, Method and Caveats",
+        ], "the document's pages changed; see this test's docstring"
 
     @pytest.mark.asyncio
     async def test_the_disclaimer_is_last(self):

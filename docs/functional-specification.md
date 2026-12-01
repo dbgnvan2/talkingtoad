@@ -4350,7 +4350,7 @@ equivalence check below could be total rather than representative.
 
 **Three ways the output was checked, because "the tests pass" was not enough.**
 
-1. `tests/test_report_output_survives_refactor.py` (6 tests) pinned the
+1. `tests/test_report_output_survives_refactor.py` (13 tests) pinned the
    rendered text of 14 PDF pages and 9 worksheets to a golden snapshot BEFORE
    a line was moved. It opens 9 of the report's 16 chapters plus the 5
    per-category chapters of the detailed-issues section. The 7 it does not
@@ -4362,6 +4362,16 @@ equivalence check below could be total rather than representative.
    chapters -- Off-Site Authority and WordPress Configuration -- went unnamed
    in its docstring. Gate 14 found it. A prose list of what code does not do is
    E7.4 one level up: absence presented as a measurement.
+
+   **Then gate 15 found the replacement half-measured.** The mapping's keys are
+   derived; its values -- the file covering each unreached chapter -- were typed
+   by hand and read by nothing, and one was false: Core Web Vitals pointed at
+   `tests/test_performance_report.py`, which contains no occurrence of "vital".
+   Replacing a prose list with a dict is not the same as measuring it. The
+   values are now checked too, for the one thing a file can cheaply prove: the
+   named file exists and mentions either the chapter or its renderer. That is
+   deliberately weak -- a mention is not an assertion -- and the test says so
+   rather than letting the reader infer coverage from the check's existence.
 2. An old-versus-new probe compared the pre-refactor module, loaded from a
    backup copy, against the live one. For the workbook, **all 23 entries of
    the xlsx zip were byte-identical** under a fixture reaching all 15 sheets.
@@ -4396,7 +4406,21 @@ test files exist for the two properties the golden snapshot cannot see:
   `chapter_title()` literal in the module by AST, in both directions, with a
   third test pinning that exactly one chapter title is computed rather than
   literal -- a second computed title would be a chapter neither direction can
-  see. Page Blueprints stays out of the fixture because it needs a
+  see.
+
+  **Two mutants walked through all of that, and gate 15 built them.** The AST
+  checks read `chapter_title()` calls and the orchestrator's call list, so they
+  test the module's conventions rather than its output. A renderer named
+  `_site_hygiene_section` instead of `_render_*` was invisible, because the
+  call-list test filtered on that prefix -- it pins every bare-name call now,
+  with `getattr` the one named exclusion. A chapter rendered *inside* an
+  existing renderer, headed with `set_font` + `multi_cell` as the cover page is
+  and guarded on data the golden fixture does not supply, was invisible to all
+  three AST checks AND to the rendered-order assertion, which ignores a
+  page-leading line it does not recognise. Nothing was red while the report
+  grew a chapter. The fix is the one check none of these were: a closed-world
+  pin, `test_the_full_report_is_exactly_these_pages`, enumerating all 19 pages
+  of the full fixture. Each mutant now reddens exactly one test. Page Blueprints stays out of the fixture because it needs a
   human-approved draft, and that omission is declared in `_FIXTURE_OMITS` and
   falsified by a test rather than left as a gap.
 - **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
@@ -4426,17 +4450,17 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (34 tests),
-`tests/test_report_output_survives_refactor.py` (6 tests), plus the 153
+`tests/test_pdf_section_builders.py` (35 tests),
+`tests/test_report_output_survives_refactor.py` (13 tests), plus the 153
 existing report tests that were green before and after.
 
-The report-test total is 224 at this item's completion, where "report tests"
+The report-test total is 232 at this item's completion, where "report tests"
 means the 13 files under `tests/` whose names contain `report`, `excel` or
 `pdf` -- stated because an aggregate with no stated membership cannot be
-re-derived. The figure 189 in the first commit's message of this item was taken
-before the PDF builder file existed; gate 14 measured 219 against it, and the
-five tests added to close that gate's own coverage finding -- four in the PDF
-builder file, one in the golden file -- bring it to 224.
+re-derived. Its history is the history of this item's reporting: 189 in the
+first commit's message, taken before the PDF builder file existed; 219 as gate
+14 measured it; 224 after the five tests that closed gate 14's coverage
+finding; 232 after the eight that closed gate 15's.
 
 **Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
 a reader: generating it at `2eb6d10` wrote the tab name down, before any line
