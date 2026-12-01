@@ -1107,33 +1107,8 @@ def _render_caveats_section(pdf, job, summary, *, performance, image_summary,
         _para(f"- {line}", gap=1)
 
 
-async def generate_pdf_report(
-    job: CrawlJob,
-    issues: list[Issue],
-    summary: dict,
-    include_help: bool = True,
-    include_pages: bool = True,
-    top_pages: list[dict] = None,
-    image_summary: dict = None,
-    top_images: list = None,
-    executive_summary: str | None = None,
-    performance: dict | None = None,
-    priority_pages: list[dict] | None = None,
-    prevalence: list | None = None,
-    performance_failed: bool = False,
-    filter_note: str | None = None,
-    all_issues: list[Issue] | None = None,
-    include_blueprints: bool = False,
-    offsite: dict | None = None,
-) -> bytes:
-    # `issues` is what gets LISTED (filtered for this domain, if rules exist).
-    # `_all_issues` is what the report REASONS FROM — llms.txt presence and the
-    # off-site joins are facts about the site, not rows in a list. Defaults to
-    # `issues`, so an unfiltered caller is unaffected.
-    _all_issues = issues if all_issues is None else all_issues
-    pdf = TalkingToadReport()
-    pdf.alias_nb_pages()
-    
+def _render_title_page(pdf, job) -> None:
+    """Page 1: the cover. Always rendered, and always first."""
     # ── Page 1: Title ──────────────────────────────────────────────────────
     pdf.add_page()
     pdf.set_y(80)
@@ -1162,7 +1137,10 @@ async def generate_pdf_report(
 
     pdf.set_x(25.4)
     pdf.cell(W, 10, f"Generated on: {datetime.now().strftime('%B %d, %Y')}", align='C', new_x="LMARGIN", new_y="NEXT")
-    
+
+
+def _render_executive_summary_section(pdf, executive_summary) -> None:
+    """The AI-written summary, when the caller supplied one."""
     # ── Executive Summary (optional, AI-generated) ─────────────────────────
     if executive_summary:
         pdf.add_page()
@@ -1173,6 +1151,15 @@ async def generate_pdf_report(
         pdf.multi_cell(W, 6, pdf.clean_text(executive_summary))
         pdf.ln(5)
 
+
+def _render_dashboard_section(pdf, summary, prevalence) -> None:
+    """The headline figures and the per-category table.
+
+    Both read the SCORED counts, so this page agrees with the health
+    score, with the findings list that follows, and with the workbook
+    (P5.2). The excluded figure travels with each count, because a bare 0
+    is what a clean category looks like (P31).
+    """
     # ── Page 2: Dashboard Summary ─────────────────────────────────────────
     pdf.add_page()
     pdf.chapter_title("Dashboard Summary")
@@ -1259,15 +1246,15 @@ async def generate_pdf_report(
                  pdf.clean_text(scored_with_excluded(count, excluded)),
                  new_x="LMARGIN", new_y="NEXT")
 
-    # ── Search Performance + Priority Pages (E3.2) ────────────────────────
-    # Rendered only when the Performance Ledger holds data for this domain. When
-    # it does not, both sections are OMITTED and the omission is recorded in the
-    # Scope & Caveats section — a missing section must never read as a pass (E7.4).
-    _render_performance_section(pdf, performance)
-    _render_web_vitals_section(pdf, getattr(job, "web_vitals", None))
-    _render_offsite_section(pdf, offsite)
-    _render_priority_pages_section(pdf, priority_pages, performance)
 
+def _render_top_pages_section(pdf, top_pages, priority_pages) -> None:
+    """The "fix these first" list, whose subtitle names its own ordering.
+
+    E3.3: with ledger data the list is re-ordered by the work queue and
+    the subtitle says so; without it, both are exactly as before. A list
+    whose heading describes a different ranking than the one applied is
+    the failure this names itself to avoid.
+    """
     # ── Page 3: Top 10 Pages ──────────────────────────────────────────────
     if top_pages:
         pdf.add_page()
@@ -1328,15 +1315,9 @@ async def generate_pdf_report(
             pdf.line(pdf.get_x(), pdf.get_y(), pdf.get_x() + W, pdf.get_y())
             pdf.ln(3)
 
-    # ── Systemic Defects (E4) ─────────────────────────────────────
-    _render_systemic_defects_section(pdf, prevalence)
 
-    # ── Remediation Roadmap (E7.1) ───────────────────────────────
-    # Replaces the old flat "What to Do Next" checklist: same findings, but with
-    # an owner, a phase and a countable exit condition, because a list of issue
-    # names leaves "who does this, when, and how do we know it's done" unanswered.
-    _render_roadmap_section(pdf, issues, prevalence, priority_pages)
-
+def _render_action_checklist_section(pdf, issues, prevalence) -> None:
+    """The de-duplicated checklist, capped at 15 codes."""
     # ── Action Checklist ─────────────────────────────────────────
     if issues:
         pdf.add_page()
@@ -1396,6 +1377,14 @@ async def generate_pdf_report(
             pdf.multi_cell(W - 8, 5, pdf.clean_text(f"{count} page{'s' if count != 1 else ''} affected. {rec}"))
             pdf.ln(2)
 
+
+def _render_ai_readiness_section(pdf, job, _all_issues) -> None:
+    """llms.txt: live status and proposed content.
+
+    Always rendered. The verdict reads the UNFILTERED set (F1) --
+    LLMS_TXT_MISSING is `info`, so deciding presence from the filtered
+    list made this state the opposite of the truth.
+    """
     # ── AI Readiness (llms.txt) ───────────────────────────────────
     pdf.add_page()
     pdf.chapter_title("AI Readiness: llms.txt Status")
@@ -1444,6 +1433,14 @@ async def generate_pdf_report(
     
     pdf.ln(10)
 
+
+def _render_image_health_section(pdf, job, image_summary, top_images) -> None:
+    """Image scores, formats, top issues, and the coverage disclosure.
+
+    E1.4 (rule 6, P9): when the per-job cap turned images away, the
+    sample is named here rather than letting the score read as full
+    coverage.
+    """
     # ── Image Health Summary ──────────────────────────────────────────────
     if image_summary and image_summary.get("total_images", 0) > 0:
         pdf.add_page()
@@ -1560,6 +1557,15 @@ async def generate_pdf_report(
                         issue_text += f" +{len(issues_list) - 4} more"
                     pdf.cell(W - 15, 5, pdf.clean_text(issue_text), new_x="LMARGIN", new_y="NEXT")
 
+
+def _render_detailed_issues_section(pdf, issues, *, include_help, include_pages) -> None:
+    """One chapter per category: every code, its help, and its URLs.
+
+    The largest section of the report, and the one an operator acts on.
+    `first` is each group's representative issue; an earlier version
+    passed a variable that had leaked out of the checklist loop, which
+    was in scope, raised nothing, and rendered another issue's evidence.
+    """
     # ── Detailed Issues by Category ──────────────────────────────────────
     from collections import defaultdict
     groups = defaultdict(lambda: defaultdict(list))
@@ -1699,6 +1705,78 @@ async def generate_pdf_report(
             pdf.line(pdf.get_x(), pdf.get_y(), pdf.get_x() + W, pdf.get_y())
             pdf.ln(4)
 
+
+def _render_disclaimer(pdf) -> None:
+    """The closing line. Rendered last, on whatever page the report ends."""
+    pdf.set_x(25.4)
+    pdf.ln(10)
+    pdf.set_font('helvetica', 'I', 8)
+    pdf.set_text_color(156, 163, 175)
+    pdf.multi_cell(W, 4, "Disclaimer: TalkingToad is an automated tool. Please verify critical findings manually.")
+
+
+async def generate_pdf_report(
+    job: CrawlJob,
+    issues: list[Issue],
+    summary: dict,
+    include_help: bool = True,
+    include_pages: bool = True,
+    top_pages: list[dict] = None,
+    image_summary: dict = None,
+    top_images: list = None,
+    executive_summary: str | None = None,
+    performance: dict | None = None,
+    priority_pages: list[dict] | None = None,
+    prevalence: list | None = None,
+    performance_failed: bool = False,
+    filter_note: str | None = None,
+    all_issues: list[Issue] | None = None,
+    include_blueprints: bool = False,
+    offsite: dict | None = None,
+) -> bytes:
+    # `issues` is what gets LISTED (filtered for this domain, if rules exist).
+    # `_all_issues` is what the report REASONS FROM — llms.txt presence and the
+    # off-site joins are facts about the site, not rows in a list. Defaults to
+    # `issues`, so an unfiltered caller is unaffected.
+    _all_issues = issues if all_issues is None else all_issues
+    pdf = TalkingToadReport()
+    pdf.alias_nb_pages()
+    
+    _render_title_page(pdf, job)
+    
+    _render_executive_summary_section(pdf, executive_summary)
+
+    _render_dashboard_section(pdf, summary, prevalence)
+
+    # ── Search Performance + Priority Pages (E3.2) ────────────────────────
+    # Rendered only when the Performance Ledger holds data for this domain. When
+    # it does not, both sections are OMITTED and the omission is recorded in the
+    # Scope & Caveats section — a missing section must never read as a pass (E7.4).
+    _render_performance_section(pdf, performance)
+    _render_web_vitals_section(pdf, getattr(job, "web_vitals", None))
+    _render_offsite_section(pdf, offsite)
+    _render_priority_pages_section(pdf, priority_pages, performance)
+
+    _render_top_pages_section(pdf, top_pages, priority_pages)
+
+    # ── Systemic Defects (E4) ─────────────────────────────────────
+    _render_systemic_defects_section(pdf, prevalence)
+
+    # ── Remediation Roadmap (E7.1) ───────────────────────────────
+    # Replaces the old flat "What to Do Next" checklist: same findings, but with
+    # an owner, a phase and a countable exit condition, because a list of issue
+    # names leaves "who does this, when, and how do we know it's done" unanswered.
+    _render_roadmap_section(pdf, issues, prevalence, priority_pages)
+
+    _render_action_checklist_section(pdf, issues, prevalence)
+
+    _render_ai_readiness_section(pdf, job, _all_issues)
+
+    _render_image_health_section(pdf, job, image_summary, top_images)
+
+    _render_detailed_issues_section(pdf, issues, include_help=include_help,
+                                    include_pages=include_pages)
+
     # ── Page Blueprints (D4) ─────────────────────────────────────
     # APPROVED drafts only, and only when the caller opted in. The default is
     # off: AI-drafted copy in a client PDF changes what the document is, and the
@@ -1723,10 +1801,6 @@ async def generate_pdf_report(
         offsite=offsite,
     )
 
-    pdf.set_x(25.4)
-    pdf.ln(10)
-    pdf.set_font('helvetica', 'I', 8)
-    pdf.set_text_color(156, 163, 175)
-    pdf.multi_cell(W, 4, "Disclaimer: TalkingToad is an automated tool. Please verify critical findings manually.")
+    _render_disclaimer(pdf)
 
     return pdf.output()

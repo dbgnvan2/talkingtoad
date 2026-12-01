@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (31)
+## Adjacent — found while fixing, deliberately not swept in (32)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -443,6 +443,24 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   fail loudly on recorded-set equality rather than silently, so there is no
   wrong-answer path — but the parse is version-coupled.
 
+
+
+<!-- Adjacent, found while decomposing the report generators (item 9.3, 2026-12-01) -->
+
+- [ ] **The AI-readiness worksheet is named "Ai Readiness1".** The Excel export
+  writes a dedicated "AI Readiness" tab (llms.txt status and proposed content)
+  AND a per-category tab for `ai_readiness` issues. openpyxl de-duplicates the
+  second name case-insensitively against the first, so the tab holding the
+  AI-readiness issue rows is called **"Ai Readiness1"** — a reader hunting for
+  those rows has to know to open a tab with a stray digit on it. Pre-existing
+  and unrelated to the decomposition, which only made it visible: the
+  old-versus-new equivalence probe printed the sheet list, and no test had ever
+  asserted the name. Pinned as current behaviour by
+  `test_the_ai_readiness_category_tab_gets_a_digit_appended` so that renaming
+  it is a decision someone makes rather than a diff someone notices. The fix is
+  a product decision, not a line: either rename the issue tab (e.g. "AI
+  Readiness Issues") or merge the two, and either changes a tab name an
+  operator may have bookmarked.
 
 
 <!-- Gates 12 and 13 non-blocking findings, APPROVED 2026-12-01. Each is a -->

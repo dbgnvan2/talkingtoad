@@ -4239,7 +4239,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (13 tests). A claim about an earlier
+`tests/test_spec_test_counts_are_real.py` (17 tests). A claim about an earlier
 revision must say "at that revision"; which claims may do so is recorded in the
 test by `(file, count)` pair, so the marker cannot be moved onto a live claim.
 The rule covers test counts in that form and nothing else: this document also
@@ -4314,6 +4314,107 @@ record.
 than using the parsed `RobotsData`, so a fifth divergence between the three
 implementations remains possible — this fix removes one shared input defect,
 not the duplication that let it reach four places. Carried in `TODO.md`.
+
+### 4.48 The report generators are a list of sections (Phase 9 item 9.3, 2026-12-01)
+
+`generate_pdf_report` was 623 lines and `generate_excel_report` was 517: 1,140
+lines in two functions, the last item of Phase 9 and the whole of B5. Both are
+now orchestrators over one function per section, and **no behaviour changed** —
+that was the acceptance criterion the item was specified against, not a
+by-product of it.
+
+| | Before | After | Largest function |
+|---|---|---|---|
+| `excel_generator.py` | 526 lines, one 517-line function | 639 lines, 11 module functions | `_sheet_summary`, 91 |
+| `report_generator.py` | 1,732 lines, `generate_pdf_report` 623 | 1,807 lines, 27 module functions | `_render_caveats_section`, 184 |
+
+`generate_excel_report` is 40 lines and 15 statements; `generate_pdf_report` is
+89 lines and 22. Both files grew, by roughly the size of the docstrings and
+signatures the split added. Line count was never the point: the two functions
+were each a single scope in which every section's locals were visible to every
+other section, which is how a variable leaked out of the checklist loop and
+rendered the wrong issue's evidence in the detailed-issues section (§4.21).
+
+**The PDF extraction moved no code.** Each of the nine remaining inline
+sections sat at one indentation level inside the function, so each became a
+module function with its body copied line for line and not re-indented. One
+name had to change: the body reads `_all_issues`, so the parameter is called
+`_all_issues` rather than `all_issues`. Nothing else differs, which is why the
+equivalence check below could be total rather than representative.
+
+**Three ways the output was checked, because "the tests pass" was not enough.**
+
+1. `tests/test_report_output_survives_refactor.py` (5 tests) pinned the
+   rendered text of 14 PDF pages and 9 worksheets to a golden snapshot BEFORE
+   a line was moved. It reaches 12 of the report's sections and names the ones
+   it does not.
+2. An old-versus-new probe compared the pre-refactor module, loaded from a
+   backup copy, against the live one. For the workbook, **all 23 entries of
+   the xlsx zip were byte-identical** under a fixture reaching all 15 sheets.
+   For the PDF, the extracted text of every page matched across six fixtures —
+   24, 21, 22, 23, 22 and 4 pages — with only the generation date and the job
+   id normalised away.
+3. Mutation probes against the two new test files: five mutations of the
+   workbook and seven of the report, each with a distinct red set, each
+   asserting its pattern was present before changing anything and verifying
+   the module was restored byte-identically afterwards.
+
+**What a per-section split can break without changing any section.** Both new
+test files exist for the two properties the golden snapshot cannot see:
+
+- **Order is the call order.** openpyxl appends each `create_sheet` and fpdf
+  appends each page, so the sequence of calls *is* the order of tabs and
+  chapters. Both files record the expected order and assert the call list by
+  AST, so a reorder is diagnosed and not merely detected. The PDF's list
+  includes the fourteen sections extracted before this item: the order of the
+  document is one decision, and splitting the check across "the old sections"
+  and "the new ones" is how a reorder gets through.
+- **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
+  and Scope & Caveats render for every job, including a clean one with no
+  issues. A section acquiring a guard by accident is E7.4 — a missing section
+  read as a pass — which is the defect class this programme exists to remove.
+
+**A guard where the nesting is load-bearing.** In the original workbook code
+the "Image Details" sheet was created *inside* the Images guard, so a job with
+an image list and no image summary got neither sheet. The obvious
+decomposition gives each builder its own guard and calls both from the
+orchestrator, which silently adds a sheet in that case.
+`_sheet_images` therefore calls `_sheet_image_details` itself, and
+`test_image_details_is_absent_without_an_image_summary` is red against the
+other version.
+
+**The caveats section names what it omitted, and that broke the first draft of
+the test.** Three assertions in `tests/test_pdf_section_builders.py` failed on
+first run, correctly: they asserted a heading was absent from the document,
+and Scope & Caveats states "Systemic Defects and Site Hygiene were omitted:
+prevalence could not be computed for this crawl". The heading appears in prose
+exactly when the section is absent. Substring matching cannot tell a rendered
+section from a disclosed omission, so the tests match the first line of a
+page, and
+`test_an_omitted_section_is_named_in_the_caveats` now asserts both halves —
+the chapter is gone AND the disclosure is there. The disclosure was already
+correct; nothing tested it from this direction.
+
+**Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
+`tests/test_pdf_section_builders.py` (30 tests),
+`tests/test_report_output_survives_refactor.py` (5 tests), plus the 153
+existing report tests that were green before and after.
+
+**Adjacent, found and not fixed.** The equivalence probe surfaced it rather
+than a reader: the per-category worksheet for `ai_readiness` collides with the
+"AI Readiness" tab, so openpyxl renames it **"Ai Readiness1"** and a reader
+hunting for those rows has to know to open a tab with a stray digit on it.
+Pre-existing, unrelated to the split, pinned by
+`test_the_ai_readiness_category_tab_gets_a_digit_appended` so that fixing it is
+a decision rather than a diff, and carried in `TODO.md`.
+
+**B4 is closed as specified.** §4.44 recorded seams G, B and A: G shipped as
+§4.43, A shipped, and B was measured and dropped because 12 of the 26 values
+crossing its boundary are fields the result assembly discloses, so extracting
+it would have undone §4.43. Seams C, D and E remain out of scope for the
+reason §4.44 gives — they carry mutable disclosure state across their
+boundaries, and the refactor's risk profile there is this programme's
+objective inverted.
 
 ## 5. Fix capabilities
 
