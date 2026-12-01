@@ -4123,11 +4123,14 @@ the rescan path (1 red), `replace` instead of `lstrip` (1 red, the adversarial
 criterion), and `lstrip("\ufeffU")` — a plausible typo that eats the `U` of
 `User-agent` (7 red).
 
-Three of those five no longer exist. §4.47 deleted the rescan-path strip and
-replaced `lstrip` with `removeprefix`, so mutations three, four and five cannot
-be written against the current code at all. The table in §4.47 is the one that
-describes the code as it stands; this paragraph is kept because it is the
-evidence for the fix as it was reviewed, not a current measurement.
+One of those five no longer exists: mutation three, whose site §4.47 deleted
+from `api/routers/crawl.py`. Mutations four and five are still writable against
+the current code — they are rows two and three of §4.47's table, which measures
+them at 2 and 18 red. What changed is the count, not the expressibility: the
+test file grew from 15 tests to 31 and the primitive became `removeprefix`, so
+the same mutation turns a different number of tests red. §4.47's table carries
+the current figures; this paragraph is kept because it is the evidence for the
+fix as it was reviewed, not a current measurement.
 
 **Not resolved here.** The rescan path still truncates the rule list to ten
 with nothing saying how many were dropped, so a site with forty directives

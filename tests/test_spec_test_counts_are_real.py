@@ -124,6 +124,19 @@ def test_the_claims_parse():
     family of tests exists to prevent.
     """
     claims = _claims()
+
+    # The self-claim is checked before the floor. The sixth gate pointed out
+    # (N1) that with the floor first, deleting the specification's claim about
+    # *this* file failed on "parsed only 8" -- red, but naming the wrong cause.
+    # The specific diagnosis goes first; the floor still catches the general
+    # case, and an empty parse is visible in this message's own claim list.
+    assert any(n == Path(__file__).name for n, _ in claims), (
+        f"the specification no longer publishes a count for this file, so the "
+        f"fixed point described in the module docstring is gone and nothing "
+        f"re-measures this file when a claim is added elsewhere. If the list "
+        f"below is empty the pattern has stopped matching instead. Parsed: "
+        f"{sorted({n for n, _ in claims})}"
+    )
     assert len(claims) >= 9, (
         f"parsed only {len(claims)} test-count claims out of the functional "
         f"specification; the pattern has stopped matching. Fix _CLAIM rather "
@@ -133,12 +146,6 @@ def test_the_claims_parse():
         f"still passed."
     )
     assert all(n.startswith("test_") and c > 0 for n, c in claims), claims
-    assert any(n == Path(__file__).name for n, _ in claims), (
-        f"the specification no longer publishes a count for this file, so the "
-        f"fixed point described in the module docstring is gone and nothing "
-        f"re-measures this file when a claim is added elsewhere. Parsed: "
-        f"{sorted({n for n, _ in claims})}"
-    )
 
 
 def test_every_named_test_file_exists():
@@ -171,8 +178,8 @@ def test_a_historical_claim_is_exempt_only_when_it_says_so():
         f"the set of claims carrying the historical marker changed.\n"
         f"  appeared: {sorted(marked - _EXEMPT)}\n"
         f"  gone:     {sorted(_EXEMPT - marked)}\n"
-        f"Each exempt claim is a published integer nothing measures, so each "
-        f"is recorded here by (file, count) and needs a reason in the "
+        f"Each exempt claim is a published test count nothing measures, so "
+        f"each is recorded here by (file, count) and needs a reason in the "
         f"document. Keying on the file alone would let the marker be moved "
         f"onto the live claim about that same file."
     )
