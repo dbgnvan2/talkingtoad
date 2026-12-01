@@ -29,8 +29,11 @@ from api.crawler.engine import CrawlSettings, _preflight
 BASE = "https://example.com"
 
 # A long directive, so a silent truncation of the kept line cannot pass.
-LONG_PATH = "/" + "deep-path-segment/" * 14          # 253 characters
-LONG_RULE = f"Disallow: {LONG_PATH}"
+# Length is deliberate: at 253 characters the earlier fixture caught a `[:200]`
+# cut but not a `[:300]` one, which the second QA gate had named as a surviving
+# mutation. Found by the third Phase 9 QA gate (R4).
+LONG_PATH = "/" + "deep-path-segment/" * 18          # 325 characters
+LONG_RULE = f"Disallow: {LONG_PATH}"                 # 335 characters
 
 ROBOTS_TXT = (
     "# This is a comment and must not be shown as a rule\n"
@@ -44,6 +47,8 @@ ROBOTS_TXT = (
     "#\n"
     "Sitemap: https://example.com/sitemap.xml\n"
     f"{LONG_RULE}\n"
+    "Disallow /no-colon-typo/\n"         # malformed: still what the file says
+    "Disallow: /wp-admin/\n"             # a repeat: must not be deduplicated
     "Disallow: /private/ # a trailing comment is part of the line\n"
 )
 
@@ -54,6 +59,13 @@ EXPECTED = [
     "Allow: /wp-admin/admin-ajax.php",
     "Sitemap: https://example.com/sitemap.xml",
     LONG_RULE,
+    # A line with no colon is malformed robots.txt, and is kept anyway: the
+    # filter's job is to show the reader what the file says, and a line we
+    # cannot parse is still a line the site published.
+    "Disallow /no-colon-typo/",
+    # The same directive twice. robots.txt has no rule against it, and
+    # collapsing it would understate what the file contains.
+    "Disallow: /wp-admin/",
     # Documented, not endorsed: the filter drops lines that BEGIN with '#',
     # so a trailing comment stays attached to its directive. Changing that
     # would mean parsing robots.txt comment syntax, which is a decision about
@@ -116,7 +128,41 @@ class TestOnlyDirectivesAreKept:
         preflight = await _run(ROBOTS_TXT)
         kept = [r for r in preflight.robots_rules if r.startswith("Disallow: /deep")]
         assert kept == [LONG_RULE], f"the long directive was altered: {kept}"
-        assert len(LONG_RULE) > 200, "fixture no longer tests truncation"
+        assert len(LONG_RULE) > 300, (
+            "fixture no longer tests truncation past a 300-character cut; "
+            "lengthen LONG_PATH rather than lowering this bound"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_repeated_directive_is_shown_as_often_as_it_appears(self):
+        """Collapsing duplicates would understate what the file contains.
+
+        robots.txt does not forbid repeating a directive, and a reader
+        comparing the dashboard against their own file must see the same
+        number of lines. Closes the dedupe mutation the second QA gate left
+        surviving.
+        """
+        preflight = await _run(ROBOTS_TXT)
+        wp = [r for r in preflight.robots_rules if r == "Disallow: /wp-admin/"]
+        assert len(wp) == 2, (
+            f"the repeated directive was collapsed: {wp}. The fixture holds it "
+            f"twice; the reader's file does too."
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_directive_with_no_colon_is_still_shown(self):
+        """A line we cannot parse is still a line the site published.
+
+        Filtering on `":" in line` would be a plausible way to drop noise, and
+        would silently hide a missing-colon typo -- exactly the mistake the
+        reader most needs to see, because their crawler-facing rule is not
+        taking effect. Closes the colon-filter mutation.
+        """
+        preflight = await _run(ROBOTS_TXT)
+        assert "Disallow /no-colon-typo/" in preflight.robots_rules, (
+            "a malformed, colon-less directive was dropped; the reader cannot "
+            "see the typo that stops their rule working"
+        )
 
     @pytest.mark.asyncio
     async def test_the_crawl_delay_the_crawler_obeys_is_shown_to_the_reader(self):
@@ -127,9 +173,13 @@ class TestOnlyDirectivesAreKept:
         that line, the dashboard would show a different politeness contract
         from the one we honoured — and the reader has no way to tell which is
         real. Named by the second QA gate as the most realistic of four
-        surviving mutations (dedupe, a colon filter, a `[:300]` truncation and
-        dropping every `Crawl-delay:` line), all of which this closes for the
-        directive that matters.
+        surviving mutations. This test closes one of the four -- dropping every
+        `Crawl-delay:` line. The other three are closed by the fixture and the
+        tests beside it: dedupe by the repeated `Disallow: /wp-admin/`, a colon
+        filter by `Disallow /no-colon-typo/`, and a `[:300]` truncation by
+        `LONG_RULE` at 335 characters. An earlier version of this docstring
+        claimed all four were closed here; three of them were not closed
+        anywhere. Found by the third Phase 9 QA gate (R4).
 
         The directive sits inside the group, before the fixture's first comment
         line, because `_parse_robots` treats a comment as ending the group and

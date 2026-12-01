@@ -457,26 +457,96 @@ class TestEveryConstructionSiteIsGuarded:
             "See docs/functional-specification.md Section 4.43."
         )
 
-    def test_the_class_is_not_aliased_to_another_name(self):
-        """`_F = CrawlResult` then `_F(**fields)` would evade the walk above."""
-        aliases = []
-        for mod in self._modules():
+    # Every syntax that can bind the class to a second name. A plain
+    # `from ... import CrawlResult` is NOT one of them -- that is how any
+    # module other than engine.py legitimately reaches the class, and the
+    # walk above recognises calls through it. Only the renaming form is.
+    _ALIAS_SHAPES = ("assignment", "annotated assignment", "walrus", "import-as")
+
+    @classmethod
+    def _aliases(cls) -> list[str]:
+        """Each place `CrawlResult` acquires a second name, with the shape.
+
+        The first version of this test checked `ast.Assign` only, so three
+        other spellings bound the class and still passed:
+
+            from api.crawler.engine import CrawlResult as _CR
+            _X: type = CrawlResult
+            keep = (_W := CrawlResult)
+
+        Each of those gives a name the call walk does not recognise, which is
+        the whole evasion this test exists to refuse. Found by the third
+        Phase 9 QA gate (R1).
+        """
+        found = []
+        for mod in cls._modules():
             try:
                 tree = ast.parse(mod.read_text())
             except SyntaxError:  # pragma: no cover
                 continue
+            where = mod.relative_to(cls.API_ROOT.parent)
             for node in ast.walk(tree):
-                if isinstance(node, ast.Assign) and self._is_crawl_result(node.value):
-                    targets = [
-                        t.id for t in node.targets if isinstance(t, ast.Name)
+                shape = names = None
+                if isinstance(node, ast.Assign) and cls._is_crawl_result(node.value):
+                    shape = "assignment"
+                    names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                elif (
+                    isinstance(node, ast.AnnAssign)
+                    and node.value is not None
+                    and cls._is_crawl_result(node.value)
+                ):
+                    shape = "annotated assignment"
+                    names = [node.target.id] if isinstance(node.target, ast.Name) else []
+                elif isinstance(node, ast.NamedExpr) and cls._is_crawl_result(node.value):
+                    shape = "walrus"
+                    names = [node.target.id]
+                elif isinstance(node, ast.ImportFrom):
+                    renamed = [
+                        a.asname
+                        for a in node.names
+                        if a.name == "CrawlResult" and a.asname
                     ]
-                    aliases.append(
-                        f"{mod.relative_to(self.API_ROOT.parent)}:{node.lineno} "
-                        f"-> {targets}"
-                    )
+                    if renamed:
+                        shape, names = "import-as", renamed
+                if shape:
+                    found.append(f"{where}:{node.lineno} {shape} -> {names}")
+        return found
+
+    def test_the_class_is_not_aliased_to_another_name(self):
+        """`_F = CrawlResult` then `_F(**fields)` would evade the walk above."""
+        aliases = self._aliases()
         assert not aliases, (
             "CrawlResult is bound to another name, which lets a construction "
             f"site evade the guard check:\n  " + "\n  ".join(aliases)
+        )
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "from api.crawler.engine import CrawlResult as _CR",
+            "_X: type = CrawlResult",
+            "keep = (_W := CrawlResult)",
+            "_F = CrawlResult",
+        ],
+        ids=["import-as", "annotated", "walrus", "assignment"],
+    )
+    def test_the_alias_walk_sees_each_binding_shape(self, source, tmp_path):
+        """Adversarial: the walk must flag all four, not just `_F = ...`.
+
+        Without this, `_aliases` could be narrowed back to `ast.Assign` and
+        the suite would stay green, because no module under `api/` aliases the
+        class today -- the real repo cannot distinguish a working walk from a
+        walk that looks at one node type.
+        """
+        mod = tmp_path / "aliased.py"
+        mod.write_text(source + "\n")
+
+        class Probe(self.__class__):
+            API_ROOT = tmp_path
+
+        assert len(Probe._aliases()) == 1, (
+            f"the alias walk did not flag {source!r}; a module could bind the "
+            f"class this way and build an unguarded CrawlResult through it"
         )
 
     def test_the_guard_rejects_a_missing_field(self):

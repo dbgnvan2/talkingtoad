@@ -3685,9 +3685,17 @@ guard that vanishes under an optimisation flag is not a guard. (Nothing in this
 repo runs with `-O`; the explicit raise is so that staying true does not depend
 on that.) Because every construction site calls it, the guard runs on every
 crawl and the suite cannot go green with a field an exit path has forgotten.
-Measured at commit `49b3d84`: adding a 24th field and classifying it fails 14
-of the file's 22 tests, where the single-site guard failed 10; the newly-caught
-ones are the early-abort path the first fix could not reach.
+Measured in the working tree of the commit that carries this paragraph:
+adding a 24th field and classifying it fails **14 of the 26 cases pytest
+collects** from the file, where the same mutation against the single-site guard
+fails 11; the three newly-caught ones are the early-abort path the first fix
+could not reach. An earlier revision gave this as "14 of the file's 22 tests,
+where the single-site guard failed 10". The 14 was right, but 22 was the count
+at a later commit than the one the sentence named — at `49b3d84` the file held
+21 — and the 10 was measured against a different test count again. Found by the
+third Phase 9 QA gate (R2). The mutation is described here precisely enough to
+re-run: add a field with a default to `CrawlResult`, add its name to
+`_DISCLOSURE`, and run the file.
 
 **A third construction site cannot bypass it quietly.**
 `TestEveryConstructionSiteIsGuarded` walks the AST of every module under
@@ -3699,8 +3707,14 @@ that the third QA gate evaded three ways: a comment mentioning `_complete()`
 satisfied it, an alias (`_FACTORY = CrawlResult`) was invisible to it, and a
 correctly guarded call split across two lines failed it. All three were
 replayed against the AST version: the first two are now caught, the third
-passes. A separate test refuses any assignment binding `CrawlResult` to another
-name, which is the one evasion a call-site walk cannot see.
+passes. A separate test refuses every syntax that binds `CrawlResult` to a
+second name — plain assignment, annotated assignment, a walrus, and
+`import ... as` — which is the one evasion a call-site walk cannot see. The
+first version checked `ast.Assign` alone, so the other three bound the class
+and still passed; the third QA gate demonstrated all three (R1). Because no
+module under `api/` aliases the class today, the real repo cannot tell a
+complete walk from a narrow one, so each shape is also asserted directly
+against a synthetic module.
 
 Scope is every module under `api/`, not just `engine.py`. Today both sites are
 in `engine.py`, but a result built in a router or a service would default its
@@ -3720,8 +3734,8 @@ and sitemap discovery, the HTTP→HTTPS redirect check, www canonicalisation,
 llms.txt, ai.txt, AI-bot access, and the missing-sitemap finding — every check
 that happens once per job before the first page is fetched. That block is now
 `_preflight()`, a module-level function returning a `Preflight` record, and
-`run_crawl` is **1,538 lines as of commit `49b3d84`**. The figure has moved
-three times since the extraction and is given here as a sequence, measured by
+`run_crawl` is **1,544 lines as of commit `4b9089c`**. The figure has moved
+four times since the extraction and is given here as a sequence, measured by
 AST at each commit, because an explanation that merely arrives at the right
 number is worth nothing to a reader trying to re-derive it:
 
@@ -3730,6 +3744,10 @@ number is worth nothing to a reader trying to re-derive it:
 | `a2a5065` | 1,535 | the extraction itself |
 | `f74795a` | 1,548 | +13, the first completeness guard, written inside `_finish` |
 | `49b3d84` | 1,538 | −10, the same check hoisted into a module-level `_complete` that lives *outside* `run_crawl` |
+| `4b9089c` | 1,544 | +6, the message shim's comment, left in place to explain why deleting it changes no behaviour |
+
+(Documentation-only commits — `fead42c`, `bf086e6`, `e236ec4` — do not move it,
+and are omitted rather than listed as unchanged rows.)
 
 An earlier version of this paragraph said "1,535 plus the three the guard added
 inside `_finish`". There was never a 1,535 + 3; that arithmetic was invented to
@@ -3738,67 +3756,115 @@ it. This is the fourth wrong figure for this one function, which is why it is
 now stated per commit.
 
 **Why this seam and not the one below it.** The choice was measured, not
-estimated. For each possible cut point in the region, count the names defined
-above it that are read below it:
+estimated, and the measurement is a committed script —
+`tests/tools/measure_seams.py` — so a reader can re-derive every figure below
+instead of trusting it. It takes the pre-extraction file from git (`0136348^`)
+and the current one from the working tree, and runs with no arguments:
 
-| Seam | Lines (pre-extraction) | Values crossing | Of those, read by `_finish` |
-|---|---|---|---|
-| A — preflight and discovery | 631–831 (200) | 14 | **0** |
-| B — queue and budget setup | 835–949 (115) | 26 | **10** |
+    ./venv/bin/python tests/tools/measure_seams.py
+
+Three earlier revisions of this section published integers without the rule
+that produced them, and each was corrected by a later gate. The script exists
+so that cannot happen a fourth time, and
+`tests/test_seam_figures_match_the_spec.py` asserts that the table below still
+equals the script's output — so the figures drift into a red test rather than
+into a reader's hands. When `engine.py` changes above seam B's cut they will
+move, and that test is the reminder to re-measure.
+
+| Seam | Region | Crossing | Read by `_finish` | Written below | Handover-safe |
+|---|---|---|---|---|---|
+| A — preflight and discovery | 631–831, pre-extraction file | 14 | 8 | 4 | **10** |
+| B — queue and budget setup | 959–1127, `engine.py` as it stands | 26 | 10 | 23 | **3** |
 
 **The rule these numbers come from**, because without it they are not
-reproducible. A name counts as crossing seam B when it is bound by a statement
-whose own line falls inside the region and is read by a statement whose line
-falls below it; reads inside nested definitions (`_finish`, `_in_scope`) count,
-because a closure reading a name is a real dependency; comprehension targets
-and module-level constants are excluded. Region B is taken as the lines between
-the last hoisted accumulator and the `while queue:` loop — 959–1127 in the file
-as it now stands.
+reproducible:
 
-**The exact integers move with the cut, and earlier measurements said so
-differently.** Published figures for this seam have been 26 and 28 crossing, and
-10, 11 and 12 read by `_finish`, depending on where the boundary falls by one or
-two statements and on whether comprehension targets count. A previous revision
-of this section claimed the "twelve" was stable under every combination tried;
-re-measurement under the rule above gives **10**, so that stability claim was
-wrong and is withdrawn. `images_measured` and `images_measurable` are bound
+- A name **crosses** a seam when its *first* binding in `run_crawl`'s own scope
+  falls inside the region, and some statement below the region reads it. "Own
+  scope" excludes bindings made inside nested definitions, which are a
+  different scope and not the caller's to hand over. Comprehension targets and
+  module-level constants are excluded. Reads below the region count wherever
+  they occur, including inside a nested definition, because a closure reading a
+  name is a real dependency. That last clause is live for seam A, where both
+  `_in_scope` and `_finish` sit below the cut, and all but inert for seam B,
+  where both sit above it (`_finish` spans 1079–1131 and straddles the cut by
+  four lines). An earlier revision carried the clause without saying so, which
+  made it read as load-bearing for both.
+- **Read by `_finish`** counts reads anywhere in `_finish`'s body, independent
+  of the cut, which is why that column means the same thing for both seams.
+- A crossing name is **handover-safe** when nothing below the region writes it:
+  not rebound, not mutated through `append`/`extend`/`add`/`update`/
+  `setdefault`/`pop`/`clear`, and not assigned through a subscript. Only a
+  handover-safe name can be returned in a record; the rest have to stay in the
+  caller's scope, because the code below the cut keeps writing them.
+
+**The crossing and `_finish` integers move with the cut, and earlier
+measurements said so differently.** Published figures for seam B have been 26
+and 28 crossing, and 10, 11 and 12 read by `_finish`, depending on where the
+boundary falls by a statement or two and on whether comprehension targets
+count. A previous revision claimed the "twelve" was stable under every
+combination tried; under the rule above it is **10**, so that stability claim
+was wrong and is withdrawn. `images_measured` and `images_measurable` are bound
 below this cut and are counted only when the region is drawn to include the
 image-budget initialisation.
 
-**What does not move is the conclusion**, and it is qualitative: a substantial
-fraction of what crosses seam B — ten to twelve values out of twenty-six — are
-the fields `_finish` reads to build the result. Extracting seam B would put a
-function boundary between where the disclosure accumulators are created and
-where they are reported, three commits after item 9.1 removed exactly that
-distance. That holds at 10, at 11 and at 12, which is why the decision does not
-rest on the integer.
+**The handover-safe column is what actually decided it, and it is not close.**
+Of seam A's 14 crossing values, 10 are never written below the cut, so a record
+can carry them across the boundary — which is exactly what `Preflight` is. Of
+seam B's 26, only 3 are: `_IMAGE_URL_CAP_PER_JOB` (a local read once from the
+environment), `scope_urls` and `variant_tracker`. The other 23 are the queue,
+the visited set, the depth map and the disclosure accumulators, every one of
+them still being written by the page loop below the cut. A `QueueState` record
+could not hand those over; `run_crawl` would have to keep mutating the
+returned object, which is a shared-mutable-state seam rather than a function
+boundary.
+
+An earlier revision of this section said seam A was worth extracting "because
+none of its crossing values is disclosure state". That is false: 8 of the 14
+are read by `_finish`, and five of those eight (`_robots_found`,
+`_robots_rules`, `_sitemap_found`, `_sitemap_url_found`, `_sitemap_url_count`)
+are disclosure fields. The third QA gate caught it (R6). What distinguishes the
+two seams is not whether disclosure state crosses — it crosses both — but
+whether the crossing values are *finished* at the boundary. Seam A's are: they
+are computed once, before the first page is fetched, and only read afterwards.
+Seam B's are not.
+
+**What the Preflight record actually carries.** Of seam A's 10 handover-safe
+names, 8 became `Preflight` fields. `host` was dead (below) and
+`hsts_checked_hosts` belongs to the crawl rather than the preflight, so it is
+created next to its first use. `Preflight`'s other two fields, `crawl_delay_s`
+and `issues`, are computed inside `_preflight` rather than inherited from the
+old block. That accounting is checkable against the dataclass, which is the
+point of stating it.
 
 Seam A was extracted. **Seam B was not, and should not be.** The Phase 9 spec
 rated it "pure initialisation, no output state, no risk"; the measurement
-contradicts that. Under the rule and cut stated above, the ten are
-`all_images`, `broken_link_sources`, `external_checked`,
+contradicts all three. Under the rule and cut stated above, the ten values
+`_finish` reads are `all_images`, `broken_link_sources`, `external_checked`,
 `external_dropped_job_cap`, `external_dropped_page_cap`,
 `external_targets_seen`, `image_targets_seen`, `orphan_detection`,
 `scope_skipped_urls` and `skip_reasons`. Drawing the region to include the
 image-budget initialisation adds `images_measured` and `images_measurable`,
 which is where the figure of twelve came from.
 
-(Two earlier drafts of this list were wrong in different ways. The first named
-`truncated_by_max_pages`, which crosses the seam but which `_finish` does not
-read, and omitted `broken_link_sources`, `images_measured` and
-`images_measurable`, which it does — found by the Phase 9 QA gate, Q8. The
-second asserted the count of twelve was stable under every cut; it is not, and
-the stability claim is withdrawn above. The list is given with its rule and its
-cut so the next reader can reproduce it instead of trusting it.) A
-function boundary there would put distance between where the disclosure
+(Three earlier drafts of this list were wrong in different ways, each caught by
+a later gate. The first named `truncated_by_max_pages`, which crosses the seam
+but which `_finish` does not read, and omitted `broken_link_sources`,
+`images_measured` and `images_measurable`, which it does — Phase 9 QA gate, Q8.
+The second asserted the count of twelve was stable under every cut; it is not.
+The third paired seam B's pre-extraction line range with counts taken from the
+current file, and stated seam A's `_finish` column as 0 when it is 8 — gate 3,
+R6. The figures are now produced by a script that is committed beside them.)
+A function boundary there would put distance between where the disclosure
 accumulators are created and where they are reported, which is what item 9.1
 had just finished removing. The extraction's one likely failure mode is
 dropping a disclosure field, and that is P2/P9 — the defect class this phase
 exists to close.
 
 The cost curve across the whole region rises monotonically: there is no cut
-point that is naturally cheap. Seam A is worth its 14 values because none of
-them is disclosure state; seam B is not worth its 26 because twelve of them are.
+point that is naturally cheap. Seam A is worth its 14 crossing values because
+10 of them are finished at the boundary; seam B is not worth its 26 because
+only 3 are.
 
 **Two corrections to the spec's reasoning, recorded because they were wrong in
 print.** The spec expected seam A to let the early-abort path report what
@@ -3855,17 +3921,27 @@ this, with a comment naming the generators that emit one. The robots filter
 performed the identical `#` test without it — the same rule applied in one
 place and not its sibling, which is `LEARNINGS.md` P5.
 
-**Tests.** `tests/test_robots_rules_are_rules.py` (8 tests) calls `_preflight`
+**Tests.** `tests/test_robots_rules_are_rules.py` (11 tests) calls `_preflight`
 directly — possible only because item 9.4 made it a module-level function; the
 filter had no test for as long as it was unreachable without running a whole
 crawl. The fixture carries a comment, an indented comment, a bare `#`, blank
 and whitespace-only lines, a directive with trailing whitespace, one with a
-leading tab, a 253-character directive, and a directive with a trailing
-comment, because each universal-property assertion ("no kept line is a
-comment") is also true of an empty list. Every such test asserts a non-empty
-result first. Six mutations are recorded as caught: deleting the filter,
-dropping either half of its condition, `strip()` to `lstrip()`, a silent
-`stripped[:200]` truncation, and removing the BOM strip.
+leading tab, a 335-character directive, a directive with no colon at all, the
+same directive twice, and a directive with a trailing comment, because each
+universal-property assertion ("no kept line is a comment") is also true of an
+empty list. Every such test asserts a non-empty result first.
+
+Nine mutations are recorded as caught: deleting the filter, dropping either
+half of its condition, `strip()` to `lstrip()`, a silent `stripped[:200]`
+truncation, removing the BOM strip, deduplicating the kept lines, filtering out
+lines with no `":"`, and a `stripped[:300]` truncation. The last three were
+named by the second QA gate as surviving, and an earlier revision of this
+section claimed the crawl-delay test closed them; it did not, and nothing else
+did either — the fixture had no duplicate directive, no colon-less line, and a
+directive of 253 characters that a 300-character cut leaves untouched. Found by
+the third Phase 9 QA gate (R4). Each of the three now has a fixture line and,
+for the first two, a named test that says in its failure message what the
+reader would have lost.
 
 **Known divergence, not fixed here.** `api/routers/crawl.py` filters the same
 list again with its own implementation and truncates to ten directives, so a
@@ -3873,7 +3949,6 @@ site with forty rules shows all forty after a crawl and ten after a rescan,
 with nothing saying thirty are missing. That is one rule with two
 implementations (P13) plus a silent drop (P2/P9), and the resolution — show all
 or say "10 of 40" — is a product decision carried in `TODO.md`.
-
 
 ## 5. Fix capabilities
 

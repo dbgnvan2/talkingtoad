@@ -53,10 +53,15 @@ def _section(text: str) -> tuple[int, str]:
     return int(hdr.group(1)), body
 
 
-# Any Markdown bullet marker, so an item written as `* [ ]` or `+ [ ]` counts.
-# Up to three leading spaces is still a top-level list item in Markdown.
-_ITEM = re.compile(r"^\s{0,3}[-*+] \[[ x]\] (.+)$", re.M)
-_BULLET = re.compile(r"^\s{0,3}[-*+] (.+)$", re.M)
+# Any Markdown list marker, so an item written as `* [ ]`, `+ [ ]` or
+# `1. [ ]` counts. Up to three leading spaces is still a top-level list item
+# in Markdown. The ordered form matters: the first version of this file matched
+# `[-*+]` only, so rewriting the section as a numbered list made every item
+# invisible and the count test passed against a header of any number at all --
+# the one thing it exists to prevent. Found by the third Phase 9 QA gate (R3).
+_MARKER = r"(?:[-*+]|\d+\.)"
+_ITEM = re.compile(rf"^\s{{0,3}}{_MARKER} \[[ x]\] (.+)$", re.M)
+_BULLET = re.compile(rf"^\s{{0,3}}{_MARKER} (.+)$", re.M)
 
 
 def _items(body: str) -> list[str]:
@@ -69,6 +74,32 @@ def _non_item_bullets(body: str) -> list[str]:
     items = set(_items(body))
     return [b for b in _BULLET.findall(body) if b not in items
             and not re.match(r"^\[[ x]\] ", b)]
+
+
+class TestTheItemWalkSeesEveryListForm:
+    """The counter must not be blind to a marker the section could legally use.
+
+    Every test below this one reads the real TODO.md, which uses `- [ ]`
+    throughout. That makes the real file unable to tell a working walk from
+    one that matches a single marker, so the forms are asserted directly.
+    """
+
+    @pytest.mark.parametrize(
+        "marker", ["-", "*", "+", "1.", "17."], ids=["dash", "star", "plus", "one", "seventeen"]
+    )
+    def test_a_checkbox_item_is_counted_whatever_its_marker(self, marker):
+        body = f"\n{marker} [ ] **a thing** -- deferred\n"
+        assert _items(body) == ["**a thing** -- deferred"], (
+            f"an item written with the {marker!r} marker was not counted, so a "
+            f"section using it would check its header against zero items"
+        )
+
+    def test_an_uncheckboxed_numbered_bullet_is_flagged_not_counted(self):
+        """The companion rule: a numbered bullet with no checkbox is still
+        prose the count cannot verify, and must surface as such."""
+        body = "\n1. a bare numbered line\n"
+        assert _items(body) == []
+        assert _non_item_bullets(body) == ["a bare numbered line"]
 
 
 class TestTheAdjacentCountIsChecked:
