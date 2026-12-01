@@ -2,14 +2,18 @@
 
 Spec: docs/pending/2026-11-30_phase9-decomposition.md §5 (item 9.3, B5)
 
-`generate_pdf_report` was 623 lines with fourteen sections already extracted
-and nine still inline. The nine are now functions too, and the orchestrator is
-a call list. `tests/test_report_output_survives_refactor.py` pins the rendered
+`generate_pdf_report` was 623 lines: nine sections already extracted as
+`_render_*` functions and nine still inline. The nine inline ones are now
+functions too, and the orchestrator is a call list of eighteen. (The module has
+a tenth pre-existing renderer, `_render_issue_evidence`; the orchestrator never
+calls it -- the detailed-issues section does.) `tests/test_report_output_survives_refactor.py` pins the rendered
 text against a golden snapshot; this file pins what a per-section split can
 break without changing any single section's content:
 
 1. **Section order is the call order.** fpdf appends pages, so the sequence of
-   calls IS the order of the document. `_EXPECTED_ORDER` records it.
+   calls IS the order of the document. `_ALL_CHAPTERS` records it, and is
+   itself checked against every `chapter_title()` the module can emit -- an
+   order assertion over a list is blind to a section the list omits.
 
 2. **Which sections are unconditional.** Title, AI Readiness, Scope &
    Caveats and the disclaimer render for every job, including a clean one with
@@ -26,9 +30,10 @@ break without changing any single section's content:
    out of the checklist loop above it, which was in scope, raised nothing, and
    rendered another issue's evidence.
 
-WHAT THIS DOES NOT COVER. Off-Site Authority needs a Search Console Links
-report (`tests/test_offsite.py`), blueprints need approved drafts
-(`tests/test_blueprints.py`), and the full WordPress audit body is
+WHAT THIS DOES NOT COVER. The order fixture opens every chapter but Page
+Blueprints (see `_FIXTURE_OMITS`), but opening a chapter is not testing its
+body: Off-Site Authority's joins are `tests/test_offsite.py`, blueprints are
+`tests/test_blueprints.py`, and the WordPress audit body is
 `tests/test_wp_audit.py`. Those sections were already extracted before this
 item and are unchanged by it.
 """
@@ -68,12 +73,17 @@ _ROWS = (
 # prevalence could not be computed"), so a heading appears in the prose exactly
 # when the section is absent. Substring matching cannot tell a rendered section
 # from a disclosed omission, which is the distinction E7.4 is about.
-_EXPECTED_ORDER = [
-    "TalkingToad",                      # the cover
+# Every chapter the report can open, in the orchestrator's call order. The list
+# is checked against the module itself by AST in TestTheChapterListIsComplete,
+# because an order assertion over a hand-written list cannot see a section the
+# list forgot -- and this list forgot two of them until gate 14 asked.
+_ALL_CHAPTERS = [
+    "TalkingToad",                      # the cover; not a chapter_title() call
     "Executive Summary",
     "Dashboard Summary",
     "Search Performance",
     "Core Web Vitals",
+    "Off-Site Authority",
     "Priority Pages",
     "Top 10 Pages to Fix First",
     "Systemic Defects",
@@ -81,9 +91,19 @@ _EXPECTED_ORDER = [
     "What to Do Next",
     "AI Readiness: llms.txt Status",
     "Image Health Summary",
+    "Proposed Page Copy",
     "WordPress Configuration",
     "Scope, Method and Caveats",
 ]
+
+# What _everything() deliberately does not opt into. Page Blueprints needs an
+# approved draft on the job AND include_blueprints=True -- two gates, one of
+# them a human approval -- and tests/test_blueprints.py owns that path. Declared
+# here rather than left out of _ALL_CHAPTERS, so the omission is a statement a
+# test can falsify.
+_FIXTURE_OMITS = ["Proposed Page Copy"]
+
+_EXPECTED_ORDER = [c for c in _ALL_CHAPTERS if c not in _FIXTURE_OMITS]
 
 # Rendered for every job, however empty. See E7.4 in the module docstring.
 # Dashboard Summary is here because its figures are the audit's headline: a
@@ -157,6 +177,17 @@ def _priority() -> list[dict]:
                      "position": 8.1, "conversions": 3}}]
 
 
+def _offsite() -> dict:
+    """Search Console Links data, enough to open the Off-Site Authority chapter.
+
+    The joins (links to broken targets, orphaned authority) stay empty; this
+    fixture exists so the full-report order assertion sees the chapter at all.
+    """
+    return {"referring_domains": 18, "total_external_links": 240,
+            "links_to_broken_targets": [], "earned_authority_poor_health": [],
+            "orphaned_authority": [], "top_linking_sites": []}
+
+
 def _everything() -> dict:
     job = _job()
     issues = _issues(job)
@@ -172,7 +203,7 @@ def _everything() -> dict:
                              "issues": ["IMG_ALT_MISSING", "IMG_OVERSIZED"]}],
                 executive_summary="An executive summary paragraph.",
                 performance=_performance(), priority_pages=_priority(),
-                prevalence=_prevalence(), all_issues=issues)
+                prevalence=_prevalence(), offsite=_offsite(), all_issues=issues)
 
 
 def _text(data: bytes) -> str:
@@ -207,6 +238,74 @@ def _order(data: bytes) -> list[str]:
 
 def _opens_a_section(data: bytes, heading: str) -> bool:
     return heading in _page_headings(data)
+
+
+class TestTheChapterListIsComplete:
+    """The order assertion is only as good as the list it compares against.
+
+    `_EXPECTED_ORDER` omitted Off-Site Authority and Proposed Page Copy for the
+    whole of this item: both are chapters the module opens, both were invisible
+    to the order check, and a reorder involving either would have passed. A
+    hand-written list of what the code does is a claim, so it gets a test.
+    """
+
+    def _literal_chapter_titles(self) -> set[str]:
+        """Every string literal passed to pdf.chapter_title() in the module."""
+        tree = ast.parse(inspect.getsource(RG))
+        found = set()
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "chapter_title"
+                    and node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)):
+                found.add(node.args[0].value)
+        return found
+
+    def test_the_module_opens_no_chapter_the_list_does_not_name(self):
+        unlisted = self._literal_chapter_titles() - set(_ALL_CHAPTERS)
+        assert not unlisted, (
+            f"these chapters are rendered but absent from _ALL_CHAPTERS, so "
+            f"the order assertion cannot see them: {sorted(unlisted)}")
+
+    def test_the_list_names_no_chapter_the_module_cannot_open(self):
+        # "TalkingToad" is the cover page, written without chapter_title().
+        extra = set(_ALL_CHAPTERS) - self._literal_chapter_titles() - {"TalkingToad"}
+        assert not extra, (
+            f"_ALL_CHAPTERS names chapters the module never opens, so the "
+            f"order assertion pins fiction: {sorted(extra)}")
+
+    def test_the_detailed_issues_chapter_titles_are_the_only_dynamic_ones(self):
+        """One dynamic chapter_title is expected; a second would escape the list.
+
+        The detailed-issues section titles its chapters from the category name,
+        so those headings cannot be literals. Any OTHER computed title would be
+        a chapter neither test above can see.
+        """
+        tree = ast.parse(inspect.getsource(RG))
+        dynamic = [node.lineno for node in ast.walk(tree)
+                   if (isinstance(node, ast.Call)
+                       and isinstance(node.func, ast.Attribute)
+                       and node.func.attr == "chapter_title"
+                       and node.args
+                       and not isinstance(node.args[0], ast.Constant))]
+        assert len(dynamic) == 1, (
+            f"expected exactly one computed chapter title (detailed issues); "
+            f"found {len(dynamic)} at lines {dynamic}")
+
+    @pytest.mark.asyncio
+    async def test_a_declared_omission_really_is_omitted(self):
+        """_FIXTURE_OMITS is a claim about the fixture, so it is falsifiable.
+
+        If one of these chapters starts rendering, _EXPECTED_ORDER silently
+        stops matching the document and the reason is this stale declaration.
+        """
+        data = await generate_pdf_report(**_everything())
+        rendered = [c for c in _FIXTURE_OMITS if _opens_a_section(data, c)]
+        assert not rendered, (
+            f"_FIXTURE_OMITS says the full fixture does not open these, but it "
+            f"does: {rendered}. Move them into _EXPECTED_ORDER's coverage.")
 
 
 class TestSectionOrderIsTheCallOrder:

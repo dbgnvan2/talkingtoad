@@ -4325,8 +4325,14 @@ by-product of it.
 
 | | Before | After | Largest function |
 |---|---|---|---|
-| `excel_generator.py` | 526 lines, one 517-line function | 639 lines, 11 module functions | `_sheet_summary`, 91 |
-| `report_generator.py` | 1,732 lines, `generate_pdf_report` 623 | 1,807 lines, 27 module functions | `_render_caveats_section`, 184 |
+| `excel_generator.py` | 526 lines, one 517-line function | 638 lines, 11 module functions | `_sheet_summary`, 91 |
+| `report_generator.py` | 1,732 lines, `generate_pdf_report` 623 | 1,806 lines, 27 module functions | `_render_caveats_section`, 184 |
+
+Every line figure in the table is `wc -l`. The first draft published 639 and
+1,807 for the after column, which is `len(src.split("\n"))` -- one higher on a
+file that ends in a newline, as both of these do. Two rulers in one before/after
+comparison inflate the growth by a line each; gate 14 rejected the batch over
+it.
 
 `generate_excel_report` is 40 lines and 15 statements; `generate_pdf_report` is
 89 lines and 22. Both files grew, by roughly the size of the docstrings and
@@ -4344,10 +4350,18 @@ equivalence check below could be total rather than representative.
 
 **Three ways the output was checked, because "the tests pass" was not enough.**
 
-1. `tests/test_report_output_survives_refactor.py` (5 tests) pinned the
+1. `tests/test_report_output_survives_refactor.py` (6 tests) pinned the
    rendered text of 14 PDF pages and 9 worksheets to a golden snapshot BEFORE
-   a line was moved. It reaches 12 of the report's sections and names the ones
-   it does not.
+   a line was moved. It opens 9 of the report's 16 chapters plus the 5
+   per-category chapters of the detailed-issues section. The 7 it does not
+   open are named in `_UNREACHED_CHAPTERS` with the test that covers each, and
+   that mapping is **derived, not written**: the test renders the fixture,
+   subtracts the chapters it opened from the full chapter list, and fails if
+   the mapping and the measurement disagree either way. The first draft of this
+   paragraph claimed the file "names the ones it does not" while two unreached
+   chapters -- Off-Site Authority and WordPress Configuration -- went unnamed
+   in its docstring. Gate 14 found it. A prose list of what code does not do is
+   E7.4 one level up: absence presented as a measurement.
 2. An old-versus-new probe compared the pre-refactor module, loaded from a
    backup copy, against the live one. For the workbook, **all 23 entries of
    the xlsx zip were byte-identical** under a fixture reaching all 15 sheets.
@@ -4366,9 +4380,25 @@ test files exist for the two properties the golden snapshot cannot see:
   appends each page, so the sequence of calls *is* the order of tabs and
   chapters. Both files record the expected order and assert the call list by
   AST, so a reorder is diagnosed and not merely detected. The PDF's list
-  includes the fourteen sections extracted before this item: the order of the
-  document is one decision, and splitting the check across "the old sections"
-  and "the new ones" is how a reorder gets through.
+  covers the nine sections extracted before this item as well as the nine new
+  ones: the order of the document is one decision, and splitting the check
+  across "the old sections" and "the new ones" is how a reorder gets through.
+  (The module holds a tenth pre-existing renderer, `_render_issue_evidence`,
+  which the orchestrator does not call -- the detailed-issues section does.)
+
+  **The list itself was incomplete, and nothing could see that.** `_EXPECTED_ORDER`
+  named 14 chapters; the module opens 16. Off-Site Authority and Proposed Page
+  Copy were absent, so a reorder involving either would have passed, and the
+  "full report" fixture passed no `offsite` data and never opened that chapter
+  at all. Found while fixing gate 14's coverage finding, which is the same
+  defect in a second place. The fixture now supplies Search Console link data,
+  and `TestTheChapterListIsComplete` compares the list against every
+  `chapter_title()` literal in the module by AST, in both directions, with a
+  third test pinning that exactly one chapter title is computed rather than
+  literal -- a second computed title would be a chapter neither direction can
+  see. Page Blueprints stays out of the fixture because it needs a
+  human-approved draft, and that omission is declared in `_FIXTURE_OMITS` and
+  falsified by a test rather than left as a gap.
 - **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
   and Scope & Caveats render for every job, including a clean one with no
   issues. A section acquiring a guard by accident is E7.4 — a missing section
@@ -4396,13 +4426,23 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (30 tests),
-`tests/test_report_output_survives_refactor.py` (5 tests), plus the 153
+`tests/test_pdf_section_builders.py` (34 tests),
+`tests/test_report_output_survives_refactor.py` (6 tests), plus the 153
 existing report tests that were green before and after.
 
-**Adjacent, found and not fixed.** The equivalence probe surfaced it rather
-than a reader: the per-category worksheet for `ai_readiness` collides with the
-"AI Readiness" tab, so openpyxl renames it **"Ai Readiness1"** and a reader
+The report-test total is 224 at this item's completion, where "report tests"
+means the 13 files under `tests/` whose names contain `report`, `excel` or
+`pdf` -- stated because an aggregate with no stated membership cannot be
+re-derived. The figure 189 in the first commit's message of this item was taken
+before the PDF builder file existed; gate 14 measured 219 against it, and the
+five tests added to close that gate's own coverage finding -- four in the PDF
+builder file, one in the golden file -- bring it to 224.
+
+**Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
+a reader: generating it at `2eb6d10` wrote the tab name down, before any line
+was moved and before the equivalence probe ran. The per-category worksheet for
+`ai_readiness` collides with the "AI Readiness" tab, so openpyxl renames it
+**"Ai Readiness1"** and a reader
 hunting for those rows has to know to open a tab with a stray digit on it.
 Pre-existing, unrelated to the split, pinned by
 `test_the_ai_readiness_category_tab_gets_a_digit_appended` so that fixing it is

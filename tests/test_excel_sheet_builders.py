@@ -388,6 +388,7 @@ class TestTheModuleIsStillSmall:
         body = ast.parse(inspect.getsource(generate_excel_report)).body[0].body
         assert len(body) <= 16, (
             f"generate_excel_report has {len(body)} statements. It is meant to "
-            f"be a docstring, two assignments, nine calls and a return -- work "
-            f"belongs in a builder."
+            f"be a docstring, two assignments, nine builder calls, the buffer "
+            f"assignment, wb.save() and a return -- fifteen. Work belongs in a "
+            f"builder."
         )

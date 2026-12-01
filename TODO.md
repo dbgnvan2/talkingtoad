@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (32)
+## Adjacent — found while fixing, deliberately not swept in (34)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -733,6 +733,31 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   robots fix added beside it (spec §4.45) uses the visible escape, so the two now differ
   in style within one function. One-character change; left alone because it is not part
   of this batch's diff and a correctness fix should not carry unrelated edits.
+
+- [ ] **G14-O1: this item's mutation probes are not committed, so their counts
+  can be re-derived but not re-run.** §4.48 publishes "five mutations of the
+  workbook and seven of the report, each with a distinct red set", and the
+  re-gate round added five more over the new completeness tests. Every one ran
+  from a scratch script that is gone. The counts are therefore honest at the
+  moment they were measured and unverifiable afterwards, which is the weaker
+  half of the same class this phase keeps closing: a figure nothing can
+  reproduce. `tests/tools/mutate_robots_bom.py` is the precedent for committing
+  one. Not done here because adding tooling mid-gate-loop widens the diff the
+  gate has to re-read, and the fix is a small module per probe rather than an
+  edit.
+
+- [ ] **G14-O2: the PDF order assertion does not pin where the detailed-issues
+  chapters sit.** `_order()` in `tests/test_pdf_section_builders.py` collects
+  only headings it knows, and the per-category chapters ("Metadata Details" and
+  the rest) are titled from the category name, so they are not in
+  `_ALL_CHAPTERS` and their position in the document is unpinned. Moving that
+  whole group — the only real risk, since the group is rendered by one call —
+  reddens `test_the_orchestrator_calls_its_renderers_in_that_order` by AST but
+  nothing that reads the rendered PDF. Gate 14 raised the general form of this
+  ("blind to a section inserted between two listed headings"); the insertion
+  case is now caught by `TestTheChapterListIsComplete`, and this is the
+  residue. Fixing it means pinning computed headings, which needs a decision
+  about how much of a category list a test should hard-code.
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML

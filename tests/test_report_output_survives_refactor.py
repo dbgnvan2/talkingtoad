@@ -17,17 +17,21 @@ when `TT_REGENERATE_REPORT_GOLDEN=1` is set, never automatically: a snapshot
 test that rewrites its own expectation when it fails is not a test.
 
 WHAT THIS COVERS, AND WHAT IT DOES NOT. The fixture renders 14 PDF pages and 9
-worksheets, which is 12 of the report's sections. It does NOT reach:
+worksheets: 9 of the report's 16 chapters, plus the 5 per-category chapters of
+the detailed-issues section.
 
-  * Search Performance and Priority Pages -- need a Performance Ledger;
-    covered by `tests/test_performance_report.py::TestRenderedExports`.
-  * Systemic Defects / Prevalence and Web Vitals -- need prevalence and CWV
-    data; covered by `tests/test_report_roadmap.py` and the performance tests.
-  * Page Blueprints -- covered by `tests/test_blueprints.py`.
-  * Image Details -- needs a populated image list; covered by
-    `tests/test_excel_generator.py`.
+The seven chapters it does not reach are in `_UNREACHED_CHAPTERS` below, with
+the test that does cover each. That mapping is not a prose list -- gate 14
+found this docstring claiming to name every unreached section while two of them
+(Off-Site Authority and WordPress Configuration) went unnamed, because a list
+written by hand drifts from the code it describes. The set is now derived:
+`test_the_unreached_list_is_exactly_what_the_fixture_misses` renders the
+fixture, subtracts its chapters from the full chapter list, and fails if the
+mapping and the measurement disagree in either direction. Image Details is a
+worksheet rather than a chapter and is covered by
+`tests/test_excel_generator.py`.
 
-Those sections are protected through the refactor by the tests named above, not
+Those chapters are protected through the refactor by the tests named there, not
 by this file. The section list below is asserted explicitly so that a fixture
 which quietly stops exercising a section fails here rather than leaving a
 green test guarding nothing.
@@ -48,6 +52,10 @@ from api.models.issue import Issue
 from api.models.job import CrawlJob
 from api.services.excel_generator import generate_excel_report
 from api.services.report_generator import generate_pdf_report
+
+# The full chapter list and the page-leading-line reader live with the section
+# tests; one list of the report's chapters, checked against the module there.
+from tests.test_pdf_section_builders import _ALL_CHAPTERS, _page_headings
 
 GOLDEN = Path(__file__).parent / "fixtures" / "report_golden.json"
 REGENERATE = os.getenv("TT_REGENERATE_REPORT_GOLDEN") == "1"
@@ -72,6 +80,19 @@ _PDF_SECTIONS = [
     "Metadata Details",
     "Scope, Method and Caveats",
 ]
+
+# The chapters this fixture does not open, and who covers each instead. Checked
+# against a rendered report by TestTheSnapshotIsWorthComparing, so neither a
+# missing entry nor a stale one survives.
+_UNREACHED_CHAPTERS = {
+    "Search Performance": "tests/test_performance_report.py::TestRenderedExports",
+    "Core Web Vitals": "tests/test_performance_report.py",
+    "Off-Site Authority": "tests/test_offsite.py",
+    "Priority Pages": "tests/test_performance_report.py::TestRenderedExports",
+    "Systemic Defects": "tests/test_report_roadmap.py",
+    "Proposed Page Copy": "tests/test_blueprints.py",
+    "WordPress Configuration": "tests/test_wp_audit.py",
+}
 
 _XLSX_SHEETS = [
     "Summary", "AI Readiness", "Roadmap", "Images",
@@ -179,6 +200,43 @@ class TestTheSnapshotIsWorthComparing:
         assert not missing, (
             f"the fixture no longer renders these sections, so the golden "
             f"stopped guarding them: {missing}")
+
+    @pytest.mark.asyncio
+    async def test_the_unreached_list_is_exactly_what_the_fixture_misses(self):
+        """The coverage claim in this module's docstring, measured.
+
+        Deriving it is the point. The previous version was a prose list that
+        named four of the seven unreached chapters and read as though it named
+        all of them, which is the defect class -- absence presented as a
+        measurement -- that this whole phase exists to remove.
+        """
+        job, issues, summary = _fixture()
+        data = await generate_pdf_report(
+            job, issues, summary,
+            executive_summary="An executive summary paragraph.",
+            image_summary={"total_images": 4},
+            include_blueprints=True,
+            top_pages=[{"url": f"{TARGET}/a", "issue_count": 3, "score": 61,
+                        "critical": 1, "warning": 2}])
+        headings = _page_headings(data)
+        opened = set(headings)
+        measured = {c for c in _ALL_CHAPTERS if c not in opened}
+        claimed = set(_UNREACHED_CHAPTERS)
+        assert measured == claimed, (
+            f"_UNREACHED_CHAPTERS disagrees with the rendered report. "
+            f"Unreached but unnamed: {sorted(measured - claimed)}; "
+            f"named but actually reached: {sorted(claimed - measured)}")
+
+        # The other half of the coverage sentence: 9 chapters + 5 per-category
+        # detail chapters = the 14 pages pinned above. Asserted rather than
+        # inferred from the page count, because a sixth category plus a lost
+        # page would leave the total at 14 and say nothing.
+        assert len([h for h in headings if h in _ALL_CHAPTERS]) == 9
+        assert sorted(h for h in headings if h not in _ALL_CHAPTERS) == [
+            "Ai Readiness Details", "Broken Link Details", "Heading Details",
+            "Image Details", "Metadata Details",
+        ], ("the pages that open no known chapter should be exactly the five "
+            "detailed-issues categories this fixture supplies")
 
     @pytest.mark.asyncio
     async def test_the_fixture_still_writes_every_named_sheet(self):
