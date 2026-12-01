@@ -4222,10 +4222,15 @@ section:
   list — which is the reason for moving it there. The list is a notification
   that a new reader exists, not the thing that makes a new reader safe.
 - `test_the_walk_cannot_see_indirect_reads` pins that limit as a fact rather
-  than a caveat: an ordinary attribute read is seen, and `getattr`, `vars` and
-  `__dict__` access are not. The tenth QA gate found the overstated version of
-  this claim still live in two further files after it had been corrected here
-  and in `PLAN-V4.0.md`, so the limit is measured now instead of described.
+  than a caveat: an ordinary attribute read is seen, and `getattr`, `vars`,
+  `__dict__` and `operator.attrgetter` access are not. It calls
+  `_reads_raw_text`, the same predicate the walk itself uses, which is what
+  makes it a pin — the first version re-implemented the predicate inline, so
+  widening the walk left the test green and it checked only its own copy
+  (P13, and a shape `LEARNINGS.md` had already recorded). Verified by
+  widening the predicate in an archive copy: the test now goes red.
+  The tenth QA gate found the overstated version of this claim still live in
+  two further files after it had been corrected here and in `PLAN-V4.0.md`.
   `git grep` finds every copy of such a claim in one command; reading for them
   found two of four, twice.
 - `test_no_consumer_re_implements_the_strip` fails if any consumer mentions

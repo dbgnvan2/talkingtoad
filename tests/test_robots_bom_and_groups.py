@@ -50,6 +50,25 @@ CLEAN = (
     "Crawl-delay: 2\n"
     "Sitemap: https://e.test/sitemap.xml\n"
 )
+def _reads_raw_text(source: str) -> bool:
+    """Does this source read `.raw_text` by ordinary attribute access?
+
+    The single definition of the consumer walk's predicate. The eleventh QA
+    gate rejected a version of `test_the_walk_cannot_see_indirect_reads` that
+    re-implemented this inline: widening the production walk left the test
+    green, so it pinned its own copy and not the walk -- which is P13 and is
+    already recorded in LEARNINGS.md as a failure of this exact shape. Both
+    the walk over `api/` and the test for its blind spot now call this.
+    """
+    import ast
+
+    tree = ast.parse(source)
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "raw_text"
+        for node in ast.walk(tree)
+    )
+
+
 BOM = "\ufeff"   # the escape, never the character itself:
 # a literal U+FEFF here renders as `BOM = ""` to every reader, which is
 # the readability defect this repo already carries against engine.py.
@@ -420,53 +439,47 @@ class TestTheBomRuleLivesInOnePlace:
         "api/services/ai_readiness.py",
     }
 
-    def test_the_walk_cannot_see_indirect_reads(self, tmp_path):
+    def test_the_walk_cannot_see_indirect_reads(self):
         """The walk's blind spot, as a fact rather than a caveat.
 
-        Three files described this walk as catching any new reader. It catches
+        Four files described this walk as catching any new reader. It catches
         attribute reads. A module reaching the field another way is invisible,
         and the reason that is acceptable -- the constructor holds the
         invariant -- is only an argument if the limit itself is written down
-        and checked. So it is checked here.
+        and checked.
+
+        This calls `_reads_raw_text`, the same predicate
+        `_modules_reading_raw_text` uses. The first version of this test
+        re-implemented it inline, so widening the production walk left the
+        test green: it pinned its own copy. The gate that caught that is the
+        eleventh; the pattern was already in LEARNINGS.md before it was
+        written.
         """
-        import ast
-
-        def reads(source: str) -> bool:
-            tree = ast.parse(source)
-            return any(
-                isinstance(node, ast.Attribute) and node.attr == "raw_text"
-                for node in ast.walk(tree)
-            )
-
-        assert reads("value = data.raw_text\n"), (
-            "the walk no longer sees an ordinary attribute read, so the "
+        assert _reads_raw_text("value = data.raw_text\n"), (
+            "the predicate no longer sees an ordinary attribute read, so the "
             "consumer list has stopped working altogether"
         )
         for indirect in (
             'value = getattr(data, "raw_text")\n',
             'value = data.__dict__["raw_text"]\n',
             'value = vars(data)["raw_text"]\n',
+            'import operator\nvalue = operator.attrgetter("raw_text")(data)\n',
         ):
-            assert not reads(indirect), (
-                f"the walk now sees {indirect.strip()!r}. That is an "
-                f"improvement, but three documents describe the walk as "
+            assert not _reads_raw_text(indirect), (
+                f"the predicate now sees {indirect.strip()!r}. That is an "
+                f"improvement, but four documents describe the walk as "
                 f"attribute-only and this test pins that description -- "
                 f"update them in the same change."
             )
 
     @staticmethod
     def _modules_reading_raw_text() -> set[str]:
-        import ast
-
         root = Path(__file__).resolve().parents[1]
-        found = set()
-        for path in sorted((root / "api").rglob("*.py")):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Attribute) and node.attr == "raw_text":
-                    found.add(path.relative_to(root).as_posix())
-                    break
-        return found
+        return {
+            path.relative_to(root).as_posix()
+            for path in sorted((root / "api").rglob("*.py"))
+            if _reads_raw_text(path.read_text(encoding="utf-8"))
+        }
 
     def test_the_consumer_list_is_complete(self):
         found = self._modules_reading_raw_text()
