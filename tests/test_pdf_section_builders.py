@@ -336,10 +336,16 @@ _HEADING_HELPER = "chapter_title"
 _HAND_DRAWN_HEADING_IS_ALLOWED_IN = {"_render_title_page"}
 _SANCTIONED = _HAND_DRAWN_HEADING_IS_ALLOWED_IN | {_HEADING_HELPER}
 
-# Heading-sized font calls the cover is allowed to make. Bounding it is the
-# point: an exemption with no number on it lets a second chapter be drawn
-# inside the cover at any size.
+# Heading-sized font calls the cover is allowed to MAKE, which is not the same
+# as the headings it DRAWS: gate 19 drew a third heading by reusing a font the
+# cover had already set, so this number did not move. The output class owns the
+# bound now, as the exact list below; this one survives as a source-level check
+# on the sizes the cover sets.
 _COVER_HEADING_FONTS = 2
+
+# Exactly what the cover draws at _HEADING_PT or above, in order. A closed
+# world, because every heading drawn here is exempt from the invariant.
+_COVER_HEADINGS = [(48.0, "TalkingToad"), (24.0, "SEO Audit Report")]
 
 
 def _innermost_function(tree) -> dict[int, str]:
@@ -544,7 +550,7 @@ class TestEveryChapterGoesThroughChapterTitle:
             f"use: body reaches {max(body)}, headings start at {min(heading)}. "
             f"Re-derive it rather than nudging it.")
 
-    def test_the_cover_exemption_is_bounded(self):
+    def test_the_cover_sets_exactly_these_heading_fonts(self):
         """An exemption with no number on it is a hole with a comment on it.
 
         A second heading inside _render_title_page passes the invariant at any
@@ -665,8 +671,8 @@ def _observe(record):
     return patched
 
 
-async def _headings_drawn(kwargs) -> list[tuple[float, str, bool]]:
-    """(size, text, drawn through a sanctioned function) per heading drawn.
+async def _headings_drawn(kwargs) -> list[tuple[float, str, str | None]]:
+    """(size, text, the sanctioned function that drew it or None) per heading.
 
     Observes the size of each text fragment as it is drawn, so it does not care
     how that size was set. That is the point: `set_font`, `set_font_size()`,
@@ -674,9 +680,14 @@ async def _headings_drawn(kwargs) -> list[tuple[float, str, bool]]:
     a size inside a dict, and the sizes `write_html` picks for `<h1>` itself
     all arrive here as one number on one fragment.
     """
-    drawn: list[tuple[float, str, bool]] = []
-    patched = _observe(lambda size, text, functions: drawn.append(
-        (round(size, 2), " ".join(text.split())[:60], bool(functions & _SANCTIONED))))
+    drawn: list[tuple[float, str, str | None]] = []
+
+    def record(size, text, functions):
+        drew = sorted(functions & _SANCTIONED)
+        drawn.append((round(size, 2), " ".join(text.split())[:60],
+                      drew[0] if drew else None))
+
+    patched = _observe(record)
     try:
         await generate_pdf_report(**kwargs)
     finally:
@@ -700,16 +711,22 @@ class TestNoHeadingIsDrawnOutsideChapterTitle:
     A heading is caught by what it looks like on the page, whatever drew it.
 
     WHAT THIS DOES NOT CATCH, stated because the static class's version of this
-    sentence was wrong twice. It sees only sections a fixture renders.
-    `_with_blueprints()` exists to cover the one section that no other fixture
-    reaches, and `tests/test_report_output_survives_refactor.py` enumerates and
-    attributes the chapters still unreached. A heading drawn below
-    `_HEADING_PT` is not a heading to this class either -- 14pt is in live use
-    for sub-labels.
+    sentence was wrong twice and this one was wrong once. It sees only sections
+    a fixture renders -- and with `_with_blueprints()` that is every chapter the
+    orchestrator opens, all sixteen in `_ALL_CHAPTERS`, asserted by name in
+    `test_the_observer_sees_the_real_chapter_headings`. An earlier version of
+    this docstring sent the reader to `_UNREACHED_CHAPTERS` in
+    `tests/test_report_output_survives_refactor.py` for the chapters still
+    unreached; that list describes the golden fixture in that file, not this
+    class, which reaches all of them. What is genuinely uncaught: a heading
+    below `_HEADING_PT`, since 14pt is in live use for sub-labels, and the two
+    routes that put text on a page with no fragment at all, declared and
+    measured in `test_the_routes_this_class_cannot_see_are_the_ones_declared`.
     """
 
     @pytest.mark.parametrize("route", [
-        "cell", "multi_cell", "write", "text", "write_html", "text_columns"])
+        "cell", "multi_cell", "write", "text", "write_html", "text_columns",
+        "table"])
     def test_the_observation_points_cover_every_drawing_route(self, route):
         """Each way fpdf2 draws text, exercised, not assumed.
 
@@ -741,6 +758,9 @@ class TestNoHeadingIsDrawnOutsideChapterTitle:
             elif route == "text_columns":
                 with pdf.text_columns() as columns:
                     columns.write("Gate")
+            elif route == "table":
+                with pdf.table() as table:
+                    table.row().cell("Gate")
         finally:
             for owner, name, original in patched:
                 setattr(owner, name, original)
@@ -749,6 +769,93 @@ class TestNoHeadingIsDrawnOutsideChapterTitle:
             f"a heading drawn with pdf.{route}() was not observed. "
             f"{list(_OBSERVED)} no longer covers that route, so a chapter "
             f"drawn with it is invisible to this class.")
+
+    def test_attribution_tells_a_sanctioned_drawer_from_any_other(self):
+        """The other half of the observer, which nothing tested.
+
+        `test_the_observer_sees_the_real_chapter_headings` proves the observer
+        is not blind. It does not prove the observer is not lying: gate 19
+        faked the attribution so every draw looked sanctioned, added a stray
+        `write_html` heading, and that test stayed green. Attribution is half
+        the mechanism, so both of its answers are checked here. The function
+        name is literally the mechanism -- the stack walk looks for a frame
+        named in `_SANCTIONED` -- so these two local functions exercise it
+        exactly as the renderer does.
+        """
+        import fpdf
+
+        seen = []
+        patched = _observe(lambda size, text, functions: seen.append(
+            (text, sorted(functions & _SANCTIONED))))
+        try:
+            pdf = fpdf.FPDF()
+            pdf.add_page()
+            pdf.set_font("helvetica", "B", _HEADING_PT + 3)
+
+            def chapter_title():
+                pdf.cell(0, 10, "sanctioned", new_x="LMARGIN", new_y="NEXT")
+
+            def _render_some_other_section():
+                pdf.cell(0, 10, "stray", new_x="LMARGIN", new_y="NEXT")
+
+            chapter_title()
+            _render_some_other_section()
+        finally:
+            for owner, name, original in patched:
+                setattr(owner, name, original)
+
+        assert ("sanctioned", ["chapter_title"]) in seen, (
+            f"a heading drawn inside chapter_title was not attributed to it, "
+            f"so every real chapter would read as a stray: {seen}")
+        assert ("stray", []) in seen, (
+            f"a heading drawn outside {sorted(_SANCTIONED)} was attributed to "
+            f"one anyway, so the invariant passes whatever draws a heading: "
+            f"{seen}")
+
+    @pytest.mark.parametrize("route", ["free_text_annotation", "image"])
+    def test_the_routes_this_class_cannot_see_are_the_ones_declared(self, route):
+        """The exclusions, measured rather than promised.
+
+        Section 4.48 claimed any route arrives "as one number on one fragment".
+        Gate 19 showed two that put visible text on a page with no fragment at
+        all: `free_text_annotation()`, which writes an annotation rather than
+        page content, and `image()` of an image that already contains text.
+        Neither can be seen by reading fragments, and no reading of fpdf2's
+        text machinery will ever see the second -- to the PDF it is a picture.
+        They are declared here, with the measurement, so the claim in the spec
+        is bounded by a test instead of by a sentence. Both are also outside
+        what this module does: `report_generator.py` calls neither.
+        """
+        import fpdf
+
+        seen = []
+        patched = _observe(lambda size, text, functions: seen.append(text))
+        try:
+            pdf = fpdf.FPDF()
+            pdf.add_page()
+            pdf.set_font("helvetica", "B", _HEADING_PT + 9)
+            if route == "free_text_annotation":
+                pdf.free_text_annotation("Gate", x=20, y=20, w=80, h=20)
+            else:
+                png = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+                       b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+                       b"\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
+                       b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
+                pdf.image(io.BytesIO(png), x=20, y=20, w=40)
+        finally:
+            for owner, name, original in patched:
+                setattr(owner, name, original)
+
+        assert not seen, (
+            f"pdf.{route}() now produces a text fragment ({seen}), so it is no "
+            f"longer an exclusion. Add it to the covered routes and delete it "
+            f"from this list and from the spec's stated exclusions.")
+
+        source = inspect.getsource(RG)
+        assert f".{route}(" not in source, (
+            f"report_generator.py calls pdf.{route}(), which this class states "
+            f"it cannot see. Either the call draws no text, or the exclusion "
+            f"has stopped being safe to declare.")
 
     async def test_the_observer_sees_the_real_chapter_headings(self):
         """A broken observer would pass every other test in this class.
@@ -768,7 +875,7 @@ class TestNoHeadingIsDrawnOutsideChapterTitle:
     @pytest.mark.parametrize("fixture", ["_everything", "_with_blueprints"])
     async def test_every_heading_on_the_page_came_through_chapter_title(self, fixture):
         drawn = await _headings_drawn(globals()[fixture]())
-        stray = [(size, text) for size, text, sanctioned in drawn if not sanctioned]
+        stray = [(size, text) for size, text, drew in drawn if drew is None]
         assert not stray, (
             f"{fixture}() draws text at {_HEADING_PT}pt or more without going "
             f"through {sorted(_SANCTIONED)}: {stray}. A chapter drawn this way "
@@ -776,14 +883,25 @@ class TestNoHeadingIsDrawnOutsideChapterTitle:
             f"was set. Call pdf.chapter_title(...) and add the heading to "
             f"_ALL_CHAPTERS.")
 
-    async def test_the_cover_is_the_only_hand_drawn_heading(self):
-        """The exemption, bounded on the page rather than in the source."""
+    async def test_the_cover_draws_exactly_these_two_headings(self):
+        """The exemption, bounded by what the cover puts on the page.
+
+        The first version of this test selected the draws whose text was
+        "TalkingToad" or "SEO Audit Report" and then counted them, so it
+        answered its own question. Gate 19 added a 24pt "Installation Summary"
+        cell to the cover that reused the 24pt font already set -- no new
+        sizing call, so the font-call bound missed it, and not one of the two
+        expected strings, so this test filtered it out. Page 1 rendered it and
+        the full suite was green. The cover is exempt from the invariant, so
+        this closed world is the only thing holding it.
+        """
         drawn = await _headings_drawn(_with_blueprints())
-        by_cover = [(size, text) for size, text, _ in drawn
-                    if text in ("TalkingToad", "SEO Audit Report")]
-        assert len(by_cover) == _COVER_HEADING_FONTS, (
-            f"the cover draws {len(by_cover)} headings, not "
-            f"{_COVER_HEADING_FONTS}: {by_cover}")
+        by_cover = [(size, text) for size, text, drew in drawn
+                    if drew in _HAND_DRAWN_HEADING_IS_ALLOWED_IN]
+        assert by_cover == _COVER_HEADINGS, (
+            f"the cover draws {by_cover}, not {_COVER_HEADINGS}. Every heading "
+            f"the cover draws is exempt from the invariant, so adding one here "
+            f"needs this list extended deliberately in the same change.")
 
 
 class TestSectionOrderIsTheCallOrder:

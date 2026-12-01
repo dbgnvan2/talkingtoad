@@ -4466,8 +4466,16 @@ test files exist for the two properties the golden snapshot cannot see:
   drawing points observed, reads the size off each text fragment as it is
   drawn, and requires any fragment at `_HEADING_PT` or above to have come
   through `chapter_title` or the cover. How the size was set is not consulted,
-  so every route above, and any route added later, arrives as one number on one
-  fragment. The observation points are `_render_styled_text_line` -- the
+  so every route above arrives as one number on one fragment. That is bounded,
+  not universal, and the first draft of this sentence said "any route added
+  later": gate 19 named two that put visible text on a page with no fragment at
+  all -- `free_text_annotation()`, which writes an annotation rather than page
+  content, and `image()` of an image that already contains text, which to the
+  PDF is a picture and which no reading of fpdf2's text machinery will ever
+  see. Both are declared as exclusions by
+  `test_the_routes_this_class_cannot_see_are_the_ones_declared`, which measures
+  that each produces no fragment today and that `report_generator.py` calls
+  neither, so the exclusion is held by a test rather than by this paragraph. The observation points are `_render_styled_text_line` -- the
   fragment renderer that `cell`, `multi_cell`, `write`, `write_html` and the
   text-region API all funnel into -- and `text()`, the one low-level call that
   does not. The size is read per fragment rather than off the document because
@@ -4475,11 +4483,14 @@ test files exist for the two properties the golden snapshot cannot see:
   24: reading the document would have missed precisely that case.
 
   Two tests keep that mechanism honest.
-  `test_the_observation_points_cover_every_drawing_route` exercises all six
-  public drawing routes and requires the observer to fire on each, so a future
-  fpdf2 that changes how one of them draws reddens a test instead of silently
-  blinding the invariant -- the previous version asserted its four-method list
-  was complete and `write_html` walked past it.
+  `test_the_observation_points_cover_every_drawing_route` exercises seven
+  public drawing routes -- `cell`, `multi_cell`, `write`, `text`, `write_html`,
+  the text-region API and `table()` -- and requires the observer to fire on
+  each, so a future fpdf2 that changes how one of them draws reddens a test
+  instead of silently blinding the invariant. The previous version asserted its
+  four-method list was complete and `write_html` walked past it; the version
+  before this one ran six and omitted `table()`, which the observer does catch
+  but which nothing here was running.
   `test_the_observer_sees_the_real_chapter_headings` requires every chapter in
   `_ALL_CHAPTERS` to be observed, because the rest of the class asserts an
   absence and an absence from a broken observer is P31.
@@ -4491,24 +4502,33 @@ test files exist for the two properties the golden snapshot cannot see:
   `chapter_title("...", 12)` drew a 12pt chapter past it. It no longer claims
   to cover font sizes in general -- that claim belongs to the output class.
 
-  **Coverage, stated rather than implied.** The output class sees only what a
-  fixture renders. `_with_blueprints()` was added for the one section no other
-  fixture reaches -- Page Blueprints needs an approved draft *and*
-  `include_blueprints=True`, which is why gates 16, 17 and 18 all chose it to
-  hide a chapter in -- and the chapters still unreached are enumerated and
-  attributed to their own test files in
-  `tests/test_report_output_survives_refactor.py`. What neither class catches
-  is a heading set below `_HEADING_PT`, since 14pt is in live use for
-  sub-labels. `_FIXTURE_OMITS` continues to declare what `_everything()` does
-  not open, falsified by a test rather than left as a gap.
+  **Coverage, measured rather than implied.** The output class sees only what a
+  fixture renders, and with `_with_blueprints()` what it renders is every
+  chapter the orchestrator opens: all sixteen in `_ALL_CHAPTERS`, which
+  `test_the_observer_sees_the_real_chapter_headings` asserts by name. Page
+  Blueprints needs an approved draft *and* `include_blueprints=True`, which is
+  why gates 16, 17 and 18 all chose it to hide a chapter in, and why it needed
+  its own fixture. An earlier draft of this paragraph said the chapters still
+  unreached were enumerated in
+  `tests/test_report_output_survives_refactor.py`; that enumeration
+  (`_UNREACHED_CHAPTERS`) is about the golden fixture in that file and says
+  nothing about this class, which reaches all sixteen. What the output class
+  does not catch is a heading below `_HEADING_PT`, since 14pt is in live use
+  for sub-labels, and the two zero-fragment routes declared above.
+  `_FIXTURE_OMITS` continues to declare what `_everything()` does not open,
+  falsified by a test rather than left as a gap.
 
-  **Thirteen mutants, and no red-set sizes published.** Every route above was
-  rebuilt against the shipped tests: name-passed 16pt, a `_gate_heading(size=18)`
-  helper, `chapter_title` defaulted to 12 and called positionally with 12,
-  `set_font_size(18)`, `font_size_pt = 18`, `font_size_pt` composed with `+=`,
-  `local_context(font_size_pt=18)`, `write_html("<h1>")`, a 20pt second cover
-  heading as a literal and again as a module constant, and `_para`'s default
-  raised to 16. Each reddens at least one test, each is attributable to the
+  **Sixteen mutants, and no red-set sizes published.** Every route above was
+  rebuilt against the shipped tests: name-passed 16pt; a `_gate_heading(size=18)`
+  helper; `chapter_title` defaulted to 12; `chapter_title` called positionally
+  with 12; `set_font_size(18)` alone and again with a draw; `font_size_pt = 18`;
+  `font_size_pt` composed with `+=`; `local_context(font_size_pt=18)`;
+  `write_html("<h1>")`; a size passed as `**{"size": 18}`; a `table()` heading
+  at 20pt; a second cover heading at 20pt as a literal and again as a module
+  constant; a third cover heading at 24pt reusing the font already set, which
+  is gate 19's break; and `_para`'s default raised to 16. The count in the
+  first draft of this sentence was thirteen against twelve named -- the error
+  this paragraph goes on to describe, in the paragraph describing it. Each reddens at least one test, each is attributable to the
   test that owns it, and a 9pt body font added in the same place reddens
   nothing. The per-mutant red-set *sizes* are deliberately not published here.
   Gates 15, 16, 17 and 18 each found a defect in one: unscoped, miscomposed, or
@@ -4543,11 +4563,11 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (51 tests),
+`tests/test_pdf_section_builders.py` (55 tests),
 `tests/test_report_output_survives_refactor.py` (13 tests), plus the 153
 existing report tests that were green before and after.
 
-The report-test total is 248 at this item's completion, where "report tests"
+The report-test total is 252 at this item's completion, where "report tests"
 means the 13 files under `tests/` whose names contain `report`, `excel` or
 `pdf` -- stated because an aggregate with no stated membership cannot be
 re-derived. Its history is the history of this item's reporting: 189 in the
@@ -4557,7 +4577,8 @@ finding; 232 after the eight that closed gate 15's; 235 after the three that
 closed gate 16's; 238 after the three that closed gate 17's and the route gap found
 alongside them; 248 after the ten that closed gate 18's, which is where the
 invariant stopped being a scan of the source and became a reading of the
-output.
+output; 252 after the four that closed gate 19's, which bounded the cover by
+what it draws rather than by what it sets.
 
 **Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
 a reader: generating it at `2eb6d10` wrote the tab name down, before any line

@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (37)
+## Adjacent — found while fixing, deliberately not swept in (36)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -746,28 +746,33 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   gate has to re-read, and the fix is a small module per probe rather than an
   edit.
 
-- [ ] **G18-O1: the output invariant sees only sections a fixture renders.**
-  `TestNoHeadingIsDrawnOutsideChapterTitle` catches a heading however its size
-  was set, which is what four gates were spent getting to, but it can only
-  catch one in a section that actually renders. `_with_blueprints()` closes the
-  section that three gates used to hide chapters in, and
-  `tests/test_report_output_survives_refactor.py` enumerates and attributes the
-  five chapters still unreached by any fixture here. Closing it properly means
-  a fixture per unreached chapter, which is five more fixtures for detail
-  chapters already covered by their own test files. Left because the
-  enumeration is honest about the gap and the marginal gain is small; raised so
-  it is a decision rather than an oversight.
-
 - [ ] **G18-O2: the drawing-route coverage test is a list, not a derivation.**
-  `test_the_observation_points_cover_every_drawing_route` exercises six public
-  fpdf2 routes and proves the observer fires on each. That is stronger than the
-  four-method list `write_html` walked past, because each route is run rather
-  than asserted — but the set of routes is still written down. A route fpdf2
-  adds that bypasses both `_render_styled_text_line` and `text()` would be
-  invisible until someone adds it here. Deriving the set from the library is
-  not obviously possible: there is no attribute that marks a method as drawing
-  text. Recorded as the residual rather than papered over, since the whole
-  point of this round was that enumeration cannot be claimed complete.
+  `test_the_observation_points_cover_every_drawing_route` exercises seven
+  public fpdf2 routes -- `cell`, `multi_cell`, `write`, `text`, `write_html`,
+  the text-region API and `table()` -- and proves the observer fires on each.
+  That is stronger than the four-method list `write_html` walked past, because
+  each route is run rather than asserted, but the set is still written down:
+  gate 19 found `table()` missing from it, which the observer caught anyway.
+  A route fpdf2 adds that bypasses both `_render_styled_text_line` and `text()`
+  would be invisible until someone adds it here. Deriving the set from the
+  library is not obviously possible -- no attribute marks a method as drawing
+  text. Recorded as the residual rather than papered over, since the point of
+  this round was that enumeration cannot be claimed complete.
+
+  Two routes are known to be outside it and are declared, not merely missing:
+  `free_text_annotation()` writes an annotation rather than page content, and
+  `image()` of an image containing text is a picture to the PDF. Both are held
+  by `test_the_routes_this_class_cannot_see_are_the_ones_declared`, which
+  measures that each produces no fragment and that `report_generator.py` calls
+  neither.
+
+  *G18-O1, which this replaces, was wrong:* it said the output invariant sees
+  only some sections and that five chapters stay unreached. Gate 19 measured
+  that `_with_blueprints()` reaches all sixteen chapters in `_ALL_CHAPTERS`,
+  and that the "five" came from reading `_UNREACHED_CHAPTERS` -- which
+  describes the golden fixture in `test_report_output_survives_refactor.py`,
+  not this class -- as if it described the output class. The coverage gap it
+  recorded does not exist; the route gap above is the real one.
 
 - [ ] **G18-N1: gate 18's statement-count note is not accepted, with the
   measurement.** The gate reported as non-blocking that `generate_excel_report`
