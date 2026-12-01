@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (21)
+## Adjacent — found while fixing, deliberately not swept in (22)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -532,6 +532,27 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   line in a test-gap commit.
 
 <!-- Adjacent, found while verifying the Phase 9 gate-finding fixes (2026-11-30) -->
+
+- [ ] **`ai_readiness.py` is a third independent robots.txt parser**
+  (`api/services/ai_readiness.py:103-150`, found 2026-11-30 by the Phase 9
+  gate 4). `_extract_all_agents` and `_extract_disallowed_paths` walk
+  `RobotsData.raw_text` line by line and re-implement group tracking, after
+  `RobotFileParser` and after `_parse_robots`'s own manual second pass. That
+  duplication is why one shared input defect (an unstripped BOM) was reachable
+  in four places and why counting the places by hand got it wrong twice. The
+  BOM half is closed by the invariant in `RobotsData.__init__`
+  (functional-specification 4.47), but the three already diverge on blank
+  lines, and `_parse_robots` is the odd one out. Measured 2026-11-30 on
+  `User-agent: GPTBot / Disallow: /a / <blank> / Disallow: /b / Crawl-delay:
+  7`: `RobotFileParser` blocks `/b` for GPTBot, `_extract_disallowed_paths`
+  also reports `/b` for gptbot, and `_parse_robots`'s manual pass returns
+  `crawl_delay=None` because the blank ended the group. So one file's Disallow
+  rules are honoured while its Crawl-delay is discarded, by two parsers inside
+  the same function. That reframes the blank-line decision recorded in 4.46:
+  it is not only "the conservative reading", it is inconsistent with the
+  stdlib parser sitting beside it. Not fixed here: aligning them changes the
+  politeness contract the crawler honours and the AI-readiness codes, so it
+  needs its own micro-spec rather than riding a gate finding about a BOM.
 
 - [ ] **75 of the 87 `docs/pending/` specs cited in the code no longer exist**
   (225 files cite one; audited 2026-11-30). The per-item completion workflow

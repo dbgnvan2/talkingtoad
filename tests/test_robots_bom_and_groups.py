@@ -30,6 +30,8 @@ later reader can see it was chosen rather than missed.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
 import respx
@@ -124,16 +126,46 @@ class TestABomDoesNotDisarmRobotsTxt:
             "longer matches the path the site actually wrote"
         )
 
-    def test_only_one_leading_bom_worth_of_text_is_removed(self):
+    def test_the_strip_does_not_eat_the_character_after_the_bom(self):
         """A second adversarial shape: the strip must not eat real content.
 
-        `lstrip` takes a character set, so `lstrip("\\ufeffU")` would also eat
-        the `U` of `User-agent`. Pinning it against a fixture whose first
-        character after the BOM is one that appears in no sensible strip set.
+        The fourth Phase 9 gate corrected this test's own reasoning (F5). It
+        used to be called `test_only_one_leading_bom_worth_of_text_is_removed`
+        -- which is not what it checks, since `CLEAN` has one BOM -- and its
+        docstring claimed the first character after the BOM "appears in no
+        sensible strip set" while naming `lstrip("\\ufeffU")` as the hazard.
+        That character is `U`, the exact one named. The fixture was therefore
+        the right one and the stated reason was the opposite of the truth.
+
+        It is kept, under its real name, because it still pins the thing that
+        matters: `User-agent` survives. The one-BOM question it used to claim
+        is asserted properly in
+        `TestTheBomRuleLivesInOnePlace.test_only_one_bom_is_taken_at_the_front`,
+        and the strip is now `removeprefix`, which takes a string rather than a
+        character set -- so neither eating a run nor eating the `U` is
+        expressible any more.
         """
         parser, delay, _ = _parse(BOM + CLEAN)
         assert delay == 2.0
         assert _blocked(parser), "the first directive was consumed by the strip"
+        assert CLEAN.startswith("U"), (
+            "the fixture no longer starts with the character this test exists "
+            "to protect; pick one that a careless strip set would eat"
+        )
+
+    def test_a_second_leading_u_feff_is_kept_as_content(self):
+        """`_parse_robots`, at its own entry point, takes exactly one.
+
+        The same rule the constructor holds, asserted here because
+        `_parse_robots` is reachable directly with arbitrary text and so cannot
+        inherit it.
+        """
+        parser, delay, _ = _parse(BOM + BOM + CLEAN)
+        assert delay is None and not _blocked(parser), (
+            "a second U+FEFF was stripped as if it were part of the BOM; it is "
+            "a zero-width no-break space, and the file it leads really is "
+            "malformed -- reporting it as parsed would be the wrong answer"
+        )
 
 
 class TestACommentDoesNotEndAGroup:
@@ -274,3 +306,295 @@ class TestTheRescanPathShowsDirectivesOnly:
         cannot regress it."""
         rules = await _scan_with_robots(store, "   # indented\n" + CLEAN)
         assert not [r for r in rules if r.lstrip().startswith("#")], rules
+
+
+class TestTheBomRuleLivesInOnePlace:
+    """The invariant is held by `RobotsData`, not by each of its readers.
+
+    The first version of this fix stripped the BOM in `_parse_robots` and in
+    two of the places that read `RobotsData.raw_text`, and the spec said that
+    was "all three places this rule is applied". It was not: a fourth reader,
+    `api/services/ai_readiness.py`, kept parsing the unstripped text, and the
+    fourth Phase 9 QA gate found it. A clean `User-agent: * / Disallow: /`
+    yielded AI_BOT_BLANKET_DISALLOW; the same file with a BOM yielded
+    AI_BOT_NO_AI_DIRECTIVES instead -- the dashboard told the reader the site
+    published no AI directives when it had in fact disallowed every bot.
+
+    Enumerating consumers correctly is not something to be trusted to care,
+    which is the whole lesson: the rule now lives at the single construction
+    point, and the tests below are about keeping it there.
+    """
+
+    def test_the_constructor_strips_a_leading_bom(self):
+        from api.crawler.robots import RobotsData
+
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=BOM + "User-agent: *\n")
+        assert data.raw_text == "User-agent: *\n", (
+            "RobotsData.raw_text still carries a BOM, so every consumer has to "
+            "remember to strip one"
+        )
+
+    def test_the_constructor_leaves_an_interior_u_feff_alone(self):
+        """Only the leading bytes of a file are a BOM.
+
+        A `U+FEFF` anywhere else is a zero-width no-break space the site author
+        put there on purpose. This is the same adversarial case criterion 5
+        covers for `_parse_robots`, asserted again at the new location, because
+        a `replace` here would pass every other test in this class.
+        """
+        from api.crawler.robots import RobotsData
+
+        text = "User-agent: *\nDisallow: /a" + BOM + "b/\n"
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=BOM + text)
+        assert data.raw_text == text, (
+            "an interior U+FEFF was removed; it is a real character in a real "
+            "rule, not a byte-order mark"
+        )
+
+    def test_only_one_bom_is_taken_at_the_front(self):
+        from api.crawler.robots import RobotsData
+
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=BOM + BOM + "User-agent: *\n")
+        assert data.raw_text == BOM + "User-agent: *\n", (
+            "lstrip() with a one-character set removes a run, not one "
+            "character; a second U+FEFF is content"
+        )
+
+    def test_a_missing_robots_txt_is_still_none(self):
+        """The strip must not turn "no robots.txt" into "an empty one"."""
+        from api.crawler.robots import RobotsData
+
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=None)
+        assert data.raw_text is None, (
+            "raw_text is None exactly when robots.txt was unreachable, and "
+            "several checks branch on that -- it must not become \"\""
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_fetched_bom_d_robots_txt_arrives_clean(self):
+        """End to end through the real fetch, not just the constructor."""
+        from api.crawler.robots import fetch_robots
+
+        url = "https://example.com/robots.txt"
+        with respx.mock(assert_all_called=False) as mock:
+            mock.get(url).mock(
+                return_value=httpx.Response(
+                    200, text=BOM + "User-agent: *\nDisallow: /wp-admin/\n"
+                )
+            )
+            async with httpx.AsyncClient() as client:
+                data = await fetch_robots("https://example.com/", client)
+
+        assert data.raw_text is not None
+        assert not data.raw_text.startswith(BOM), (
+            f"fetch_robots stored the response body unstripped: "
+            f"{data.raw_text[:20]!r}"
+        )
+        assert not data.is_allowed("https://example.com/wp-admin/"), (
+            "the fetched BOM'd file did not block what it disallows"
+        )
+
+    # Every module under api/ that reads `RobotsData.raw_text`. The point of
+    # recording this is that the fourth consumer was missed twice by reading
+    # the code, so a fifth cannot appear without a test saying so.
+    _KNOWN_CONSUMERS = {
+        "api/crawler/engine.py",
+        "api/crawler/robots.py",
+        "api/routers/crawl.py",
+        "api/routers/utility.py",
+        "api/services/ai_readiness.py",
+    }
+
+    @staticmethod
+    def _modules_reading_raw_text() -> set[str]:
+        import ast
+
+        root = Path(__file__).resolve().parents[1]
+        found = set()
+        for path in sorted((root / "api").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and node.attr == "raw_text":
+                    found.add(path.relative_to(root).as_posix())
+                    break
+        return found
+
+    def test_the_consumer_list_is_complete(self):
+        found = self._modules_reading_raw_text()
+        assert found == self._KNOWN_CONSUMERS, (
+            f"the set of modules reading RobotsData.raw_text changed.\n"
+            f"  appeared: {sorted(found - self._KNOWN_CONSUMERS)}\n"
+            f"  gone:     {sorted(self._KNOWN_CONSUMERS - found)}\n"
+            f"A new consumer inherits the BOM invariant from "
+            f"RobotsData.__init__ and needs no strip of its own -- confirm "
+            f"that, then add it to _KNOWN_CONSUMERS."
+        )
+
+    def test_the_consumer_walk_is_not_vacuous(self):
+        """An empty or tiny result would satisfy the test above by accident."""
+        found = self._modules_reading_raw_text()
+        assert len(found) >= 5, (
+            f"the AST walk found only {len(found)} modules reading raw_text; "
+            f"it has stopped seeing attribute reads"
+        )
+
+    def test_no_consumer_re_implements_the_strip(self):
+        """One rule, one place (P13).
+
+        A strip in a consumer could not fire, and leaving one would say the
+        opposite -- that stripping is each reader's job. That belief is what
+        let the fourth consumer survive two rounds of "that is the last site".
+        `robots.py` is excluded because it owns the rule.
+        """
+        root = Path(__file__).resolve().parents[1]
+        offenders = []
+        for rel in sorted(self._KNOWN_CONSUMERS - {"api/crawler/robots.py"}):
+            for n, line in enumerate((root / rel).read_text(
+                    encoding="utf-8").splitlines(), 1):
+                if "raw_text" in line and "ufeff" in line:
+                    offenders.append(f"{rel}:{n}")
+        assert not offenders, (
+            f"a consumer strips the BOM itself: {offenders}. The invariant is "
+            f"held by RobotsData.__init__; if that stopped being true, fix it "
+            f"there."
+        )
+
+
+class TestTheAiReadinessChecksSeeThroughABom:
+    """The fourth consumer, asserted on what the dashboard reports.
+
+    `check_ai_bot_access` reads `raw_text` through two of its own line walkers
+    (`_extract_all_agents` and `_extract_disallowed_paths`), both of which test
+    `line.lower().startswith("user-agent:")`. A BOM on the first line defeats
+    both, so the first group in the file is lost.
+
+    Each case asserts the clean file produces the specific code it should
+    (otherwise "the BOM'd set equals the clean set" is satisfied by two sets
+    that are equally wrong) and then that the BOM'd file produces the same set.
+    """
+
+    BASE = "https://example.com"
+
+    @staticmethod
+    def _codes(text: str) -> set[str]:
+        from api.crawler.robots import RobotsData
+        from api.services.ai_readiness import check_ai_bot_access
+
+        parser, delay, sitemaps = _parse_robots(
+            "https://example.com/robots.txt", text
+        )
+        data = RobotsData(parser=parser, crawl_delay=delay,
+                          sitemap_urls=sitemaps, raw_text=text)
+        return {i.code for i in check_ai_bot_access(
+            data, TestTheAiReadinessChecksSeeThroughABom.BASE)}
+
+    @pytest.mark.parametrize(
+        "robots,expected",
+        [
+            ("User-agent: *\nDisallow: /\n", "AI_BOT_BLANKET_DISALLOW"),
+            ("User-agent: GPTBot\nDisallow: /\n",
+             "AI_BOT_TRAINING_DISALLOWED"),
+        ],
+        ids=["blanket-disallow", "gptbot-training-block"],
+    )
+    def test_a_bom_does_not_change_what_the_dashboard_reports(
+        self, robots, expected
+    ):
+        clean = self._codes(robots)
+        assert expected in clean, (
+            f"the clean fixture does not produce {expected}, so comparing it "
+            f"with the BOM'd one proves nothing. Got {sorted(clean)}"
+        )
+        bommed = self._codes(BOM + robots)
+        assert bommed == clean, (
+            f"a BOM changed the reported AI-bot state.\n"
+            f"  clean:  {sorted(clean)}\n"
+            f"  BOM'd:  {sorted(bommed)}"
+        )
+
+    def test_the_directives_are_seen_at_all(self):
+        """The narrow fact underneath both cases above.
+
+        Before the fix this returned an empty set for the BOM'd file, which is
+        why AI_BOT_NO_AI_DIRECTIVES appeared: the agent was never extracted.
+        """
+        from api.crawler.robots import RobotsData
+        from api.services.ai_readiness import _extract_all_agents
+
+        text = BOM + "User-agent: GPTBot\nDisallow: /\n"
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=text)
+        assert _extract_all_agents(data) == {"gptbot"}, (
+            "the first User-agent line was not recognised behind a BOM"
+        )
+
+
+class TestTheThreeParsersDisagreeAboutBlankLines:
+    """A pinned inconsistency, not a passing grade.
+
+    `functional-specification` 4.46 defended ending a group on a blank line as
+    "the conservative reading" of the 1994 convention. 4.47's measurement
+    showed it is also inconsistent with the `RobotFileParser` built two lines
+    away in the same function, and with the third robots.txt parser in
+    `api/services/ai_readiness.py`. One file's `Disallow` is honoured across a
+    blank line while its `Crawl-delay` is discarded because of one.
+
+    This test exists so both documents' claim is checked rather than asserted,
+    and so that aligning the parsers -- which is a behaviour decision carried
+    in `TODO.md`, not a bug fix -- turns a test red and gets made on purpose.
+    """
+
+    FIXTURE = (
+        "User-agent: GPTBot\n"
+        "Disallow: /a\n"
+        "\n"
+        "Disallow: /b\n"
+        "Crawl-delay: 7\n"
+    )
+
+    def test_robotfileparser_honours_the_rule_after_the_blank_line(self):
+        parser, _, _ = _parse(self.FIXTURE)
+        assert not parser.can_fetch("GPTBot", "https://example.com/b"), (
+            "RobotFileParser no longer continues the group across a blank "
+            "line; 4.46 and 4.47 describe the old behaviour"
+        )
+
+    def test_the_manual_pass_discards_the_delay_after_the_blank_line(self):
+        _, delay, _ = _parse(self.FIXTURE)
+        assert delay is None, (
+            f"the manual Crawl-delay pass now reads {delay} across a blank "
+            f"line. If the parsers were deliberately aligned, update 4.46, "
+            f"4.47 and the TODO item -- this test is the reminder."
+        )
+
+    def test_the_ai_readiness_walker_also_honours_it(self):
+        from api.crawler.robots import RobotsData
+        from api.services.ai_readiness import _extract_disallowed_paths
+
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=self.FIXTURE)
+        assert _extract_disallowed_paths(data) == {"gptbot": ["/a", "/b"]}, (
+            "the third parser's blank-line handling changed; it is the second "
+            "of the two that disagree with the manual pass"
+        )
+
+    def test_the_disagreement_is_what_is_being_pinned(self):
+        """Stated as one assertion, so the point cannot be read off by halves."""
+        from api.crawler.robots import RobotsData
+        from api.services.ai_readiness import _extract_disallowed_paths
+
+        parser, delay, _ = _parse(self.FIXTURE)
+        data = RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=self.FIXTURE)
+        rule_survives = not parser.can_fetch("GPTBot", "https://example.com/b")
+        walker_agrees = "/b" in _extract_disallowed_paths(data)["gptbot"]
+        delay_dropped = delay is None
+        assert rule_survives and walker_agrees and delay_dropped, (
+            f"the three-way divergence 4.47 records has changed: "
+            f"rule_survives={rule_survives}, walker_agrees={walker_agrees}, "
+            f"delay_dropped={delay_dropped}"
+        )

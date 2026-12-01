@@ -2044,7 +2044,7 @@ rewrote only the description, leaving the raw hrefs in `extra`. Harmless while
 nothing rendered them — the moment `evidence` did, the UI would have shown the
 very anchors the user exempted. It now filters `extra` and recomputes the
 evidence for the issues it modifies.
-→ `tests/test_issue_evidence.py` (51 tests), `frontend`:
+→ `tests/test_issue_evidence.py` (61 tests), `frontend`:
 `CategoryPanelFocus.test.jsx`.
 
 **Existing crawls:** the renderer works on stored data immediately; the three
@@ -3688,8 +3688,24 @@ crawl and the suite cannot go green with a field an exit path has forgotten.
 Measured in the working tree of the commit that carries this paragraph:
 adding a 24th field and classifying it fails **14 of the 26 cases pytest
 collects** from the file, where the same mutation against the single-site guard
-fails 11; the three newly-caught ones are the early-abort path the first fix
-could not reach. An earlier revision gave this as "14 of the file's 22 tests,
+fails 11. The fourth gate (F8) corrected the sentence that followed: "the
+three newly-caught ones" is a net figure, and stating it as a set of three
+tests made it sound like a subset relation it is not. The real set difference,
+re-derived by diffing the failing test IDs under both variants:
+
+- **Four tests** are newly caught, all on the early-abort path the first fix
+  could not reach: `TestACrawlThatNeverStartedSaysSo`'s three cases plus
+  `TestTheHarnessReallyReachesEachPath::`
+  `test_the_early_abort_path_returns_without_crawling`.
+- **One test** fails under the single-site variant and not under the
+  both-sites one:
+  `TestEveryConstructionSiteIsGuarded::test_every_site_routes_through_the_completeness_guard`,
+  which is doing its job — it exists to fail when a construction site bypasses
+  the guard, so a variant where one does is exactly when it should.
+
+So 14 = 11 + 4 - 1, and "three" is the arithmetic rather than a list of tests.
+The numbers were right and the sentence around them implied the wrong set,
+which is the same failure the third gate found six times. An earlier revision gave this as "14 of the file's 22 tests,
 where the single-site guard failed 10". The 14 was right, but 22 was the count
 at a later commit than the one the sentence named — at `49b3d84` the file held
 21 — and the 10 was measured against a different test count again. Found by the
@@ -3787,9 +3803,13 @@ reproducible:
   they occur, including inside a nested definition, because a closure reading a
   name is a real dependency. That last clause is live for seam A, where both
   `_in_scope` and `_finish` sit below the cut, and all but inert for seam B,
-  where both sit above it (`_finish` spans 1079–1131 and straddles the cut by
-  four lines). An earlier revision carried the clause without saying so, which
-  made it read as load-bearing for both.
+  where `_in_scope` (991–992) sits above the cut and `_finish` (1079–1131)
+  begins above it and overruns it by four lines. Calling both "above" the cut
+  was a contradiction two sentences later, caught by the fourth gate (F6):
+  `_finish` straddles. The clause is still all but inert for seam B, because
+  the four lines below the cut contain no read that is not also made above it.
+  An earlier revision carried the clause without saying so at all, which made
+  it read as load-bearing for both seams.
 - **Read by `_finish`** counts reads anywhere in `_finish`'s body, independent
   of the cut, which is why that column means the same thing for both seams.
 - A crossing name is **handover-safe** when nothing below the region writes it:
@@ -3804,9 +3824,26 @@ and 28 crossing, and 10, 11 and 12 read by `_finish`, depending on where the
 boundary falls by a statement or two and on whether comprehension targets
 count. A previous revision claimed the "twelve" was stable under every
 combination tried; under the rule above it is **10**, so that stability claim
-was wrong and is withdrawn. `images_measured` and `images_measurable` are bound
-below this cut and are counted only when the region is drawn to include the
-image-budget initialisation.
+was wrong and is withdrawn.
+
+The fourth gate (F3) corrected the explanation that followed it. An earlier
+revision said `images_measured` and `images_measurable` are "bound below this
+cut", which is wrong in both directions: they are bound at 1073–1074 and read
+at 1116–1117, so both the binding and the read sit *inside* the published
+959–1127 region and neither name crosses it at all. Measured with the script,
+varying only the region's end:
+
+| Region | Crossing | of which `images_measur*` |
+|---|---|---|
+| 959–1073 | 24 | `images_measured` |
+| 959–1074 | 25 | both |
+| 959–1115 | 28 | both |
+| 959–1116 | 27 | `images_measurable` |
+| 959–1127 (published) | 26 | neither |
+
+So the pair crosses only for a region ending between 1074 and 1115, and that
+band is where the historical "28 crossing" figure came from. The published cut
+is past the read, which is why the count settles at 26.
 
 **The handover-safe column is what actually decided it, and it is not close.**
 Of seam A's 14 crossing values, 10 are never written below the cut, so a record
@@ -3861,10 +3898,15 @@ had just finished removing. The extraction's one likely failure mode is
 dropping a disclosure field, and that is P2/P9 — the defect class this phase
 exists to close.
 
-The cost curve across the whole region rises monotonically: there is no cut
-point that is naturally cheap. Seam A is worth its 14 crossing values because
-10 of them are finished at the boundary; seam B is not worth its 26 because
-only 3 are.
+Across the whole region there is no cut point that is naturally cheap. An
+earlier revision asserted a monotonically rising "cost curve", which the fourth
+gate rejected (F6) as naming a quantity this section never defines and never
+measured — the script reports four counts per cut, not a cost. What is measured
+is the table above: the crossing count moves between 24 and 28 as the boundary
+moves by fifty lines, and the handover-safe share never approaches seam A's.
+Seam A is worth its 14 crossing values because 10 of them are finished at the
+boundary; seam B is not worth its 26 because only 3 are. That is the whole
+argument, and it rests on the two ratios rather than on a curve.
 
 **Two corrections to the spec's reasoning, recorded because they were wrong in
 print.** The spec expected seam A to let the early-abort path report what
@@ -3984,7 +4026,6 @@ while that state is set. So this ordinary file lost its delay:
 ```
 User-agent: *
 Disallow: /wp-admin/
-
 # Please crawl gently
 Crawl-delay: 10
 ```
@@ -3992,6 +4033,39 @@ Crawl-delay: 10
 A comment is not a record separator: only a `User-agent` line starts a new
 group, in both the original robots.txt convention and Google's current
 specification. The fix skips comments without touching the group state.
+
+**The example above had a blank line in it until the fourth gate (F4).** With
+one, it still parses to `crawl_delay=None` after this fix, because a blank line
+*is* treated as a separator and that is deliberately unchanged — so the file
+printed as the demonstration of the fix did not demonstrate it. Measured
+2026-11-30: as printed, `None`; with the blank line removed, `10.0`.
+
+That is worth stating rather than quietly correcting, because it is the real
+remaining limitation and the shape a site owner is most likely to write:
+
+```
+User-agent: *
+Disallow: /wp-admin/
+
+# Please crawl gently
+Crawl-delay: 10
+```
+
+This file's delay is still not read. The group ended at the blank line, so
+`Crawl-delay: 10` belongs to no agent. Under the 1994 convention that is
+correct and under Google's current specification it is not;
+`test_a_blank_line_still_ends_the_group` pins the current reading so that
+changing it is a decision somebody makes on purpose.
+
+What §4.46 did not say, and §4.47's measurement showed, is that the decision is
+not merely conservative — it is inconsistent with the parser beside it.
+Measured 2026-11-30 on `User-agent: GPTBot / Disallow: /a / <blank> /
+Disallow: /b / Crawl-delay: 7`: `RobotFileParser` blocks `/b` for GPTBot, so
+the Disallow survives the blank line, while the manual pass in the same
+function discards the Crawl-delay because of it. One file, two readings, one
+politeness contract honoured and one dropped. Changing it is still a behaviour
+decision and still out of scope for a gate finding, but it is carried in
+`TODO.md` as an inconsistency rather than as a convention choice.
 
 **The blank-line case is deliberately unchanged.** The 1994 convention
 separated records with blank lines, and treating one as a separator is the
@@ -4008,11 +4082,19 @@ zero-width no-break space the author put there on purpose, so
 corrupt a rule. That is the acceptance criterion the mutation gate exists for,
 and it is the shape a careless fix would take.
 
-**The third site.** `api/routers/crawl.py`, the single-page rescan path,
-filters the same text with its own copy of the display rule and also had no BOM
-strip, so a BOM'd comment was shown there as one of the site's directives. It
-now strips first. With `_preflight` (§4.45) and `_parse_robots`, that is all
-three places this rule is applied — P5, fix the class rather than the instance.
+**The third site — and the claim that there were only three, which was
+false.** `api/routers/crawl.py`, the single-page rescan path, filters the same
+text with its own copy of the display rule and also had no BOM strip, so a
+BOM'd comment was shown there as one of the site's directives. This revision
+fixed it and then said that with `_preflight` (§4.45) and `_parse_robots`, "that
+is all three places this rule is applied — P5, fix the class rather than the
+instance".
+
+There was a fourth. `api/services/ai_readiness.py` reads the same
+`RobotsData.raw_text` through two line walkers of its own and kept parsing it
+unstripped, so a BOM'd robots.txt still disarmed every AI-bot check. The fourth
+Phase 9 QA gate found it. §4.47 records the defect, why enumerating consumers
+by hand failed twice in a row, and the invariant that replaced the enumeration.
 
 An earlier revision of the micro-spec for this work claimed the rescan filter
 also lacked `.strip()`, so an indented comment would leak there too. That was
@@ -4023,7 +4105,7 @@ it survived into an approved spec. It is recorded because the pattern matters
 more than the detail: a sibling defect inferred from a family resemblance still
 has to be measured before it is written down.
 
-**Tests.** `tests/test_robots_bom_and_groups.py` (15 tests). Criteria 1–3
+**Tests.** `tests/test_robots_bom_and_groups.py` (15 tests) at that revision. Criteria 1–3
 assert the BOM'd file blocks the same paths, keeps the same delay and yields
 the same sitemaps as the byte-identical clean file, with the clean fixture
 asserted to block something first — otherwise "same blocked set" is satisfied
@@ -4054,6 +4136,130 @@ pointer — so the three were left in that form and the class is recorded in
 `TODO.md` rather than changed here. The two citations in this batch that were
 live pointers were repointed at this section.
 
+
+### 4.47 The BOM rule belongs to the type, not to each reader (2026-11-30)
+
+§4.45 fixed a BOM defect in a display filter. §4.46 fixed the same root cause
+in the robots.txt parser and in a second display filter, and stated that those
+three were every place the rule applied. The fourth Phase 9 QA gate found a
+fourth, and that is the finding worth recording — not the one-line fix, but
+that two consecutive rounds of counting consumers by reading the code got the
+count wrong in the same direction.
+
+**The defect.** `api/services/ai_readiness.py` reads `RobotsData.raw_text`
+through two walkers of its own, `_extract_all_agents` (line 109) and
+`_extract_disallowed_paths` (line 130). Both test
+`line.lower().startswith("user-agent:")` after `.strip()`, which does not
+remove `U+FEFF`, so a BOM on the first line loses the file's first group.
+`fetch_robots` stored `response.text` unmodified and `_parse_robots` stripped
+only its own local copy, so nothing upstream protected this reader. Measured
+2026-11-30 with `check_ai_bot_access`:
+
+| robots.txt | reported |
+|---|---|
+| `User-agent: *`, `Disallow: /` | `AI_BOT_BLANKET_DISALLOW` |
+| byte-identical, with a leading BOM | `AI_BOT_NO_AI_DIRECTIVES`, `AI_BOT_TABLE_STALE` |
+| `User-agent: GPTBot`, `Disallow: /` | `AI_BOT_TRAINING_DISALLOWED` |
+| byte-identical, with a leading BOM | `AI_BOT_NO_AI_DIRECTIVES`, `AI_BOT_TABLE_STALE` |
+
+Both directions are wrong on the dashboard at once. The site's actual state —
+every AI bot disallowed — disappears, and in its place the reader is told the
+site publishes no AI directives at all: the most severe state reported as the
+most benign. The extra `AI_BOT_TABLE_STALE` is a second-order effect rather
+than a BOM symptom: `check_ai_bot_access` returns early on a blanket disallow,
+so losing that branch lets the roster-freshness check downstream run and append
+its own warning. The gate reported the first row; the spurious second code was
+found while reproducing it.
+
+**Why the enumeration failed twice.** Each round fixed the consumers it could
+see and then asserted completeness from that reading. `api/services/` was not
+where anyone was looking for a robots.txt parser, and `ai_readiness.py` is the
+third independent implementation of one in this repo (after `RobotFileParser`
+and `_parse_robots`'s manual second pass) — P13, one rule with several
+implementations, which is also what made the BOM defect reachable four
+different ways.
+
+**The fix is to stop enumerating.** `RobotsData.__init__` now removes a leading
+BOM, so `raw_text` is BOM-free for every reader by construction, present and
+future, and the class docstring states that as the field's contract. The two
+consumer-level strips added in §4.45 and §4.46 are removed: they could no
+longer fire, and a strip that cannot fire says stripping is the reader's job,
+which is precisely the belief that let the fourth consumer survive.
+`_parse_robots` keeps its own strip, because it is reachable directly with
+arbitrary text and so inherits nothing.
+
+**`removeprefix`, not `lstrip`.** Both strips changed primitive. `lstrip` takes
+a character *set*, so it removes a run of BOMs — a second `U+FEFF` is content,
+by the same argument that protects an interior one — and it admits the typo
+`lstrip("\ufeffU")`, which eats the `U` of `User-agent` and which §4.46
+recorded as mutation M5 only because a test caught it. `removeprefix` takes a
+string, so neither failure is expressible. A mutation that a primitive makes
+impossible is worth more than a mutation a test catches.
+
+**Tests.** `tests/test_robots_bom_and_groups.py`, three new classes (31 tests). `TestTheAiReadinessChecksSeeThroughABom` asserts the clean fixture
+produces the specific expected code before comparing it with the BOM'd one, so
+"the two agree" cannot be satisfied by two equally wrong sets.
+`TestTheBomRuleLivesInOnePlace` covers the constructor contract (one BOM, not a
+run; an interior `U+FEFF` kept; `None` stays `None`), the same thing end to end
+through `fetch_robots`, and two guards against the failure that caused this
+section:
+
+- `test_the_consumer_list_is_complete` walks `api/` by AST for reads of
+  `.raw_text` and compares the set of modules against a recorded list, so a
+  fifth consumer cannot appear without a red test naming it. Enumerating by
+  hand failed twice; this enumerates mechanically.
+- `test_no_consumer_re_implements_the_strip` fails if any consumer mentions
+  `raw_text` and `ufeff` on the same line — one rule, one place.
+
+A third class fix came out of F5. The gate found this section's sibling §4.45
+claiming a test count that had drifted, which is R5 a second time, so every
+`(N tests)` claim in this document is now checked by
+`tests/test_spec_test_counts_are_real.py` (11 tests) against what pytest
+collects. Measuring all seven found three more already wrong in sections this
+batch never touched: `test_issue_evidence.py` published as 51 and holding 61,
+`test_web_vitals.py` as 46 holding 43, and `test_wp_audit.py` as 27 holding 43.
+All are corrected above. A claim about an earlier revision stays allowed and
+must say "at that revision", which is the only exemption and is itself
+asserted.
+
+Recorded consumers at this revision: `api/crawler/engine.py`,
+`api/crawler/robots.py`, `api/routers/crawl.py`, `api/routers/utility.py`,
+`api/services/ai_readiness.py`.
+
+A third class, pinned: `TestTheThreeParsersDisagreeAboutBlankLines` records
+that the three robots.txt parsers do not agree, which §4.46 implied they did.
+
+**Mutations, measured 2026-11-30 and re-runnable.** These four are the only
+claims in this section no test can check, because checking them means breaking
+the code deliberately, so they are produced by a committed script —
+`./venv/bin/python tests/tools/mutate_robots_bom.py` — which compares what it
+measures against the figures below and restores the file byte-identical.
+
+| Mutation | Tests red |
+|---|---|
+| The `__init__` invariant removed, `_parse_robots` left intact | 8 |
+| `lstrip` instead of `removeprefix`, both sites | 2 |
+| `lstrip("\ufeffU")`, the typo that eats the `U` of `User-agent` | 18 |
+| `strip()`, the wrong primitive entirely | 11 |
+
+The first is the one that matters: removing the invariant while leaving the
+parser's own strip in place is exactly the state §4.46 shipped, and it now
+fails eight tests instead of none. The second is small because only two tests
+distinguish a run of BOMs from one, which is the whole behavioural difference
+between the two primitives.
+
+The script builds the six-character text `\ufeff` from `chr(92)` rather than
+writing it, because passing it through a shell heredoc or argument can yield
+the single character `U+FEFF` instead — in which case every pattern matches
+nothing, the suite comes back green, and the result reads like a test gap that
+does not exist. That happened twice while these figures were first measured,
+and is the third time this session that the same conversion caused a false
+reading (see `LEARNINGS.md`, harness note).
+
+**Not resolved here.** `ai_readiness.py` still parses robots.txt itself rather
+than using the parsed `RobotsData`, so a fifth divergence between the three
+implementations remains possible — this fix removes one shared input defect,
+not the duplication that let it reach four places. Carried in `TODO.md`.
 
 ## 5. Fix capabilities
 
@@ -4665,7 +4871,7 @@ from the documented contracts, not recorded** — no key was available and the
 shared keyless PSI pool returned 429. The parsers degrade to "not measured" on an
 unrecognised shape, and `TestLiveApiContract` runs against the real API as soon as
 `TT_PSI_API_KEY` is set. See `tests/fixtures/web_vitals/README.md`.
-→ `tests/test_web_vitals.py` (46 tests).
+→ `tests/test_web_vitals.py` (43 tests).
 
 ### 7.5 Site prevalence and Site Hygiene (E4, 2026-08-29)
 
@@ -4960,7 +5166,7 @@ taken a backup" needs Duplicator's own tables; there is no generic REST surface
 for plugin-internal state, and a bespoke probe per plugin is open-ended. The
 report lists what it did **not** inspect, and the E7 "CMS and plugin
 configuration not checked" caveat flips to a precise statement of that boundary
-once the audit has run. → `tests/test_wp_audit.py` (27 tests).
+once the audit has run. → `tests/test_wp_audit.py` (43 tests).
 
 ### 7.7 Scope, Method and Caveats (E7, 2026-08-29)
 

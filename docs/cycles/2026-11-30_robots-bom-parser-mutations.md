@@ -49,3 +49,41 @@ the current behaviour instead, and will fail when somebody adopts the modern
 reading — deliberately, with a micro-spec, which is the point of pinning it.
 The rescan path's truncation to ten rules is untouched and still undisclosed;
 it is a product decision carried in `TODO.md`.
+
+---
+
+## Gate 4: the fourth consumer (M6-M9)
+
+The fourth QA gate found the fix above incomplete. `api/services/ai_readiness.py`
+read `RobotsData.raw_text` without stripping, so the BOM defect was still live
+on the AI-readiness path, and both the code comment ("the third and last site")
+and functional-specification 4.46 ("all three places this rule is applied")
+were false. The invariant moved to `RobotsData.__init__`; the two
+consumer-level strips were deleted; both remaining strips changed from `lstrip`
+to `removeprefix`. Full account: functional-specification 4.47.
+
+Re-run these with `./venv/bin/python tests/tools/mutate_robots_bom.py`, which
+checks its own output against this table and restores the file byte-identical.
+
+| # | Mutation | Tests red | What it proves |
+|---|---|---|---|
+| M6 | `__init__` invariant removed, `_parse_robots` strip left in place | 8 | This is precisely the state M1-M5 shipped as complete. Eight tests now refuse it, where before none existed to. |
+| M7 | `lstrip("\ufeff")` instead of `removeprefix("\ufeff")` | 2 | A character set removes a *run*; a second `U+FEFF` is content. Small count because only two tests turn on that distinction, which is the entire behavioural difference. |
+| M8 | `lstrip("\ufeffU")` -- the typo that eats `User-agent`'s `U` | 18 | The failure M5 recorded as caught-by-test is now unexpressible in the shipped primitive; measured here against the old one to show the test net still holds if someone reverts it. |
+| M9 | `strip()` instead -- the wrong primitive entirely | 11 | `.strip()` is what every one of these four consumers already called, and it does nothing to a BOM. This is the original defect, re-injected. |
+
+### A harness failure that invalidated the first two attempts
+
+The first run of M6-M8 reported `31 passed` for every mutation. The mutations
+had matched nothing: writing the six characters `\ufeff` through a shell
+heredoc or a command-line argument yielded the single character `U+FEFF`, so
+each pattern searched for text the file does not contain. `assert count >= 1`
+caught two of them loudly; one ran as a silent no-op and reported a green
+suite, which is indistinguishable from "no test covers this".
+
+This is the third time in one session that this conversion produced a false
+reading. The rule now applied: **a mutation that matches nothing must fail
+loudly, and the pattern must not be written in a form a shell can
+reinterpret.** `tests/tools/mutate_robots_bom.py` builds the escape from
+`chr(92)` and asserts each pattern is present before mutating.
+

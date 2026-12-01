@@ -615,16 +615,16 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
     _robots_found = robots_data is not None and robots_data.raw_text is not None
     _robots_rules: list[str] = []
     if _robots_found and robots_data and robots_data.raw_text:
-        # Strip a leading UTF-8 BOM before anything inspects the first line.
-        # `"\ufeff".strip()` does NOT remove it (U+FEFF is a format character,
-        # not whitespace), so a BOM'd "# comment" does not start with "#" and
-        # would be shown to the reader as one of the site's own directives --
-        # the exact untrue statement this filter exists to prevent. The
-        # llms.txt check below already does this, for the same reason and with
-        # the same note about generators emitting one. Found by the second
-        # Phase 9 QA gate (D4).
-        raw_text = robots_data.raw_text.lstrip("\ufeff")
-        for line in raw_text.splitlines():
+        # No BOM strip here. `RobotsData.raw_text` is guaranteed BOM-free by
+        # `RobotsData.__init__`, which is where the rule lives now; a strip
+        # here could never fire, and leaving one would say the opposite -- that
+        # stripping is each consumer's job, which is exactly the belief that
+        # let a fourth consumer go unfixed for two rounds. The defect this
+        # filter had (a BOM'd comment shown as one of the site's directives,
+        # found by the second Phase 9 gate, D4) is still covered: the tests for
+        # it assert the output, not the location of the strip, and they pass
+        # unchanged.
+        for line in robots_data.raw_text.splitlines():
             stripped = line.strip()
             if stripped and not stripped.startswith("#"):
                 _robots_rules.append(stripped)

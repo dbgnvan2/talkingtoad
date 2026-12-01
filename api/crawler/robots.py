@@ -29,7 +29,9 @@ class RobotsData:
         allowed (bool | None): None when robots.txt was unreachable (allow all).
         crawl_delay (float | None): Crawl-delay value in seconds, if present.
         sitemap_urls (list[str]): Sitemap URLs declared via ``Sitemap:`` directives.
-        raw_text (str | None): The raw robots.txt body, for debugging.
+        raw_text (str | None): The robots.txt body with any leading UTF-8 BOM
+            removed. Guaranteed by ``__init__``, so no consumer needs to strip
+            one, and a new consumer cannot forget to -- see the note there.
     """
 
     def __init__(
@@ -42,7 +44,29 @@ class RobotsData:
         self._parser = parser
         self.crawl_delay = crawl_delay
         self.sitemap_urls: list[str] = sitemap_urls
-        self.raw_text = raw_text
+        # Strip a leading UTF-8 BOM here, at the one place a RobotsData is
+        # built, rather than in each place `raw_text` is read.
+        #
+        # `U+FEFF` is a format character, not whitespace, so `.strip()` leaves
+        # it on the first line and every `startswith("#")` or
+        # `startswith("user-agent:")` test against that line fails. Four
+        # separate consumers read this field, and the fix was first applied to
+        # three of them one at a time -- while `api/services/ai_readiness.py`
+        # kept parsing the unstripped text, so a BOM'd `User-agent: * /
+        # Disallow: /` lost AI_BOT_BLANKET_DISALLOW and gained a spurious
+        # AI_BOT_TABLE_STALE. Fixing consumers one by one is what let the
+        # fourth survive two rounds of "that is the last site", so the
+        # invariant belongs to the type: hold it here and the question
+        # "did I get every consumer?" stops being a question.
+        # (P5 -- fix the class, not the instance. Found by the Phase 9 gate 4.)
+        # `removeprefix`, not `lstrip`: `lstrip` takes a character SET, so it
+        # removes a run of BOMs (a second `U+FEFF` is content, like an interior
+        # one) and a typo in the set -- `lstrip("\ufeffU")` -- would silently
+        # eat the `U` of `User-agent`. `removeprefix` takes a string, so
+        # neither failure is expressible.
+        self.raw_text = (
+            raw_text.removeprefix("\ufeff") if raw_text is not None else None
+        )
 
     def is_allowed(self, url: str) -> bool:
         """Return True if the crawler is allowed to fetch *url*.
@@ -135,16 +159,23 @@ def _parse_robots(
     # Crawl-delay while reporting that robots.txt was checked. A BOM is legal
     # in robots.txt and some generators emit one.
     #
-    # Stripped once, at the start of the document, NOT per line: a BOM is only
-    # a BOM as the first bytes of a file. A `U+FEFF` anywhere else is a
-    # zero-width no-break space the site author put there deliberately, and
-    # `text.replace("\ufeff", "")` would silently corrupt it.
+    # Removed once, at the start of the document, NOT per line and NOT a
+    # run: a BOM is only a BOM as the first bytes of a file. A `U+FEFF`
+    # anywhere else -- including a second one at the front -- is a zero-width
+    # no-break space the site author put there deliberately, and
+    # `text.replace("\ufeff", "")` would silently corrupt it. Hence
+    # `removeprefix` rather than `lstrip`, whose character set both eats a run
+    # and invites `lstrip("\ufeffU")`.
     #
-    # The same rule was already applied to llms.txt in `engine.py` and to the
-    # robots display filter (functional-specification 4.45); this is the third
-    # and last site (P5 -- fix the class, not the instance).
-    # Spec: docs/pending/2026-11-30_robots-bom-parser.md
-    text = text.lstrip("\ufeff")
+    # This strip is here because `_parse_robots` is reachable directly with
+    # arbitrary text and so cannot inherit the invariant that
+    # `RobotsData.__init__` holds for `raw_text`. It is NOT "the last site":
+    # the version of this comment that said so was wrong, and the fourth Phase
+    # 9 gate found a fourth consumer still parsing unstripped text. Counting
+    # sites by hand is what failed; the rule now belongs to the type. See
+    # `RobotsData.__init__` and functional-specification 4.47.
+    # Spec: docs/pending/2026-11-30_robots-bom-parser.md, amended by 4.47
+    text = text.removeprefix("\ufeff")
 
     parser = RobotFileParser(robots_url)
     parser.parse(text.splitlines())

@@ -53,13 +53,19 @@ def _section(text: str) -> tuple[int, str]:
     return int(hdr.group(1)), body
 
 
-# Any Markdown list marker, so an item written as `* [ ]`, `+ [ ]` or
-# `1. [ ]` counts. Up to three leading spaces is still a top-level list item
+# Any Markdown list marker, so an item written as `* [ ]`, `+ [ ]`, `1. [ ]`
+# or `1) [ ]` counts. Up to three leading spaces is still a top-level list item
 # in Markdown. The ordered form matters: the first version of this file matched
 # `[-*+]` only, so rewriting the section as a numbered list made every item
 # invisible and the count test passed against a header of any number at all --
 # the one thing it exists to prevent. Found by the third Phase 9 QA gate (R3).
-_MARKER = r"(?:[-*+]|\d+\.)"
+#
+# `\d+\)` was added by the fourth gate (F7). CommonMark accepts both `.` and
+# `)` as the ordered-list delimiter, so the comment above claimed "any Markdown
+# list marker" while matching three of the four. The same blindness as R3, one
+# delimiter over -- which is why the parametrized list below now enumerates the
+# forms instead of sampling them.
+_MARKER = r"(?:[-*+]|\d+[.)])"
 _ITEM = re.compile(rf"^\s{{0,3}}{_MARKER} \[[ x]\] (.+)$", re.M)
 _BULLET = re.compile(rf"^\s{{0,3}}{_MARKER} (.+)$", re.M)
 
@@ -85,7 +91,10 @@ class TestTheItemWalkSeesEveryListForm:
     """
 
     @pytest.mark.parametrize(
-        "marker", ["-", "*", "+", "1.", "17."], ids=["dash", "star", "plus", "one", "seventeen"]
+        "marker",
+        ["-", "*", "+", "1.", "17.", "1)", "17)"],
+        ids=["dash", "star", "plus", "one-dot", "seventeen-dot",
+             "one-paren", "seventeen-paren"],
     )
     def test_a_checkbox_item_is_counted_whatever_its_marker(self, marker):
         body = f"\n{marker} [ ] **a thing** -- deferred\n"

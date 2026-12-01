@@ -17,8 +17,10 @@ count is a claim with a date (LEARNINGS.md, P6).
 
 Adversarial note: a test that merely re-ran the script and compared it to
 itself would pass with any table at all, so the table is parsed from the real
-document and every published integer is compared. The parse itself is
-asserted non-empty first, because "no row disagrees" is also true of no rows.
+document and every published integer is compared -- the four counts and, since
+the fourth gate found them unchecked (F2), the two line numbers in the Region
+column. The parse itself is asserted non-empty first, because "no row
+disagrees" is also true of no rows.
 """
 from __future__ import annotations
 
@@ -39,8 +41,15 @@ from tests.tools.measure_seams import (
 SPEC = Path(__file__).resolve().parent.parent / "docs" / "functional-specification.md"
 
 # `| A — preflight and discovery | 631–831, ... | 14 | 8 | 4 | **10** |`
+#
+# The Region column is CAPTURED, not skipped. The fourth Phase 9 gate (F2)
+# changed the published ranges to 600-999 and 900-1200 and this file still
+# reported 5 passed, because `[^|]*` swallowed the column -- so the docstring's
+# "every published integer is compared" was false for exactly the two integers
+# whose mispairing caused the error this test was written for.
 _ROW = re.compile(
-    r"^\|\s*(?P<seam>A|B)\s*[—-]\s*[^|]*\|[^|]*\|"
+    r"^\|\s*(?P<seam>A|B)\s*[—-]\s*[^|]*\|"
+    r"(?P<region>[^|]*)\|"
     r"\s*(?P<crossing>\d+)\s*\|"
     r"\s*\**(?P<finish>\d+)\**\s*\|"
     r"\s*\**(?P<written>\d+)\**\s*\|"
@@ -48,12 +57,29 @@ _ROW = re.compile(
     re.M,
 )
 
+# `631–831, pre-extraction file` -> (631, 831). En dash or hyphen.
+_RANGE = re.compile(r"(\d+)\s*[–-]\s*(\d+)")
+
 _COLUMNS = {
     "crossing": "crossing",
     "finish": "read_by_finish",
     "written": "written_below",
     "safe": "handover_safe",
 }
+
+
+def _published_regions() -> dict[str, tuple[int, int]]:
+    """The (lo, hi) line range each row publishes in its Region column."""
+    out = {}
+    for m in _ROW.finditer(SPEC.read_text()):
+        rng = _RANGE.search(m.group("region"))
+        assert rng, (
+            f"seam {m.group('seam')}'s Region column has no line range in it: "
+            f"{m.group('region')!r}. The range is a published claim and this "
+            f"test exists to check it."
+        )
+        out[m.group("seam")] = (int(rng.group(1)), int(rng.group(2)))
+    return out
 
 
 def _published() -> dict[str, dict[str, int]]:
@@ -155,3 +181,110 @@ class TestTheSeamTableIsTrue:
             f"mostly not; if that has changed, the extraction decision needs "
             f"revisiting rather than the test relaxing."
         )
+
+
+def test_the_published_line_ranges_match_the_script():
+    """The Region column, which until gate 4 nothing checked.
+
+    The error this whole section exists to prevent was a *mispairing*: seam B's
+    pre-extraction range published beside counts measured in the current file.
+    Checking the counts while ignoring the range leaves that exact error
+    possible, which the gate demonstrated by changing both ranges and watching
+    this file still pass.
+    """
+    published = _published_regions()
+    expected = {s[0][0]: (s[2], s[3]) for s in SEAMS}
+    assert published == expected, (
+        f"section 4.44's Region column disagrees with tests/tools/"
+        f"measure_seams.py.\n  published: {published}\n  script:    {expected}\n"
+        f"The counts beside a wrong range describe a region nobody measured."
+    )
+
+
+def test_the_region_check_would_notice_a_changed_range():
+    """Anti-vacuity for the test above: it must not pass on any input.
+
+    Without this, a `_RANGE` that silently matched nothing, or an `expected`
+    built from the published text itself, would make the check above vacuous.
+    """
+    published = _published_regions()
+    assert set(published) == {"A", "B"}, (
+        f"only parsed regions for {sorted(published)}"
+    )
+    for seam, (lo, hi) in published.items():
+        assert lo < hi, f"seam {seam}'s range {lo}-{hi} is not ascending"
+        assert hi - lo > 50, (
+            f"seam {seam}'s range {lo}-{hi} spans {hi - lo} lines, which is too "
+            f"small to be one of these regions -- the parse is probably picking "
+            f"up the wrong numbers"
+        )
+    a_lo, a_hi = published["A"]
+    assert (a_lo, a_hi) != (600, 999), (
+        "these are the values the gate substituted to prove this column was "
+        "unchecked; if they are in the document now, something is wrong"
+    )
+
+
+# `| 959–1115 | 28 | both |` — the sensitivity table added when gate 4 (F3)
+# corrected the claim that `images_measured` is "bound below this cut".
+_SENSITIVITY = re.compile(
+    r"^\|\s*959\s*[–-]\s*(?P<hi>\d+)[^|]*\|"
+    r"\s*(?P<crossing>\d+)\s*\|"
+    r"\s*(?P<which>[^|]*?)\s*\|",
+    re.M,
+)
+
+
+def _sensitivity_rows() -> list[tuple[int, int, str]]:
+    rows = [
+        (int(m.group("hi")), int(m.group("crossing")), m.group("which"))
+        for m in _SENSITIVITY.finditer(SPEC.read_text())
+    ]
+    assert len(rows) >= 5, (
+        f"parsed only {len(rows)} rows of section 4.44's region-sensitivity "
+        f"table; if it was reformatted, update _SENSITIVITY -- a parse that "
+        f"finds nothing makes the check below vacuous"
+    )
+    return rows
+
+
+def test_the_region_sensitivity_table_matches_the_script():
+    """The table that explains F3 is itself measured, not asserted.
+
+    Correcting an unchecked figure by publishing five more unchecked figures
+    would reproduce the defect in the act of fixing it. Each row is re-measured
+    here: the crossing count, and which of the two image counters crosses.
+    """
+    src = _source("tree", "api/crawler/engine.py")
+    for hi, crossing, which in _sensitivity_rows():
+        r = measure(src, 959, hi)
+        assert len(r["crossing"]) == crossing, (
+            f"section 4.44 publishes {crossing} crossing names for region "
+            f"959-{hi}; the script measures {len(r['crossing'])}"
+        )
+        present = {n for n in r["crossing"] if n.startswith("images_measur")}
+        if which == "both":
+            expected = {"images_measured", "images_measurable"}
+        elif which == "neither":
+            expected = set()
+        else:
+            expected = {which.strip("`")}
+        assert present == expected, (
+            f"region 959-{hi}: the table says {which!r} crosses, the script "
+            f"says {sorted(present) or 'neither'}"
+        )
+
+
+def test_the_published_cut_is_the_one_where_neither_counter_crosses():
+    """The point of the table, asserted directly.
+
+    F3's correction rests on this: at the published boundary both the binding
+    and the read of the image counters are inside the region, so neither name
+    crosses. If that stops being true the explanation above it is wrong.
+    """
+    _, (kind, ref), lo, hi = next(s for s in SEAMS if s[0].startswith("B"))
+    r = measure(_source(kind, ref), lo, hi)
+    assert not [n for n in r["crossing"] if n.startswith("images_measur")], (
+        "an image counter now crosses seam B's published cut, so section "
+        "4.44's F3 paragraph no longer describes the code"
+    )
