@@ -3651,8 +3651,8 @@ the images it saw. `images_measured` / `images_measurable` and the job status
 separate the two, and adding a fourth image counter to remove the ambiguity
 would cost more than it buys.
 
-**Tests.** `tests/test_crawl_result_discloses_what_it_measured.py` — 16 tests
-over all three exits. The field list comes from reflection over the dataclass,
+**Tests.** `tests/test_crawl_result_discloses_what_it_measured.py` (26 tests):
+13 over the three exits, 13 over the field list and the completeness guard. The field list comes from reflection over the dataclass,
 not a hand-written list, so a field added later is covered the day it is added
 and must be classified as payload or disclosure before the suite passes. The
 harness asserts each exit was actually reached, because every assertion about a
@@ -4116,11 +4116,18 @@ another agent's `Crawl-delay: 99` leaks into ours. Criterion 6 drives the real
 filter, because a test that copies the loop asserts only that the copy agrees
 with itself.
 
-Five mutations are recorded as caught: removing the strip from `_parse_robots`
-(3 red), restoring the comment-as-separator behaviour (2 red), removing the
-strip from the rescan path (1 red), `replace` instead of `lstrip` (1 red, the
-adversarial criterion), and `lstrip("\ufeffU")` — a plausible typo that eats
-the `U` of `User-agent` (7 red).
+Five mutations were measured as caught **at commit `1784070`**, the revision
+this section describes: removing the strip from `_parse_robots` (3 red),
+restoring the comment-as-separator behaviour (2 red), removing the strip from
+the rescan path (1 red), `replace` instead of `lstrip` (1 red, the adversarial
+criterion), and `lstrip("\ufeffU")` — a plausible typo that eats the `U` of
+`User-agent` (7 red).
+
+Three of those five no longer exist. §4.47 deleted the rescan-path strip and
+replaced `lstrip` with `removeprefix`, so mutations three, four and five cannot
+be written against the current code at all. The table in §4.47 is the one that
+describes the code as it stands; this paragraph is kept because it is the
+evidence for the fix as it was reviewed, not a current measurement.
 
 **Not resolved here.** The rescan path still truncates the rule list to ten
 with nothing saying how many were dropped, so a site with forty directives
@@ -4139,12 +4146,12 @@ live pointers were repointed at this section.
 
 ### 4.47 The BOM rule belongs to the type, not to each reader (2026-11-30)
 
-§4.45 fixed a BOM defect in a display filter. §4.46 fixed the same root cause
-in the robots.txt parser and in a second display filter, and stated that those
-three were every place the rule applied. The fourth Phase 9 QA gate found a
-fourth, and that is the finding worth recording — not the one-line fix, but
-that two consecutive rounds of counting consumers by reading the code got the
-count wrong in the same direction.
+§4.45 and §4.46 stripped a BOM at each place that read `RobotsData.raw_text`,
+and §4.46 stated that those were every such place. The fourth Phase 9 QA gate
+found another. This section records where the invariant now lives and what
+measures it. Why two rounds of counting consumers by hand came up short both
+times is in `docs/cycles/2026-11-30_robots-bom-enumeration.md`, which is a
+cycle record and not part of this specification.
 
 **The defect.** `api/services/ai_readiness.py` reads `RobotsData.raw_text`
 through two walkers of its own, `_extract_all_agents` (line 109) and
@@ -4171,15 +4178,7 @@ so losing that branch lets the roster-freshness check downstream run and append
 its own warning. The gate reported the first row; the spurious second code was
 found while reproducing it.
 
-**Why the enumeration failed twice.** Each round fixed the consumers it could
-see and then asserted completeness from that reading. `api/services/` was not
-where anyone was looking for a robots.txt parser, and `ai_readiness.py` is the
-third independent implementation of one in this repo (after `RobotFileParser`
-and `_parse_robots`'s manual second pass) — P13, one rule with several
-implementations, which is also what made the BOM defect reachable four
-different ways.
-
-**The fix is to stop enumerating.** `RobotsData.__init__` now removes a leading
+**The fix.** `RobotsData.__init__` now removes a leading
 BOM, so `raw_text` is BOM-free for every reader by construction, present and
 future, and the class docstring states that as the field's contract. The two
 consumer-level strips added in §4.45 and §4.46 are removed: they could no
@@ -4196,7 +4195,8 @@ recorded as mutation M5 only because a test caught it. `removeprefix` takes a
 string, so neither failure is expressible. A mutation that a primitive makes
 impossible is worth more than a mutation a test catches.
 
-**Tests.** `tests/test_robots_bom_and_groups.py`, three new classes (31 tests). `TestTheAiReadinessChecksSeeThroughABom` asserts the clean fixture
+**Tests.** `tests/test_robots_bom_and_groups.py` (31 tests), 15 of them in
+three new classes. `TestTheAiReadinessChecksSeeThroughABom` asserts the clean fixture
 produces the specific expected code before comparing it with the BOM'd one, so
 "the two agree" cannot be satisfied by two equally wrong sets.
 `TestTheBomRuleLivesInOnePlace` covers the constructor contract (one BOM, not a
@@ -4204,23 +4204,27 @@ run; an interior `U+FEFF` kept; `None` stays `None`), the same thing end to end
 through `fetch_robots`, and two guards against the failure that caused this
 section:
 
-- `test_the_consumer_list_is_complete` walks `api/` by AST for reads of
-  `.raw_text` and compares the set of modules against a recorded list, so a
-  fifth consumer cannot appear without a red test naming it. Enumerating by
-  hand failed twice; this enumerates mechanically.
+- `test_the_consumer_list_is_complete` walks `api/` by AST for *attribute*
+  reads of `.raw_text` and compares the set of modules against a recorded list,
+  so a fifth consumer written the ordinary way cannot appear without a red test
+  naming it. The walk sees `ast.Attribute` and nothing else, so
+  `getattr(data, "raw_text")`, `vars(data)["raw_text"]` and
+  `data.__dict__["raw_text"]` are invisible to it. Those reads are still
+  BOM-free, because the invariant is held at construction rather than by this
+  list — which is the reason for moving it there. The list is a notification
+  that a new reader exists, not the thing that makes a new reader safe.
 - `test_no_consumer_re_implements_the_strip` fails if any consumer mentions
   `raw_text` and `ufeff` on the same line — one rule, one place.
 
-A third class fix came out of F5. The gate found this section's sibling §4.45
-claiming a test count that had drifted, which is R5 a second time, so every
-`(N tests)` claim in this document is now checked by
-`tests/test_spec_test_counts_are_real.py` (11 tests) against what pytest
-collects. Measuring all seven found three more already wrong in sections this
-batch never touched: `test_issue_evidence.py` published as 51 and holding 61,
-`test_web_vitals.py` as 46 holding 43, and `test_wp_audit.py` as 27 holding 43.
-All are corrected above. A claim about an earlier revision stays allowed and
-must say "at that revision", which is the only exemption and is itself
-asserted.
+**Published test counts are measured.** Every claim in this document of the
+form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
+checked against `pytest --collect-only` by
+`tests/test_spec_test_counts_are_real.py` (12 tests). A claim about an earlier
+revision must say "at that revision"; which claims may do so is recorded in the
+test by `(file, count)` pair, so the marker cannot be moved onto a live claim.
+The rule covers test counts in that form and nothing else: this document also
+publishes "N cases" and "N red" figures that no test reads. What the check
+found already wrong when it was first run is in the cycle record.
 
 Recorded consumers at this revision: `api/crawler/engine.py`,
 `api/crawler/robots.py`, `api/routers/crawl.py`, `api/routers/utility.py`,
@@ -4248,13 +4252,11 @@ fails eight tests instead of none. The second is small because only two tests
 distinguish a run of BOMs from one, which is the whole behavioural difference
 between the two primitives.
 
-The script builds the six-character text `\ufeff` from `chr(92)` rather than
-writing it, because passing it through a shell heredoc or argument can yield
-the single character `U+FEFF` instead — in which case every pattern matches
-nothing, the suite comes back green, and the result reads like a test gap that
-does not exist. That happened twice while these figures were first measured,
-and is the third time this session that the same conversion caused a false
-reading (see `LEARNINGS.md`, harness note).
+The script asserts each pattern is present before mutating it, and builds the
+six-character text `\ufeff` from `chr(92)` rather than writing it. Both are
+defences against a silent no-op reading as a test gap; the failure that
+prompted them is in `LEARNINGS.md` (fix log, 2026-11-30) and the cycle
+record.
 
 **Not resolved here.** `ai_readiness.py` still parses robots.txt itself rather
 than using the parsed `RobotsData`, so a fifth divergence between the three

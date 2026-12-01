@@ -1,26 +1,42 @@
-"""Every "(N tests)" the functional specification publishes is counted.
+"""Every test count the functional specification publishes is counted.
 
 Spec: docs/functional-specification.md (section 4.47 records why this exists)
 
-The specification names a test file and states how many tests it holds in seven
-places. Each is a status claim about an artifact (LEARNINGS.md, P6), and three
-QA gates in a row corrected one of them:
+The specification names a test file and states how many tests it holds in a
+number of places, in two spellings -- `(N tests)` and `-- N tests`. The number
+is deliberately not written here: it changes whenever a claim is added, and an
+unmeasured integer in the file that exists to measure integers is the defect
+this file is named after. Each is a status claim
+about an artifact (LEARNINGS.md, P6), and four QA gates in a row corrected one
+of them:
 
 * the third gate found section 4.45 claiming 8 tests in a file that held 9 (R5);
 * the fourth gate found the same section's four-mutation claim overstated (F4)
-  and this file's own count stale again.
+  and this file's own count stale again;
+* the fifth gate found a claim this test had skipped, because its pattern
+  required the parenthesis and the claim used a dash. It was wrong too: 16
+  published against 26 collected (O4). A parity check that reads one of two
+  spellings reports a clean class it never looked at.
 
 When the parity test for the seam figures was written, the lesson drawn was
 narrow -- pin *those* integers. The count claims were left as prose, and
-measuring all seven while fixing F5 found three more already wrong, in sections
-nobody had touched: `test_issue_evidence.py` published as 51 when it held 61,
+measuring the seven parenthesised ones while fixing F5 found three more already
+wrong, in sections nobody had touched: `test_issue_evidence.py` published as 51 when it held 61,
 `test_web_vitals.py` as 46 when it held 43, and `test_wp_audit.py` as 27 when
 it held 43. None was ever going to be caught by reading.
 
-So the rule is the same one the seam table now follows: a published integer is
-either measured by a test or it is not published. A claim about a count at an
-earlier revision is exempt, and says so in the document with the words "at that
-revision" -- otherwise a historical note could never be written down.
+So the rule is the same one the seam table now follows, scoped to what this
+file can actually measure: a published *test count* is either measured by a
+test or it is not published. It does not extend to the document's other
+integers -- "N cases", "N red", line ranges -- which nothing here reads; saying
+otherwise would be the same overreach as the counts this exists to catch, and
+the gap is carried in TODO.md.
+
+A claim about a count at an earlier revision is exempt and says so in the
+document with the words "at that revision" -- otherwise a historical note could
+never be written down. Which claims may do that is recorded in `_EXEMPT` by
+`(file, count)` pair rather than by file, because exempting a file lets the
+marker be moved onto the live claim about that same file (O2).
 
 This file's own count is one of the claims it checks, which makes it a fixed
 point rather than a paradox: `test_a_published_test_count_matches_the_file` is
@@ -46,13 +62,28 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "docs" / "functional-specification.md"
 
-# ``        `tests/test_offsite.py` (21 tests)``, and the historical form
-# ``(15 tests) at that revision``, which is exempt.
+# Two forms occur in the document:
+#   `tests/test_offsite.py` (21 tests)
+#   `tests/test_crawl_result_discloses_what_it_measured.py` — 16 tests
+# The parenthesis is therefore optional. The first version of this regex
+# required it, and the fifth gate found the em-dash claim it had skipped was
+# wrong (16 published against 26 collected, O4) -- a parity test that covers
+# one of two spellings reports a clean class it never read.
+#
+# The historical form `(15 tests) at that revision` is exempt, and which
+# claims may use it is recorded in _EXEMPT below rather than being a property
+# of the file they name.
 _CLAIM = re.compile(
     r"`tests/(?P<name>[a-z0-9_]+\.py)`[^.`]{0,40}?"
-    r"\((?P<count>\d+) tests?\)"
+    r"\(?(?P<count>\d+) tests?\)?"
     r"(?P<historical> at that revision)?",
 )
+
+# (file, published count) pairs allowed to carry the historical marker. Keyed
+# on the pair, not the file, because the fifth gate pointed out (O2) that
+# exempting a file lets the marker swallow any live claim about it -- including
+# the current one.
+_EXEMPT = {("test_robots_bom_and_groups.py", 15)}
 
 
 def _claims() -> list[tuple[str, int]]:
@@ -62,6 +93,14 @@ def _claims() -> list[tuple[str, int]]:
         for m in _CLAIM.finditer(SPEC.read_text(encoding="utf-8"))
         if not m.group("historical")
     ]
+
+
+def _marked_historical() -> set[tuple[str, int]]:
+    return {
+        (m.group("name"), int(m.group("count")))
+        for m in _CLAIM.finditer(SPEC.read_text(encoding="utf-8"))
+        if m.group("historical")
+    }
 
 
 def _collected(name: str) -> int:
@@ -85,12 +124,21 @@ def test_the_claims_parse():
     family of tests exists to prevent.
     """
     claims = _claims()
-    assert len(claims) >= 6, (
+    assert len(claims) >= 9, (
         f"parsed only {len(claims)} test-count claims out of the functional "
         f"specification; the pattern has stopped matching. Fix _CLAIM rather "
-        f"than letting the checks below pass on an empty list."
+        f"than letting the checks below pass on a short list. The floor was "
+        f"6 against 8 live claims until the fifth gate pointed out (O1) that "
+        f"this left room for the self-claim to vanish while seven others "
+        f"still passed."
     )
     assert all(n.startswith("test_") and c > 0 for n, c in claims), claims
+    assert any(n == Path(__file__).name for n, _ in claims), (
+        f"the specification no longer publishes a count for this file, so the "
+        f"fixed point described in the module docstring is gone and nothing "
+        f"re-measures this file when a claim is added elsewhere. Parsed: "
+        f"{sorted({n for n, _ in claims})}"
+    )
 
 
 def test_every_named_test_file_exists():
@@ -118,15 +166,24 @@ def test_a_historical_claim_is_exempt_only_when_it_says_so():
     by accident.
     """
     text = SPEC.read_text(encoding="utf-8")
-    live = {n for n, _ in _claims()}
-    all_matches = {m.group("name") for m in _CLAIM.finditer(text)}
-    exempt = all_matches - live
-    assert exempt <= {"test_robots_bom_and_groups.py"}, (
-        f"unexpected files carry the historical marker: {sorted(exempt)}. "
-        f"Each one is a published count nothing checks, so each needs a "
-        f"reason in the document."
+    marked = _marked_historical()
+    assert marked == _EXEMPT, (
+        f"the set of claims carrying the historical marker changed.\n"
+        f"  appeared: {sorted(marked - _EXEMPT)}\n"
+        f"  gone:     {sorted(_EXEMPT - marked)}\n"
+        f"Each exempt claim is a published integer nothing measures, so each "
+        f"is recorded here by (file, count) and needs a reason in the "
+        f"document. Keying on the file alone would let the marker be moved "
+        f"onto the live claim about that same file."
     )
     assert "at that revision" in text, (
         "the marker this test governs is not in the document at all, so the "
         "exemption branch above is untested"
+    )
+
+    live = set(_claims())
+    assert not (live & _EXEMPT), (
+        f"a claim is both live and exempt: {sorted(live & _EXEMPT)}. That is "
+        f"the ambiguity O2 described -- the same (file, count) pair appearing "
+        f"twice makes the exemption unverifiable."
     )

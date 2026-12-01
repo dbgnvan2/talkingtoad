@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (22)
+## Adjacent — found while fixing, deliberately not swept in (23)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -419,6 +419,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   coverage check. Left as it is: making the INSERT dynamic touches the store's hottest write
   path and belongs in its own micro-spec, and the silent-drop class is what §4.23 (N1/N2) is
   about — this is the write-side half of it.
+
+<!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
+
+- [ ] **The functional specification's other published integers are unchecked.**
+  `tests/test_spec_test_counts_are_real.py` measures claims of the form
+  `` `tests/<file>.py` ... N tests ``. The same document also publishes "N
+  cases", "N red" mutation counts, and line ranges, none of which any test
+  reads. Three test counts were already wrong when the first check was run, so
+  the base rate for this class of claim is not low. Not swept because
+  extending the check needs a decision per claim form about what the
+  authoritative measurement is — a "N cases" figure has no `--collect-only`
+  equivalent — and that is a task, not a line.
 
 <!-- Adjacent, found while fixing Phase 8 item 2 (2026-11-29) -->
 
