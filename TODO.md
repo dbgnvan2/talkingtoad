@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (34)
+## Adjacent — found while fixing, deliberately not swept in (37)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -745,6 +745,39 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   one. Not done here because adding tooling mid-gate-loop widens the diff the
   gate has to re-read, and the fix is a small module per probe rather than an
   edit.
+
+- [ ] **G18-O1: the output invariant sees only sections a fixture renders.**
+  `TestNoHeadingIsDrawnOutsideChapterTitle` catches a heading however its size
+  was set, which is what four gates were spent getting to, but it can only
+  catch one in a section that actually renders. `_with_blueprints()` closes the
+  section that three gates used to hide chapters in, and
+  `tests/test_report_output_survives_refactor.py` enumerates and attributes the
+  five chapters still unreached by any fixture here. Closing it properly means
+  a fixture per unreached chapter, which is five more fixtures for detail
+  chapters already covered by their own test files. Left because the
+  enumeration is honest about the gap and the marginal gain is small; raised so
+  it is a decision rather than an oversight.
+
+- [ ] **G18-O2: the drawing-route coverage test is a list, not a derivation.**
+  `test_the_observation_points_cover_every_drawing_route` exercises six public
+  fpdf2 routes and proves the observer fires on each. That is stronger than the
+  four-method list `write_html` walked past, because each route is run rather
+  than asserted — but the set of routes is still written down. A route fpdf2
+  adds that bypasses both `_render_styled_text_line` and `text()` would be
+  invisible until someone adds it here. Deriving the set from the library is
+  not obviously possible: there is no attribute that marks a method as drawing
+  text. Recorded as the residual rather than papered over, since the whole
+  point of this round was that enumeration cannot be claimed complete.
+
+- [ ] **G18-N1: gate 18's statement-count note is not accepted, with the
+  measurement.** The gate reported as non-blocking that `generate_excel_report`
+  is "16 `ast.stmt` nodes including the docstring" against a bound of 15.
+  Measured: `len(ast.parse(inspect.getsource(generate_excel_report)).body[0].body)`
+  is **15** — docstring, two assignments, nine builder calls, the buffer
+  assignment, `wb.save()` and the return, which is exactly the enumeration the
+  assertion message gives. The bound is correct and the test is green; nothing
+  was changed. Logged because a gate finding declined without a recorded
+  measurement is indistinguishable from one quietly ignored.
 
 - [ ] **G15-O1: the worksheet count is defended only by a set equality.**
   §4.48 says the golden fixture renders "9 worksheets". `_XLSX_SHEETS` asserts

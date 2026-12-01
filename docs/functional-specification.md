@@ -4437,64 +4437,85 @@ test files exist for the two properties the golden snapshot cannot see:
   rather than a new one -- also passed. Every check up to that point was
   satisfiable by a chapter that avoided it, and answering each with another
   fixture was the wrong shape of answer: a fixture only sees what it renders.
-  `TestEveryChapterGoesThroughChapterTitle` is the property instead.
+  `TestEveryChapterGoesThroughChapterTitle` was the property instead -- and the
+  next three gates were all spent discovering that it was the same mistake one
+  level up, four times over.
 
-  **The first version of that property was the same mistake one level up.**
-  Gate 17 found that it collected integer literals from `set_font` calls while
-  its prose claimed to cover font sizes, so any size passed as a name was
-  invisible at any value: `_gate_pt = 16` drew a chapter with the full suite
-  green, and so did a module-level helper with `size=18` in its signature --
-  which is the shape of `chapter_title` itself. The band test rebuilt the same
-  literal-only set, so `chapter_title`'s own default was never in it and moving
-  it from 18 to 12 left all 235 report tests green. The one number the
-  threshold argument rested on could move with nothing red.
+  **Four rounds of the same error.** Gate 17 found that the class collected
+  integer literals from `set_font` calls while its prose claimed to cover font
+  sizes, so any size passed as a name was invisible at any value: `_gate_pt =
+  16` drew a chapter with the full suite green, and so did a module-level
+  helper with `size=18` in its signature -- the shape of `chapter_title` itself.
+  The band test rebuilt the same literal-only set, so `chapter_title`'s own
+  default was never in it and moving it from 18 to 12 left everything green.
+  The response was a resolver over size *expressions*, failing closed on
+  anything it could not work out. While writing that, two more routes turned up
+  -- `set_font_size()` and the settable `font_size` / `font_size_pt` properties
+  -- and the scan was widened to three. Gate 18 then produced a fourth
+  (`local_context(font_size=...)`), a fifth (`write_html`, which picks 24pt for
+  `<h1>` itself), a size inside a dict that the argument filter dropped, and a
+  heading composed across two sub-threshold statements with `+=`. Each one drew
+  a real chapter with the whole suite green.
 
-  The version that ships resolves every `set_font` size expression in
-  `report_generator.py` instead of scanning for literals. A literal resolves to
-  itself; a bare name resolves only if it is a parameter of the enclosing
-  function with a literal default, bounded by that default and by every literal
-  its callers pass; anything else does not resolve, and **an unresolved size is
-  a failure, not a pass**. Outside `chapter_title` and `_render_title_page`
-  every size must resolve below `_HEADING_PT`, so a chapter cannot be drawn
-  without going through `chapter_title()` -- the method the chapter-list test
-  already reads -- and cannot hide behind a variable, a parameter or a computed
-  expression. Three further checks close what gate 17 found open:
-  `chapter_title`'s own size default and every literal its call sites pass must
-  be at or above the threshold; the threshold is checked against both sides of
-  the gap it claims, derived from the sizes in use rather than restated; and the
-  cover's exemption is bounded at the two heading-sized calls it makes, because
-  an exemption with no number on it let gate 17 draw a second heading there at
-  any size. Five mutants were run against this version and each reddens its own
-  check -- name-passed 16pt, a `_gate_heading(size=18)` helper, `chapter_title`
-  at 12, a 20pt second cover heading, and the nested `_para` default raised from
-  10 to 16; a 9pt body font added in the same place stays green, so the class is
-  not reddening on any edit. The `_gate_heading` and `_para` mutants also redden
-  the gap test, because a heading-sized call outside the sanctioned pair breaks
-  the gap it asserts, and the `_para` one reddens the page enumeration as well,
-  because 16pt body text rewraps the caveats onto an extra page. Those red-set
-  sizes are 1, 2, 1, 1, 3 and 0 -- stated because a red-set size published
-  without saying what it collected is the error gate 15 and gate 16 each named.
+  **The conclusion that stopped the loop.** A static scan over sizing syntax
+  cannot be completed, because the library offers unboundedly many ways to
+  reach a large font and a new version may add more. Four rounds were spent
+  enumerating routes; the fourth was the one that showed enumeration is the
+  wrong move. So the invariant is now asserted about the **output** instead:
+  `TestNoHeadingIsDrawnOutsideChapterTitle` renders the report with fpdf2's
+  drawing points observed, reads the size off each text fragment as it is
+  drawn, and requires any fragment at `_HEADING_PT` or above to have come
+  through `chapter_title` or the cover. How the size was set is not consulted,
+  so every route above, and any route added later, arrives as one number on one
+  fragment. The observation points are `_render_styled_text_line` -- the
+  fragment renderer that `cell`, `multi_cell`, `write`, `write_html` and the
+  text-region API all funnel into -- and `text()`, the one low-level call that
+  does not. The size is read per fragment rather than off the document because
+  `write_html("<h1>")` leaves `font_size_pt` at 12 while the fragment carries
+  24: reading the document would have missed precisely that case.
 
-  **The same gap, one level out: the scan read one route to a font size, and
-  fpdf2 offers three.** Resolving every size expression in `set_font` calls is
-  no use if a heading can be drawn without calling `set_font`. fpdf2 also
-  exposes `set_font_size()` and settable `font_size` / `font_size_pt`
-  properties, so `pdf.set_font_size(18)` and `pdf.font_size_pt = 18` each drew a
-  chapter the first version of the resolver could not see -- found here rather
-  than by gate 18, by asking what the invariant quantifies over rather than
-  re-reading what it checks. The scan now reads all three routes, including
-  attribute assignment, and `test_the_scan_covers_every_route_to_a_font_size`
-  derives the route set from the installed fpdf2 instead of restating it, so a
-  new route in a future version reddens a test rather than silently reopening
-  the hole. Both mutants redden 2.
+  Two tests keep that mechanism honest.
+  `test_the_observation_points_cover_every_drawing_route` exercises all six
+  public drawing routes and requires the observer to fire on each, so a future
+  fpdf2 that changes how one of them draws reddens a test instead of silently
+  blinding the invariant -- the previous version asserted its four-method list
+  was complete and `write_html` walked past it.
+  `test_the_observer_sees_the_real_chapter_headings` requires every chapter in
+  `_ALL_CHAPTERS` to be observed, because the rest of the class asserts an
+  absence and an absence from a broken observer is P31.
 
-  What is still not caught is a heading set below `_HEADING_PT`: 14pt is in live
-  use for sub-labels, so the threshold cannot go lower without reddening correct
-  code. That is a numeric limit only -- the syntactic hole gate 17 used is
-  closed -- and it is stated in the test rather than left for the next gate.
-  Page Blueprints stays out of the fixture because it needs a human-approved
-  draft, and that omission is declared in `_FIXTURE_OMITS` and falsified by a
-  test rather than left as a gap.
+  The static class is kept as a cheap second net over the routes it does
+  recognise, with two fail-open holes gate 18 found closed: the cover bound
+  treated an unresolvable size as 0, so a module-constant 20pt second cover
+  heading passed it, and the `chapter_title` floor read keyword sizes only, so
+  `chapter_title("...", 12)` drew a 12pt chapter past it. It no longer claims
+  to cover font sizes in general -- that claim belongs to the output class.
+
+  **Coverage, stated rather than implied.** The output class sees only what a
+  fixture renders. `_with_blueprints()` was added for the one section no other
+  fixture reaches -- Page Blueprints needs an approved draft *and*
+  `include_blueprints=True`, which is why gates 16, 17 and 18 all chose it to
+  hide a chapter in -- and the chapters still unreached are enumerated and
+  attributed to their own test files in
+  `tests/test_report_output_survives_refactor.py`. What neither class catches
+  is a heading set below `_HEADING_PT`, since 14pt is in live use for
+  sub-labels. `_FIXTURE_OMITS` continues to declare what `_everything()` does
+  not open, falsified by a test rather than left as a gap.
+
+  **Thirteen mutants, and no red-set sizes published.** Every route above was
+  rebuilt against the shipped tests: name-passed 16pt, a `_gate_heading(size=18)`
+  helper, `chapter_title` defaulted to 12 and called positionally with 12,
+  `set_font_size(18)`, `font_size_pt = 18`, `font_size_pt` composed with `+=`,
+  `local_context(font_size_pt=18)`, `write_html("<h1>")`, a 20pt second cover
+  heading as a literal and again as a module constant, and `_para`'s default
+  raised to 16. Each reddens at least one test, each is attributable to the
+  test that owns it, and a 9pt body font added in the same place reddens
+  nothing. The per-mutant red-set *sizes* are deliberately not published here.
+  Gates 15, 16, 17 and 18 each found a defect in one: unscoped, miscomposed, or
+  measured over one file and read as the suite. The counts were never the claim
+  worth making -- that each mutant is caught and the control is not, is -- so
+  the brittle half is dropped rather than corrected a fifth time.
+
 - **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
   and Scope & Caveats render for every job, including a clean one with no
   issues. A section acquiring a guard by accident is E7.4 — a missing section
@@ -4522,11 +4543,11 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (41 tests),
+`tests/test_pdf_section_builders.py` (51 tests),
 `tests/test_report_output_survives_refactor.py` (13 tests), plus the 153
 existing report tests that were green before and after.
 
-The report-test total is 238 at this item's completion, where "report tests"
+The report-test total is 248 at this item's completion, where "report tests"
 means the 13 files under `tests/` whose names contain `report`, `excel` or
 `pdf` -- stated because an aggregate with no stated membership cannot be
 re-derived. Its history is the history of this item's reporting: 189 in the
@@ -4534,7 +4555,9 @@ first commit's message, taken before the PDF builder file existed; 219 as gate
 14 measured it; 224 after the five tests that closed gate 14's coverage
 finding; 232 after the eight that closed gate 15's; 235 after the three that
 closed gate 16's; 238 after the three that closed gate 17's and the route gap found
-alongside them.
+alongside them; 248 after the ten that closed gate 18's, which is where the
+invariant stopped being a scan of the source and became a reading of the
+output.
 
 **Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
 a reader: generating it at `2eb6d10` wrote the tab name down, before any line

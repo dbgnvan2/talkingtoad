@@ -43,6 +43,7 @@ import ast
 import inspect
 import io
 import re
+import sys
 from datetime import datetime, timezone
 
 import pypdf
@@ -186,6 +187,25 @@ def _offsite() -> dict:
     return {"referring_domains": 18, "total_external_links": 240,
             "links_to_broken_targets": [], "earned_authority_poor_health": [],
             "orphaned_authority": [], "top_linking_sites": []}
+
+
+def _with_blueprints() -> dict:
+    """The full fixture plus the one chapter `_everything()` cannot open.
+
+    Page Blueprints has two gates -- an approved draft on the job AND
+    `include_blueprints=True` -- so no other fixture here renders it, which is
+    exactly why gate 16 chose `_render_blueprints_section` to hide a chapter in
+    and why gates 17 and 18 kept using it. A runtime check only sees what it
+    renders, so the section has to be rendered.
+    """
+    kw = _everything()
+    kw["job"].blueprints = [{
+        "url": f"{TARGET}/a", "status": "approved",
+        "proposed_title": "A proposed title", "proposed_meta_description": "A meta.",
+        "proposed_h1": "A proposed H1", "proposed_lead": "An opening paragraph.",
+    }]
+    kw["include_blueprints"] = True
+    return kw
 
 
 def _everything() -> dict:
@@ -403,8 +423,12 @@ def _resolve_size(expr: ast.expr, function: str, tree) -> int | None:
     candidates.append(default.value)
 
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == function):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        named = ((isinstance(func, ast.Name) and func.id == function)
+                 or (isinstance(func, ast.Attribute) and func.attr == function))
+        if not named:
             continue
         passed = [kw.value for kw in node.keywords if kw.arg == expr.id]
         if expr.id in names[0]:
@@ -419,28 +443,25 @@ def _resolve_size(expr: ast.expr, function: str, tree) -> int | None:
 
 
 class TestEveryChapterGoesThroughChapterTitle:
-    """The invariant behind every completeness check here, which they assumed.
+    """The static half of the invariant: a cheap net over recognised syntax.
 
-    Those checks read `chapter_title()` calls, the orchestrator's call list, and
-    the pages of two fixtures. Each is satisfiable by a chapter that avoids it.
-    Gate 16 found the shape that avoided all of them -- a page and heading drawn
-    by hand inside `_render_blueprints_section`, the one section no fixture
-    enumerates -- and three rounds of answering an evasion with another fixture
-    had got nowhere, because a fixture only sees what it renders.
+    This class resolves every `set_font` / `set_font_size` / `font_size`
+    assignment in report_generator.py and requires the size, outside
+    `chapter_title` and the cover, to resolve below `_HEADING_PT`. A size it
+    cannot resolve fails rather than passes, which is what gate 17's
+    `_gate_pt = 16` and `_gate_heading(size=18)` mutants walked through.
 
-    So this is a property of the module. Every `set_font` size in
-    report_generator.py is resolved; outside `chapter_title` and the cover, the
-    size must resolve to less than `_HEADING_PT`. A size the resolver cannot
-    work out fails, so a heading cannot hide behind a variable, a parameter or
-    a computed expression -- which is how gate 17 broke the first version of
-    this class, whose scan collected integer literals while its docstring
-    claimed to cover font sizes.
-
-    WHAT IT DOES NOT CATCH. A heading set below `_HEADING_PT`: 14pt is in live
-    use for sub-labels, so the threshold cannot go lower without reddening
-    correct code. `test_the_threshold_sits_in_a_real_gap` keeps that argument
-    honest by deriving the bound from the sizes the module actually uses rather
-    than restating 15.
+    WHAT THIS CLASS IS NOT. It is not a proof that every heading goes through
+    `chapter_title`, and an earlier version of this docstring said it was.
+    Gate 18 drew real chapters past it four ways: `local_context(font_size=...)`,
+    `write_html` (which chooses 24pt for `<h1>` itself), a size inside a dict
+    that the argument filter dropped, and `font_size_pt = 10` followed by
+    `+= 8`. A static scan over sizing syntax cannot be finished -- fpdf2 offers
+    unboundedly many routes to a large font and a new version may add more --
+    so the invariant proper is asserted about the rendered output in
+    `TestNoHeadingIsDrawnOutsideChapterTitle`, which reads the size off each
+    fragment as it is drawn and does not care how it was set. This class is
+    kept because it is fast, needs no fixture, and names the offending line.
     """
 
     def _tree(self):
@@ -481,15 +502,21 @@ class TestEveryChapterGoesThroughChapterTitle:
                             f"{_HEADING_HELPER}'s size default is not a literal")
                         sizes.append(default.value)
         assert sizes, f"{_HEADING_HELPER} no longer takes a size"
+        # Positional too: gate 18 called chapter_title("...", 12) and this
+        # test, which read keywords only, stayed green with a 12pt chapter.
         for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
                     and node.func.attr == _HEADING_HELPER):
-                for kw in node.keywords:
-                    if kw.arg == "size":
-                        assert isinstance(kw.value, ast.Constant), (
-                            f"a {_HEADING_HELPER} call passes a non-literal size at "
-                            f"line {node.lineno}; the floor below stops meaning anything")
-                        sizes.append(kw.value.value)
+                continue
+            passed = [kw.value for kw in node.keywords if kw.arg == "size"]
+            if len(node.args) > 1:          # (title, size) on a bound method
+                passed.append(node.args[1])
+            for value in passed:
+                assert isinstance(value, ast.Constant), (
+                    f"a {_HEADING_HELPER} call passes a non-literal size at "
+                    f"line {node.lineno}; the floor below stops meaning anything")
+                sizes.append(value.value)
         assert min(sizes) >= _HEADING_PT, (
             f"{_HEADING_HELPER} draws chapters at {min(sizes)}pt, below "
             f"_HEADING_PT ({_HEADING_PT}), so a chapter is now body-sized and "
@@ -524,10 +551,18 @@ class TestEveryChapterGoesThroughChapterTitle:
         size -- gate 17 drew one at 18pt and got nothing red.
         """
         tree = self._tree()
-        drawn = [(line, ast.unparse(expr))
-                 for line, function, expr in _set_font_size_expressions(tree)
-                 if function in _HAND_DRAWN_HEADING_IS_ALLOWED_IN
-                 and (_resolve_size(expr, function, tree) or 0) >= _HEADING_PT]
+        drawn = []
+        for line, function, expr in _set_font_size_expressions(tree):
+            if function not in _HAND_DRAWN_HEADING_IS_ALLOWED_IN:
+                continue
+            size = _resolve_size(expr, function, tree)
+            # `or 0` here was fail-open: gate 18 put a module-constant 20pt
+            # heading in the cover and this test stayed green, because an
+            # unresolvable size counted as 0. Inside an exempt function an
+            # unanalysable size is the thing being counted.
+            if size is None or size >= _HEADING_PT:
+                drawn.append((line, ast.unparse(expr),
+                              "unresolvable" if size is None else size))
         assert len(drawn) == _COVER_HEADING_FONTS, (
             f"the cover makes {len(drawn)} heading-sized font calls, not "
             f"{_COVER_HEADING_FONTS}: {drawn}. A heading added here is exempt "
@@ -569,6 +604,186 @@ class TestEveryChapterGoesThroughChapterTitle:
         assert not unused, (
             f"these functions are exempt from the invariant and no longer draw "
             f"a heading at all: {sorted(unused)}. Remove the allowance.")
+
+
+# Where fpdf2 actually puts glyphs on a page. `_render_styled_text_line` is the
+# fragment renderer every styled path funnels into -- cell, multi_cell, write,
+# write_html and the text-region API all reach it -- and `text()` is the one
+# low-level call that does not. Two points, not a list of ways to set a size:
+# `_TEXT_DRAWERS` used to name four public methods and gate 18 walked past it
+# with write_html, which draws through text regions instead.
+#
+# The size is read off each FRAGMENT, not off the document. For
+# `write_html("<h1>")` the fragment carries 24pt while `self.font_size_pt` is
+# still 12, so reading the document would have missed exactly that mutant.
+_OBSERVED = ("_render_styled_text_line", "text")
+
+
+def _calling_functions(depth: int = 24) -> set[str]:
+    functions, frame = set(), sys._getframe(2)
+    for _ in range(depth):
+        if frame is None:
+            break
+        functions.add(frame.f_code.co_name)
+        frame = frame.f_back
+    return functions
+
+
+def _observe(record):
+    """Patch the two drawing points; returns the undo list."""
+    import fpdf
+
+    patched = []
+
+    def styled(original):
+        def render(self, text_line, *args, **kwargs):
+            for fragment in getattr(text_line, "fragments", ()) or ():
+                size = float(getattr(fragment, "font_size_pt", 0) or 0)
+                if size >= _HEADING_PT:
+                    text = "".join(getattr(fragment, "characters", None)
+                                   or getattr(fragment, "string", "") or "")
+                    record(size, text, _calling_functions())
+            return original(self, text_line, *args, **kwargs)
+        return render
+
+    def low_level(original):
+        def draw(self, x, y, text="", *args, **kwargs):
+            size = float(getattr(self, "font_size_pt", 0) or 0)
+            if size >= _HEADING_PT:
+                record(size, text, _calling_functions())
+            return original(self, x, y, text, *args, **kwargs)
+        return draw
+
+    for name, wrap in zip(_OBSERVED, (styled, low_level)):
+        owner = next((klass for klass in fpdf.FPDF.__mro__ if name in vars(klass)), None)
+        assert owner is not None, (
+            f"fpdf2 no longer has {name}(); this class is watching a drawing "
+            f"point that does not exist, so it cannot see a heading at all")
+        original = vars(owner)[name]
+        patched.append((owner, name, original))
+        setattr(owner, name, wrap(original))
+    return patched
+
+
+async def _headings_drawn(kwargs) -> list[tuple[float, str, bool]]:
+    """(size, text, drawn through a sanctioned function) per heading drawn.
+
+    Observes the size of each text fragment as it is drawn, so it does not care
+    how that size was set. That is the point: `set_font`, `set_font_size()`,
+    assigning `font_size_pt`, `local_context(font_size=...)`, a composed `+=`,
+    a size inside a dict, and the sizes `write_html` picks for `<h1>` itself
+    all arrive here as one number on one fragment.
+    """
+    drawn: list[tuple[float, str, bool]] = []
+    patched = _observe(lambda size, text, functions: drawn.append(
+        (round(size, 2), " ".join(text.split())[:60], bool(functions & _SANCTIONED))))
+    try:
+        await generate_pdf_report(**kwargs)
+    finally:
+        for owner, name, original in patched:
+            setattr(owner, name, original)
+    return drawn
+
+
+class TestNoHeadingIsDrawnOutsideChapterTitle:
+    """The invariant as a property of the output, not of the syntax.
+
+    `TestEveryChapterGoesThroughChapterTitle` resolves size expressions in the
+    source, and gate 18 showed that cannot be finished: fpdf2 reaches a font
+    size through `set_font`, `set_font_size()`, two settable properties,
+    `local_context(font_size=...)`, `write_html` (which picks its own sizes for
+    `<h1>`), and arithmetic across statements -- and the next version may add
+    another. Enumerating routes is a losing position, so this class stops
+    enumerating. It renders the report with every text-drawing call observed,
+    reads the size in effect at each draw, and requires any draw at
+    `_HEADING_PT` or above to have come through `chapter_title` or the cover.
+    A heading is caught by what it looks like on the page, whatever drew it.
+
+    WHAT THIS DOES NOT CATCH, stated because the static class's version of this
+    sentence was wrong twice. It sees only sections a fixture renders.
+    `_with_blueprints()` exists to cover the one section that no other fixture
+    reaches, and `tests/test_report_output_survives_refactor.py` enumerates and
+    attributes the chapters still unreached. A heading drawn below
+    `_HEADING_PT` is not a heading to this class either -- 14pt is in live use
+    for sub-labels.
+    """
+
+    @pytest.mark.parametrize("route", [
+        "cell", "multi_cell", "write", "text", "write_html", "text_columns"])
+    def test_the_observation_points_cover_every_drawing_route(self, route):
+        """Each way fpdf2 draws text, exercised, not assumed.
+
+        The previous version of this class patched four public methods and
+        asserted that was everything. `write_html` draws through the
+        text-region API instead and walked straight past it. So every route is
+        run here and the observer has to fire on each one; if a future fpdf2
+        changes how one of them draws, this reddens instead of the invariant
+        silently going blind to it.
+        """
+        import fpdf
+
+        seen = []
+        patched = _observe(lambda size, text, functions: seen.append((size, text)))
+        try:
+            pdf = fpdf.FPDF()
+            pdf.add_page()
+            pdf.set_font("helvetica", "B", _HEADING_PT + 3)
+            if route == "cell":
+                pdf.cell(0, 10, "Gate", new_x="LMARGIN", new_y="NEXT")
+            elif route == "multi_cell":
+                pdf.multi_cell(100, 10, "Gate")
+            elif route == "write":
+                pdf.write(10, "Gate")
+            elif route == "text":
+                pdf.text(20, 20, "Gate")
+            elif route == "write_html":
+                pdf.write_html("<h1>Gate</h1>")
+            elif route == "text_columns":
+                with pdf.text_columns() as columns:
+                    columns.write("Gate")
+        finally:
+            for owner, name, original in patched:
+                setattr(owner, name, original)
+
+        assert seen, (
+            f"a heading drawn with pdf.{route}() was not observed. "
+            f"{list(_OBSERVED)} no longer covers that route, so a chapter "
+            f"drawn with it is invisible to this class.")
+
+    async def test_the_observer_sees_the_real_chapter_headings(self):
+        """A broken observer would pass every other test in this class.
+
+        The whole class asserts an absence, so it has to prove it is looking at
+        something first (P31: absence presented as measurement).
+        """
+        drawn = await _headings_drawn(_with_blueprints())
+        assert drawn, "no heading-sized draw was observed at all"
+        seen = {text for _, text, _ in drawn}
+        missing = [c for c in _ALL_CHAPTERS if c not in seen]
+        assert not missing, (
+            f"the observer did not see these chapters drawn: {missing}. It is "
+            f"not watching the calls that draw them, so the absence the rest "
+            f"of this class asserts means nothing. Observed: {sorted(seen)}")
+
+    @pytest.mark.parametrize("fixture", ["_everything", "_with_blueprints"])
+    async def test_every_heading_on_the_page_came_through_chapter_title(self, fixture):
+        drawn = await _headings_drawn(globals()[fixture]())
+        stray = [(size, text) for size, text, sanctioned in drawn if not sanctioned]
+        assert not stray, (
+            f"{fixture}() draws text at {_HEADING_PT}pt or more without going "
+            f"through {sorted(_SANCTIONED)}: {stray}. A chapter drawn this way "
+            f"is invisible to every chapter-list test here, however its size "
+            f"was set. Call pdf.chapter_title(...) and add the heading to "
+            f"_ALL_CHAPTERS.")
+
+    async def test_the_cover_is_the_only_hand_drawn_heading(self):
+        """The exemption, bounded on the page rather than in the source."""
+        drawn = await _headings_drawn(_with_blueprints())
+        by_cover = [(size, text) for size, text, _ in drawn
+                    if text in ("TalkingToad", "SEO Audit Report")]
+        assert len(by_cover) == _COVER_HEADING_FONTS, (
+            f"the cover draws {len(by_cover)} headings, not "
+            f"{_COVER_HEADING_FONTS}: {by_cover}")
 
 
 class TestSectionOrderIsTheCallOrder:
