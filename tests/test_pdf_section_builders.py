@@ -308,6 +308,103 @@ class TestTheChapterListIsComplete:
             f"does: {rendered}. Move them into _EXPECTED_ORDER's coverage.")
 
 
+# A chapter heading is 18pt (TalkingToadReport.chapter_title's default). Direct
+# set_font calls in the module run 8..14 for body text and sub-labels, and 24
+# and 48 on the cover. Nothing sits between 15 and 23, so 15 is the lowest
+# threshold that separates "a heading" from "emphasised body text" without
+# guessing -- measured, not chosen.
+_HEADING_PT = 15
+
+# The one function allowed to draw a heading-sized font itself. The cover has no
+# chapter title: it is the title.
+_HAND_DRAWN_HEADING_IS_ALLOWED_IN = {"_render_title_page"}
+
+
+class TestEveryChapterGoesThroughChapterTitle:
+    """The invariant behind all three completeness checks, which they assumed.
+
+    Those checks read `chapter_title()` calls, the orchestrator's call list, and
+    the pages of two fixtures. Each one is satisfiable by a chapter that avoids
+    it. Gate 16 found the combination that avoids all of them: a page and a
+    heading drawn with set_font + multi_cell INSIDE `_render_blueprints_section`
+    -- the one section no fixture here enumerates, because blueprints need a
+    human-approved draft. Full suite green while the report grew a chapter.
+    Gate 15 had found two cousins of it (a heading on an existing page, a
+    chapter behind data no fixture supplies) and the answer each time was
+    another fixture, which is the wrong shape of answer: a fixture can only see
+    what it renders.
+
+    This is a property of the module instead. Every heading-sized font in
+    report_generator.py is drawn by `chapter_title`, which is the method the
+    chapter-list test reads, so a chapter cannot exist without appearing there.
+    The cover is the stated exception.
+
+    WHAT IT DOES NOT CATCH. A heading set at 14pt or below passes, because 14 is
+    in live use for sub-labels and excluding it would redden on correct code.
+    So this closes the shape of every evasion found so far -- all of them used
+    16 -- and not the whole class. Said plainly because the previous three
+    attempts at this each claimed more than they measured.
+    """
+
+    def _heading_fonts(self) -> list[tuple[int, int, str]]:
+        """(line, size, enclosing function) for every set_font >= _HEADING_PT."""
+        tree = ast.parse(inspect.getsource(RG))
+        owner: dict[int, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for line in range(node.lineno, node.end_lineno + 1):
+                    owner.setdefault(line, node.name)
+        found = []
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "set_font"):
+                for arg in list(node.args) + [kw.value for kw in node.keywords]:
+                    if (isinstance(arg, ast.Constant)
+                            and isinstance(arg.value, int)
+                            and arg.value >= _HEADING_PT):
+                        found.append((node.lineno, arg.value, owner.get(node.lineno, "<module>")))
+        return found
+
+    def test_no_section_draws_its_own_heading(self):
+        stray = [(line, size, fn) for line, size, fn in self._heading_fonts()
+                 if fn not in _HAND_DRAWN_HEADING_IS_ALLOWED_IN]
+        assert not stray, (
+            f"heading-sized text drawn outside chapter_title(): {stray}. A "
+            f"chapter drawn this way is invisible to every completeness test "
+            f"here. Call pdf.chapter_title(...) and add the heading to "
+            f"_ALL_CHAPTERS, or -- if this really is not a heading -- set it "
+            f"below {_HEADING_PT}pt.")
+
+    def test_the_exception_is_still_needed(self):
+        """A stale allowance is as bad as a missing check (P6)."""
+        drawn_in = {fn for _, _, fn in self._heading_fonts()}
+        unused = _HAND_DRAWN_HEADING_IS_ALLOWED_IN - drawn_in
+        assert not unused, (
+            f"these functions are allowed to draw their own heading and no "
+            f"longer do: {sorted(unused)}. Remove the allowance.")
+
+    def test_the_threshold_still_separates_headings_from_body_text(self):
+        """_HEADING_PT is justified by a gap in the sizes actually used.
+
+        If a legitimate 15-17pt sub-label ever appears, the threshold stops
+        meaning what the docstring says and this test is where that is noticed,
+        rather than in a false failure someone silences.
+        """
+        tree = ast.parse(inspect.getsource(RG))
+        sizes = {arg.value
+                 for node in ast.walk(tree)
+                 if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute)
+                 and node.func.attr == "set_font"
+                 for arg in list(node.args) + [kw.value for kw in node.keywords]
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, int)}
+        assert not {s for s in sizes if 15 <= s <= 23}, (
+            f"a font size between 15 and 23 is now in use ({sorted(sizes)}); "
+            f"chapter_title's own size is 18, so the gap that makes "
+            f"_HEADING_PT meaningful has closed. Re-justify it.")
+
+
 class TestSectionOrderIsTheCallOrder:
     @pytest.mark.asyncio
     async def test_a_full_report_presents_the_sections_in_order(self):
@@ -326,9 +423,14 @@ class TestSectionOrderIsTheCallOrder:
         the gap: a renderer called `_site_hygiene_section`, called from this
         orchestrator, added a whole chapter to the document with the full suite
         still green. A filter on the naming convention tests the convention,
-        not the call list. `getattr` is excluded because it reads an attribute
-        rather than drawing anything; adding another exclusion here should be
-        an argued decision, which is why the set is named and short.
+        not the call list. `getattr` is excluded because the three calls here
+        read `job` attributes, not because getattr cannot draw: gate 16 showed
+        a renderer dispatched THROUGH getattr is invisible to this test, which
+        is a real hole in it and is covered instead by
+        TestEveryChapterGoesThroughChapterTitle, since whatever that renderer
+        is reached by, its heading still has to go through chapter_title().
+        Adding another exclusion here should be an argued decision, which is
+        why the set is named and short.
         """
         tree = ast.parse(inspect.getsource(generate_pdf_report))
         called = [node.func.id for node in ast.walk(tree)

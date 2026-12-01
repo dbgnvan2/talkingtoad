@@ -3,7 +3,11 @@
 Spec: docs/pending/2026-11-30_phase9-decomposition.md §5 (item 9.3, B5)
 
 `generate_excel_report` was one 517-line function and is now an orchestrator
-over nine builders. `tests/test_report_output_survives_refactor.py` pins the
+over ten builders, nine of which it calls: `_sheet_image_details` is called by
+`_sheet_images`, because in the original the details sheet was created inside
+the Images guard and hoisting it changes the output (see below). The PDF side
+of this item published a count of what was called as a count of what exists,
+twice, and this is the same count in its other home. `tests/test_report_output_survives_refactor.py` pins the
 *output* against a golden snapshot, which is what the spec's acceptance
 criterion asks for. This file pins the two things that snapshot cannot see,
 because the fixture it uses does not reach them:

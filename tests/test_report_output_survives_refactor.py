@@ -285,10 +285,22 @@ class TestTheSnapshotIsWorthComparing:
         chapter or the renderer that draws it. It does NOT assert that the file
         covers the chapter; see the note on the mapping.
         """
-        named = Path(__file__).resolve().parent.parent / _UNREACHED_CHAPTERS[chapter]
+        root = Path(__file__).resolve().parent.parent
+        named = root / _UNREACHED_CHAPTERS[chapter]
         assert named.exists(), f"{named} does not exist"
-        body = named.read_text(encoding="utf-8")
+
+        # The renderer name is checked against the module FIRST and on its own.
+        # Written as part of the `or` below it was dead whenever the chapter
+        # string matched, so a typo in _CHAPTER_RENDERERS passed all seven of
+        # these -- gate 16 verified that. A hand-typed map needs its own check.
         renderer = _CHAPTER_RENDERERS[chapter]
+        module = (root / "api" / "services" / "report_generator.py").read_text(
+            encoding="utf-8")
+        assert f"def {renderer}(" in module, (
+            f"_CHAPTER_RENDERERS maps {chapter!r} to {renderer}, which "
+            f"report_generator.py does not define.")
+
+        body = named.read_text(encoding="utf-8")
         assert chapter in body or renderer in body, (
             f"{_UNREACHED_CHAPTERS[chapter]} is named as the file reaching "
             f"{chapter!r}, but it mentions neither that heading nor "

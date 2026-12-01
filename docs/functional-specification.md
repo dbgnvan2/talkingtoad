@@ -4420,7 +4420,31 @@ test files exist for the two properties the golden snapshot cannot see:
   page-leading line it does not recognise. Nothing was red while the report
   grew a chapter. The fix is the one check none of these were: a closed-world
   pin, `test_the_full_report_is_exactly_these_pages`, enumerating all 19 pages
-  of the full fixture. Each mutant now reddens exactly one test. Page Blueprints stays out of the fixture because it needs a
+  of the full fixture. Over the three report test files, the first mutant
+  reddens one test (the enumeration) and the second reddens two (the
+  enumeration and the call-list pin), because both are guarded on prevalence
+  and the full fixture supplies it. The first draft of this sentence said "each
+  reddens exactly one", which was true of one of them and was a red-set size
+  published without saying what was collected -- the error gate 15 had already
+  named one commit earlier.
+
+  **And that was still not the invariant.** Gate 16 found the combination that
+  evades all four checks: a page and a heading drawn by hand inside
+  `_render_blueprints_section`, the one section no fixture here enumerates,
+  because blueprints need a human-approved draft. The full suite stayed green
+  while the report grew a chapter. Two thinner versions of the same idea -- a
+  chapter behind `audit["overlaps"]`, and a heading drawn on an existing page
+  rather than a new one -- also passed. Every check up to that point was
+  satisfiable by a chapter that avoided it, and answering each with another
+  fixture was the wrong shape of answer: a fixture only sees what it renders.
+  `TestEveryChapterGoesThroughChapterTitle` is the property instead. Every
+  `set_font` of 15pt or more in `report_generator.py` must sit in
+  `_render_title_page`, the cover being the one heading with no chapter title,
+  so a chapter cannot be drawn without going through `chapter_title()` -- the
+  method the chapter-list test already reads. 15 is the threshold because the
+  module's direct font sizes run 8-14 and 24-48 with nothing between, and a
+  test asserts that gap still exists. A heading set at 14pt or below is not
+  caught, which is stated in the test rather than left for the next gate. Page Blueprints stays out of the fixture because it needs a
   human-approved draft, and that omission is declared in `_FIXTURE_OMITS` and
   falsified by a test rather than left as a gap.
 - **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
@@ -4450,17 +4474,18 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (35 tests),
+`tests/test_pdf_section_builders.py` (38 tests),
 `tests/test_report_output_survives_refactor.py` (13 tests), plus the 153
 existing report tests that were green before and after.
 
-The report-test total is 232 at this item's completion, where "report tests"
+The report-test total is 235 at this item's completion, where "report tests"
 means the 13 files under `tests/` whose names contain `report`, `excel` or
 `pdf` -- stated because an aggregate with no stated membership cannot be
 re-derived. Its history is the history of this item's reporting: 189 in the
 first commit's message, taken before the PDF builder file existed; 219 as gate
 14 measured it; 224 after the five tests that closed gate 14's coverage
-finding; 232 after the eight that closed gate 15's.
+finding; 232 after the eight that closed gate 15's; 235 after the three that
+closed gate 16's.
 
 **Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
 a reader: generating it at `2eb6d10` wrote the tab name down, before any line
