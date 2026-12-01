@@ -140,6 +140,34 @@ After approval:
 - Implement the change and write the tests in the same cycle.
 - Update `docs/issue-codes.md` (auto-generator) and `docs/thresholds.md` if scoring or numeric bounds changed.
 
+**Waiver — findings raised by a QA gate (approved 2026-11-30).** Rules 2–4 do
+not apply to a fix for a defect an external QA gate has already reported in a
+`docs/cycles/*-qa-gate.md` file. The gate report *is* the written specification
+of that defect: it states the wrong behaviour, the evidence, and the bar for
+accepting the fix, and it was produced by a reviewer with no stake in the fix.
+Writing a `docs/pending/` snippet to restate it, then stopping for approval,
+would mean asking permission to agree with the reviewer the repo already
+trusts. Within a gate loop, fix the finding, write the test, and re-gate.
+
+The waiver is narrow, and three things stay outside it:
+- **Scope.** It covers the defect the gate named and nothing adjacent. Work the
+  gate's report merely made visible — a second defect found while fixing the
+  first, or a change in behaviour the gate did not ask for — needs a micro-spec
+  and approval like anything else. `docs/pending/2026-11-30_robots-bom-parser.md`
+  is the worked example: both its defects were found while fixing a gate
+  finding, neither was the finding, so both were specced and held for approval.
+- **Rule 1.** The protected files are still written only at the completion
+  step. A gate finding about a *claim* in `docs/functional-specification.md` is
+  the exception within the exception: correcting a false statement there is the
+  fix, so it happens in the fix commit.
+- **The gate itself.** The waiver removes the approval gate before the fix, not
+  the review gate after it. Nothing ships that the gate has not re-read.
+
+Two consecutive gates flagged gate-driven fixes as shipping without a pending
+snippet, and the second observed that if the gate loop supersedes the rule,
+this file should say so rather than leaving every batch in standing violation
+of a rule nobody intends to follow. This paragraph is that statement.
+
 ### Per-item completion workflow (standing rules; compiler step removed 2026-06-21)
 
 After **each** spec/item is implemented, reviewed, and green, do all of the following before moving on:
