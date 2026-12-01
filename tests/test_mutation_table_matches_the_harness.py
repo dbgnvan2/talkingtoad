@@ -51,9 +51,13 @@ class TestThePublishedTableMatchesWhatTheScriptRuns:
     def test_the_parse_is_not_vacuous(self):
         rows = _published()
         assert len(rows) >= 6, (
-            f"parsed only {len(rows)} mutation rows out of the specification; "
-            f"the row pattern has stopped matching, so every check below would "
-            f"pass on an empty list. Fix _ROW, not this floor."
+            f"parsed only {len(rows)} mutation rows out of the specification. "
+            f"Two different causes land here and the fix differs: either _ROW "
+            f"has stopped matching the table's formatting, in which case fix "
+            f"_ROW and not this floor, or a row was legitimately removed, in "
+            f"which case lower the floor in the same change that removes it. "
+            f"The floor exists because every check below would pass on an "
+            f"empty list. Parsed ids: {[mid for mid, _ in rows]}"
         )
 
     def test_every_published_row_is_a_mutation_the_script_runs(self):

@@ -4285,9 +4285,12 @@ M7 recorded no set that would have distinguished it. What this test does *not*
 check is §4.46's prose: a sentence naming the wrong row is still only caught by
 a reader. The attribution is given above as a measurement
 (`a_non_leading_feff_is_not_stripped` is red under M11 alone) so that a reader
-has something to run. The second is small because only two tests
-distinguish a run of BOMs from one, which is the whole behavioural difference
-between the two primitives.
+has something to run.
+
+M7's count of 2 is small because only two tests distinguish a run of BOMs from
+a single one, which is the whole behavioural difference between `lstrip` and
+`removeprefix`. (This sentence said "the second" until the ninth gate noted
+that the three-row paragraph above had left it without an antecedent.)
 
 The script asserts each pattern is present before mutating it, and builds the
 six-character text `\ufeff` from `chr(92)` rather than writing it. Both are

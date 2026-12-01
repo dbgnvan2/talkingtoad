@@ -2,10 +2,15 @@
 
     ./venv/bin/python tests/tools/mutate_robots_bom.py
 
-Takes no arguments, writes nothing permanent, and asserts that
-`api/crawler/robots.py` is restored byte-identical before it exits. Run it on a
-clean tree: it edits that one file in place and puts it back, so an unrelated
-uncommitted change to it would be at risk.
+Takes no arguments, writes nothing permanent, and asserts before it exits that
+`api/crawler/robots.py` holds exactly the text it started with. An uncommitted
+change to that file is not at risk: the file is read into `original` once and
+that same text is written back, on every exit path including a crash. The
+earlier wording here claimed it was at risk, which the ninth QA gate noted was
+wrong in the direction that makes people cautious rather than careless -- still
+wrong. What this script does require is that no other process writes to the
+file while it runs, and that no full test run is in progress against this tree,
+since the mutated state is briefly real.
 
 Why a mutation's identity here is its set of red tests and not its count: three
 of these mutations redden exactly two tests each, at three different sites, with
