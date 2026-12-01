@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (19)
+## Adjacent — found while fixing, deliberately not swept in (21)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -587,6 +587,27 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   changes what every `ENTITY_NAP_INCOMPLETE` row says — a behaviour change
   needing its own micro-spec.
 
+- [ ] **A robots.txt with a UTF-8 BOM is parsed as having no rules at all.**
+  `api/crawler/robots.py:_parse_robots` reads the first directive's field name as
+  `\ufeffuser-agent`, which matches nothing, because `U+FEFF` survives `.strip()`.
+  Measured 2026-11-30: a BOM'd robots.txt that disallows `/wp-admin/` and asks for
+  `Crawl-delay: 2` yields **not blocked** and **no delay** — we crawl pages the site
+  disallowed and faster than it asked. Same root cause as gate finding D4, which was
+  fixed in the display filter only (spec §4.45). Not swept in, because that fix changes
+  what the dashboard shows and this one changes what the crawler does. **A second defect
+  in the same function, found while writing the filter test:** `_parse_robots` clears its
+  group state on any comment line, so `User-agent: *` / `Disallow: /x/` / `# comment` /
+  `Crawl-delay: 10` parses the delay as `None` — a comment must not delimit a group, and
+  that shape is ordinary in real files. Both are specced in
+  `docs/pending/2026-11-30_robots-bom-parser.md`.
+
+- [ ] **An invisible BOM character sits inside a string literal in `engine.py`.**
+  Line 728 (the llms.txt check) is `.lstrip("<U+FEFF>")` with the *actual* character in
+  the source, not the `\ufeff` escape. It works, and it has worked since it shipped, but
+  a reader sees `.lstrip("")` and the obvious tidy-up silently removes the strip. The
+  robots fix added beside it (spec §4.45) uses the visible escape, so the two now differ
+  in style within one function. One-character change; left alone because it is not part
+  of this batch's diff and a correctness fix should not carry unrelated edits.
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML

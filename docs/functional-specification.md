@@ -3685,19 +3685,33 @@ guard that vanishes under an optimisation flag is not a guard. (Nothing in this
 repo runs with `-O`; the explicit raise is so that staying true does not depend
 on that.) Because every construction site calls it, the guard runs on every
 crawl and the suite cannot go green with a field an exit path has forgotten.
-Measured: adding a 24th field and classifying it fails 14 of the file's 21
-tests, where the single-site guard failed 10; the newly-caught ones are the
-early-abort path the first fix could not reach.
+Measured at commit `49b3d84`: adding a 24th field and classifying it fails 14
+of the file's 22 tests, where the single-site guard failed 10; the newly-caught
+ones are the early-abort path the first fix could not reach.
 
 **A third construction site cannot bypass it quietly.**
-`TestEveryConstructionSiteIsGuarded` reads the engine source, lists every line
-that constructs a `CrawlResult`, and asserts each one calls `_complete()`. It
-is a source-text test rather than a behavioural one because a build site that
-no test exercises is exactly the site that needs catching — behaviour cannot
-see it. Verified against a mutation that routes one site through an unchecked
-passthrough: caught. Three further tests exercise `_complete` directly (a
-missing field, an unknown field, and a complete dict that must pass, so the
-first two cannot be satisfied by any exception at all).
+`TestEveryConstructionSiteIsGuarded` walks the AST of every module under
+`api/`, finds each call that constructs a `CrawlResult`, and asserts its fields
+come through `_complete()`. It inspects the syntax tree rather than the source
+text because a build site no test exercises is exactly the one behaviour cannot
+see — and because the first version of this test was a per-line substring grep
+that the third QA gate evaded three ways: a comment mentioning `_complete()`
+satisfied it, an alias (`_FACTORY = CrawlResult`) was invisible to it, and a
+correctly guarded call split across two lines failed it. All three were
+replayed against the AST version: the first two are now caught, the third
+passes. A separate test refuses any assignment binding `CrawlResult` to another
+name, which is the one evasion a call-site walk cannot see.
+
+Scope is every module under `api/`, not just `engine.py`. Today both sites are
+in `engine.py`, but a result built in a router or a service would default its
+disclosure fields just as quietly, and "both sites are in one file" is a fact
+about today rather than a property of the design. `tests/` is excluded on
+purpose: `tests/test_crawl_engine.py` builds a bare all-defaults `CrawlResult`
+to assert that no surface renders a default as a measurement.
+
+Three further tests exercise `_complete` directly — a missing field, an unknown
+field, and a complete dict that must pass, so the first two cannot be satisfied
+by any exception at all.
 
 ### 4.44 The preflight is one function, and the queue setup is deliberately not (Phase 9 item 9.4, 2026-11-30)
 
@@ -3706,8 +3720,22 @@ and sitemap discovery, the HTTP→HTTPS redirect check, www canonicalisation,
 llms.txt, ai.txt, AI-bot access, and the missing-sitemap finding — every check
 that happens once per job before the first page is fetched. That block is now
 `_preflight()`, a module-level function returning a `Preflight` record, and
-`run_crawl` is 1,538 lines — 1,535 immediately after the extraction, plus the
-three the §4.43 completeness guard added inside `_finish`.
+`run_crawl` is **1,538 lines as of commit `49b3d84`**. The figure has moved
+three times since the extraction and is given here as a sequence, measured by
+AST at each commit, because an explanation that merely arrives at the right
+number is worth nothing to a reader trying to re-derive it:
+
+| Commit | `run_crawl` | Why |
+|---|---|---|
+| `a2a5065` | 1,535 | the extraction itself |
+| `f74795a` | 1,548 | +13, the first completeness guard, written inside `_finish` |
+| `49b3d84` | 1,538 | −10, the same check hoisted into a module-level `_complete` that lives *outside* `run_crawl` |
+
+An earlier version of this paragraph said "1,535 plus the three the guard added
+inside `_finish`". There was never a 1,535 + 3; that arithmetic was invented to
+justify a number taken from a later measurement, and the third QA gate caught
+it. This is the fourth wrong figure for this one function, which is why it is
+now stated per commit.
 
 **Why this seam and not the one below it.** The choice was measured, not
 estimated. For each possible cut point in the region, count the names defined
@@ -3716,29 +3744,52 @@ above it that are read below it:
 | Seam | Lines (pre-extraction) | Values crossing | Of those, read by `_finish` |
 |---|---|---|---|
 | A — preflight and discovery | 631–831 (200) | 14 | **0** |
-| B — queue and budget setup | 835–949 (115) | 26–28 | **12** |
+| B — queue and budget setup | 835–949 (115) | 26 | **10** |
 
-The crossing count is sensitive both to where the boundary is drawn and to what
-counts as a crossing value — whether a module-level constant referenced in the
-region counts, whether a nested definition (`_finish`, `_in_scope`) counts as a
-value, whether a name rebound below the seam counts as read. Re-measurements
-gave 26 and 28 under different combinations of those choices. That figure is
-therefore not the load-bearing one, and no single cause for the spread is
-claimed here. **The twelve is load-bearing**, and it is stable under every
-combination tried: twelve of the values crossing seam B are read by `_finish`
-to build the result.
+**The rule these numbers come from**, because without it they are not
+reproducible. A name counts as crossing seam B when it is bound by a statement
+whose own line falls inside the region and is read by a statement whose line
+falls below it; reads inside nested definitions (`_finish`, `_in_scope`) count,
+because a closure reading a name is a real dependency; comprehension targets
+and module-level constants are excluded. Region B is taken as the lines between
+the last hoisted accumulator and the `while queue:` loop — 959–1127 in the file
+as it now stands.
+
+**The exact integers move with the cut, and earlier measurements said so
+differently.** Published figures for this seam have been 26 and 28 crossing, and
+10, 11 and 12 read by `_finish`, depending on where the boundary falls by one or
+two statements and on whether comprehension targets count. A previous revision
+of this section claimed the "twelve" was stable under every combination tried;
+re-measurement under the rule above gives **10**, so that stability claim was
+wrong and is withdrawn. `images_measured` and `images_measurable` are bound
+below this cut and are counted only when the region is drawn to include the
+image-budget initialisation.
+
+**What does not move is the conclusion**, and it is qualitative: a substantial
+fraction of what crosses seam B — ten to twelve values out of twenty-six — are
+the fields `_finish` reads to build the result. Extracting seam B would put a
+function boundary between where the disclosure accumulators are created and
+where they are reported, three commits after item 9.1 removed exactly that
+distance. That holds at 10, at 11 and at 12, which is why the decision does not
+rest on the integer.
 
 Seam A was extracted. **Seam B was not, and should not be.** The Phase 9 spec
 rated it "pure initialisation, no output state, no risk"; the measurement
-contradicts that. The twelve are `all_images`, `broken_link_sources`,
-`external_checked`, `external_dropped_job_cap`, `external_dropped_page_cap`,
-`external_targets_seen`, `image_targets_seen`, `images_measurable`,
-`images_measured`, `orphan_detection`, `scope_skipped_urls` and
-`skip_reasons`. (An earlier draft of this section named
-`truncated_by_max_pages` among them. It crosses the seam but `_finish` does not
-read it, and the draft omitted `broken_link_sources`, `images_measured` and
-`images_measurable`, which it does. The count was right and three of the
-examples were wrong — found by the Phase 9 QA gate, Q8.) A
+contradicts that. Under the rule and cut stated above, the ten are
+`all_images`, `broken_link_sources`, `external_checked`,
+`external_dropped_job_cap`, `external_dropped_page_cap`,
+`external_targets_seen`, `image_targets_seen`, `orphan_detection`,
+`scope_skipped_urls` and `skip_reasons`. Drawing the region to include the
+image-budget initialisation adds `images_measured` and `images_measurable`,
+which is where the figure of twelve came from.
+
+(Two earlier drafts of this list were wrong in different ways. The first named
+`truncated_by_max_pages`, which crosses the seam but which `_finish` does not
+read, and omitted `broken_link_sources`, `images_measured` and
+`images_measurable`, which it does — found by the Phase 9 QA gate, Q8. The
+second asserted the count of twelve was stable under every cut; it is not, and
+the stability claim is withdrawn above. The list is given with its rule and its
+cut so the next reader can reproduce it instead of trusting it.) A
 function boundary there would put distance between where the disclosure
 accumulators are created and where they are reported, which is what item 9.1
 had just finished removing. The extraction's one likely failure mode is
@@ -3781,6 +3832,47 @@ fixture crawl must actually have measured something (≥3 pages, non-empty issue
 a sitemap read, images seen), and at least one of the preflight's own site-root
 findings must be present. Four mutations were applied; three were caught and the
 fourth is the dead `host` described above.
+
+
+### 4.45 The robots.txt rules shown to the reader are directives only (Phase 9 gate D4, 2026-11-30)
+
+`_preflight` reports the site's robots.txt back to the dashboard as
+`robots_rules`, a list of lines. Comments and blank lines are filtered out,
+because a comment presented as a directive is a statement about the user's site
+that is not true — the reader would see `# Added by Yoast SEO` listed among the
+rules governing their crawl.
+
+**A leading UTF-8 BOM defeats the obvious filter.** `U+FEFF` is a format
+character, not whitespace, so `"\ufeff# comment".strip()` returns the BOM and
+the `#` is no longer the first character: the comment is kept and shown as a
+directive. A BOM is legal in robots.txt and some generators emit one. The
+filter therefore strips a leading BOM from the file before splitting it, which
+also prevents the BOM surviving inside a genuine first directive and rendering
+as a stray glyph in front of it.
+
+The llms.txt check a hundred lines earlier in the same function already did
+this, with a comment naming the generators that emit one. The robots filter
+performed the identical `#` test without it — the same rule applied in one
+place and not its sibling, which is `LEARNINGS.md` P5.
+
+**Tests.** `tests/test_robots_rules_are_rules.py` (8 tests) calls `_preflight`
+directly — possible only because item 9.4 made it a module-level function; the
+filter had no test for as long as it was unreachable without running a whole
+crawl. The fixture carries a comment, an indented comment, a bare `#`, blank
+and whitespace-only lines, a directive with trailing whitespace, one with a
+leading tab, a 253-character directive, and a directive with a trailing
+comment, because each universal-property assertion ("no kept line is a
+comment") is also true of an empty list. Every such test asserts a non-empty
+result first. Six mutations are recorded as caught: deleting the filter,
+dropping either half of its condition, `strip()` to `lstrip()`, a silent
+`stripped[:200]` truncation, and removing the BOM strip.
+
+**Known divergence, not fixed here.** `api/routers/crawl.py` filters the same
+list again with its own implementation and truncates to ten directives, so a
+site with forty rules shows all forty after a crawl and ten after a rescan,
+with nothing saying thirty are missing. That is one rule with two
+implementations (P13) plus a silent drop (P2/P9), and the resolution — show all
+or say "10 of 40" — is a product decision carried in `TODO.md`.
 
 
 ## 5. Fix capabilities
