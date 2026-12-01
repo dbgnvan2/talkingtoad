@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (36)
+## Adjacent — found while fixing, deliberately not swept in (38)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -773,6 +773,31 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   describes the golden fixture in `test_report_output_survives_refactor.py`,
   not this class -- as if it described the output class. The coverage gap it
   recorded does not exist; the route gap above is the real one.
+
+- [ ] **G20-O1: attribution is by frame name, so any sanctioned frame on the
+  stack counts.** `TestNoHeadingIsDrawnOutsideChapterTitle` decides who drew a
+  heading by walking 24 frames and looking for a name in `_SANCTIONED`. Gate 20
+  measured the consequence: a running header drawn during a page break *inside*
+  `chapter_title` is attributed to `chapter_title` -- recorded as
+  `(18.0, 'R UNNING HEADER', ['chapter_title'])`. Not reachable in the shipped
+  code, where the header is 8pt, and gate 20 found no way to exploit it (none
+  of its callback, generator or deferred-render attacks landed: 20 heading
+  draws, none unattributed, the sanctioned frame 5 frames up against a 24-frame
+  walk). Left because the alternative -- attributing by object identity or an
+  explicit marker set inside `chapter_title` -- is a change to production code
+  for a hole nothing can currently reach, and this item exists so that the
+  limit is known rather than discovered.
+
+- [ ] **G20-O2: the chapter_title floor test cannot see a dict-spread size.**
+  `test_the_heading_helper_still_draws_a_heading` reads positional and
+  `kw.arg == "size"` arguments, so `chapter_title("x", **{"size": 12})` is
+  invisible to it. The property itself is still protected -- gate 20 measured
+  that the 12pt dict variant reddens
+  `test_the_observer_sees_the_real_chapter_headings`, because a 12pt chapter
+  stops being observed as a heading -- so this is a gap in which test owns the
+  route, not in whether the route is caught. Left because the output class is
+  the one that owns heading detection now and the floor test is the fast
+  second net; closing it means teaching an AST test to evaluate a dict spread.
 
 - [ ] **G18-N1: gate 18's statement-count note is not accepted, with the
   measurement.** The gate reported as non-blocking that `generate_excel_report`

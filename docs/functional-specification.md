@@ -4474,8 +4474,13 @@ test files exist for the two properties the golden snapshot cannot see:
   PDF is a picture and which no reading of fpdf2's text machinery will ever
   see. Both are declared as exclusions by
   `test_the_routes_this_class_cannot_see_are_the_ones_declared`, which measures
-  that each produces no fragment today and that `report_generator.py` calls
-  neither, so the exclusion is held by a test rather than by this paragraph. The observation points are `_render_styled_text_line` -- the
+  that each produces no fragment today -- gate 20 confirmed it for the case
+  that matters, a 900x200 PNG carrying text at 96pt, which yields zero
+  fragments and extracts as the empty string -- and that neither route is
+  *named* in `report_generator.py`'s source. That second half is a substring
+  check, not a call graph: `getattr(pdf, "image")(...)` would pass it. The
+  underlying fact is true today, and the sentence now says what the mechanism
+  does rather than what it would have to do. The observation points are `_render_styled_text_line` -- the
   fragment renderer that `cell`, `multi_cell`, `write`, `write_html` and the
   text-region API all funnel into -- and `text()`, the one low-level call that
   does not. The size is read per fragment rather than off the document because
@@ -4514,7 +4519,15 @@ test files exist for the two properties the golden snapshot cannot see:
   (`_UNREACHED_CHAPTERS`) is about the golden fixture in that file and says
   nothing about this class, which reaches all sixteen. What the output class
   does not catch is a heading below `_HEADING_PT`, since 14pt is in live use
-  for sub-labels, and the two zero-fragment routes declared above.
+  for sub-labels; the two zero-fragment routes declared above; and a chapter
+  drawn inside a branch no fixture takes. Gate 20 measured that third case --
+  `add_page()` plus `write_html("<h1>")` behind `total_images > 100` in
+  `_render_image_health_section` passes the full suite -- and it is a limit of
+  fixture coverage rather than of the observer: the observer would see that
+  heading the moment a fixture took the branch. The earlier draft of this
+  sentence closed the list over the first two, which is the same shape of error
+  as the claims gates 17 to 19 rejected, in the paragraph written to correct
+  them.
   `_FIXTURE_OMITS` continues to declare what `_everything()` does not open,
   falsified by a test rather than left as a gap.
 
@@ -4523,7 +4536,11 @@ test files exist for the two properties the golden snapshot cannot see:
   helper; `chapter_title` defaulted to 12; `chapter_title` called positionally
   with 12; `set_font_size(18)` alone and again with a draw; `font_size_pt = 18`;
   `font_size_pt` composed with `+=`; `local_context(font_size_pt=18)`;
-  `write_html("<h1>")`; a size passed as `**{"size": 18}`; a `table()` heading
+  `write_html("<h1>")`; a size passed as `**{"size": 18}`, which the
+  `chapter_title` floor test cannot see -- it reads `kw.arg == "size"` -- and
+  which is caught instead by the chapter-list test and by both observer tests,
+  since the section body inherits the 18pt `chapter_title` leaves set; a
+  `table()` heading
   at 20pt; a second cover heading at 20pt as a literal and again as a module
   constant; a third cover heading at 24pt reusing the font already set, which
   is gate 19's break; and `_para`'s default raised to 16. The count in the
