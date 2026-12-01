@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (26)
+## Adjacent — found while fixing, deliberately not swept in (31)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -443,6 +443,48 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   fail loudly on recorded-set equality rather than silently, so there is no
   wrong-answer path — but the parse is version-coupled.
 
+
+
+<!-- Gates 12 and 13 non-blocking findings, APPROVED 2026-12-01. Each is a -->
+<!-- precision claim about wording rather than a defect in code or a test. -->
+
+
+- [ ] **G13-O1: "this sentence has now published a wrong one twice" is true of
+  the entry, not of the sentence.** The "four files" error was in the preceding
+  bullet of the same `LEARNINGS.md` entry, not in the sentence the parenthesis
+  sits in. The claim holds at the granularity a reader cares about and is wrong
+  at the granularity the words use — which is the category this whole batch has
+  been rejected on, so it is recorded rather than left.
+
+- [ ] **G13-O2: the same sentence still publishes other counts.** Removing the
+  test-module count made "no count is published here" true of that count, while
+  "a fifth reader", "the fourth copy" and "all four" remain in the entry. None
+  is measured. They are narrower than the one removed — each names a specific
+  enumeration whose correctness was established by a `git grep` recorded in the
+  entry itself — but "no count is published here" is a stronger sentence than
+  the entry supports.
+
+- [ ] **G13-O3: the invisible-form list omits `operator.attrgetter`.**
+  `LEARNINGS.md` lists `getattr`, `vars` and `__dict__` as reads the AST walk
+  cannot see. `tests/test_robots_bom_and_groups.py` also pins
+  `operator.attrgetter("raw_text")` as invisible, so the test covers one form
+  the prose does not name.
+
+- [ ] **G13-O4: "a fifth reader cannot appear silently" is module-granular
+  (gate 10 N1, unchanged by this batch).** The recorded set holds module paths,
+  so a new module fails the comparison but a second `data.raw_text` read added
+  inside an existing module changes no entry and is invisible. Safe, because
+  the constructor holds the invariant — which is why the rule was moved there —
+  but the word "reader" is looser than "module that reads it".
+
+- [ ] **G12-O1: gate 12's own report publishes an undercount, and is committed.**
+  `docs/cycles/2026-12-01_phase9-gate12-qa-gate.md` says "three modules at four
+  sites" in its summary while its own finding lists ten lines. The module figure
+  was right; the site figure is ten. Gate 13 settled it independently (three
+  modules, ten `ast.Attribute` sites). The wrong figure survives only in the
+  historical gate-12 record, which is left as written — a gate report is
+  evidence of what that reviewer measured, and editing it would destroy that.
+  `48bb563`'s commit message and the gate-13 report both say ten.
 
 
 <!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
