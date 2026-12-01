@@ -12,8 +12,17 @@ against the thing it describes, now, rather than trusting that whoever added an
 item also updated the header. A header nobody checks is a header that drifts,
 and the cost of checking it is this file.
 
-Adversarial case: `test_a_wrong_count_is_caught` proves the test is not
-satisfied by the parse succeeding.
+The third QA gate then broke the first version of this test: it matched only
+`- [ ]`, so an item added as `* [ ]` was invisible and the header could be
+right about the items the regex happened to see while wrong about the section.
+The count now accepts any Markdown bullet marker, and a bullet in the section
+that is *not* a checkbox item is flagged rather than ignored -- so a new item
+in any shape is either counted or reported, and the regex cannot quietly
+disagree with the file.
+
+Adversarial cases: `test_a_wrong_count_is_caught` proves the check is not
+satisfied by the parse succeeding, and `test_an_item_in_another_bullet_style_is_counted`
+replays the gate's evasion.
 """
 
 from __future__ import annotations
@@ -44,9 +53,22 @@ def _section(text: str) -> tuple[int, str]:
     return int(hdr.group(1)), body
 
 
+# Any Markdown bullet marker, so an item written as `* [ ]` or `+ [ ]` counts.
+# Up to three leading spaces is still a top-level list item in Markdown.
+_ITEM = re.compile(r"^\s{0,3}[-*+] \[[ x]\] (.+)$", re.M)
+_BULLET = re.compile(r"^\s{0,3}[-*+] (.+)$", re.M)
+
+
 def _items(body: str) -> list[str]:
-    """Top-level checkbox items only — sub-bullets are detail, not items."""
-    return re.findall(r"^- \[[ x]\] (.+)$", body, re.M)
+    """Top-level checkbox items. Sub-bullets would be detail, not items."""
+    return _ITEM.findall(body)
+
+
+def _non_item_bullets(body: str) -> list[str]:
+    """Top-level bullets that are not checkbox items, so cannot be counted."""
+    items = set(_items(body))
+    return [b for b in _BULLET.findall(body) if b not in items
+            and not re.match(r"^\[[ x]\] ", b)]
 
 
 class TestTheAdjacentCountIsChecked:
@@ -72,6 +94,31 @@ class TestTheAdjacentCountIsChecked:
         _stated, body = _section(TODO.read_text())
         thin = [i for i in _items(body) if len(i.strip()) < 30]
         assert not thin, f"Adjacent items with no description: {thin}"
+
+    def test_every_bullet_in_the_section_is_a_countable_item(self):
+        """A bullet that is not a checkbox cannot be counted, so flag it.
+
+        The alternative is a section where some entries are counted by the
+        header and some are not, which is the drift this file exists to stop.
+        """
+        _stated, body = _section(TODO.read_text())
+        stray = _non_item_bullets(body)
+        assert not stray, (
+            "top-level bullets in the Adjacent section that are not `- [ ] ` "
+            f"items, so the header count cannot include them: {stray}. Make "
+            "each one a checkbox item, or move it into the section's prose."
+        )
+
+    def test_an_item_in_another_bullet_style_is_counted(self):
+        """The gate's evasion: `* [ ]` was invisible to the first version."""
+        _stated, body = _section(TODO.read_text())
+        before = len(_items(body))
+        added = body + "\n* [ ] **A new adjacent** with a description long "\
+                       "enough to clear the floor.\n"
+        assert len(_items(added)) == before + 1, (
+            "an item written with a '*' bullet is not counted, so the header "
+            "could be wrong while this file reports it correct"
+        )
 
     def test_a_wrong_count_is_caught(self):
         """The check must fail on a mismatch, not merely parse."""

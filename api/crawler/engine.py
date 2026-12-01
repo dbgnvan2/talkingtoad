@@ -615,7 +615,16 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
     _robots_found = robots_data is not None and robots_data.raw_text is not None
     _robots_rules: list[str] = []
     if _robots_found and robots_data and robots_data.raw_text:
-        for line in robots_data.raw_text.splitlines():
+        # Strip a leading UTF-8 BOM before anything inspects the first line.
+        # `"\ufeff".strip()` does NOT remove it (U+FEFF is a format character,
+        # not whitespace), so a BOM'd "# comment" does not start with "#" and
+        # would be shown to the reader as one of the site's own directives --
+        # the exact untrue statement this filter exists to prevent. The
+        # llms.txt check below already does this, for the same reason and with
+        # the same note about generators emitting one. Found by the second
+        # Phase 9 QA gate (D4).
+        raw_text = robots_data.raw_text.lstrip("\ufeff")
+        for line in raw_text.splitlines():
             stripped = line.strip()
             if stripped and not stripped.startswith("#"):
                 _robots_rules.append(stripped)
@@ -1107,9 +1116,15 @@ async def run_crawl(
                 images_measured=images_measured,
                 images_measurable=images_measurable,
             )
-            # A caller-facing message first: an exit passing a name that is
-            # not a field is a typing mistake at THIS call site, and saying so
-            # beats the generic complaint from `_complete`.
+            # A MESSAGE SHIM, NOT THE GUARD. `_complete` below is the single
+            # implementation of the completeness rule and it already rejects an
+            # unknown name. This repeats that one check only to name the call
+            # site: an exit passing a name that is not a field is a typing
+            # mistake *here*, and saying so beats the generic complaint from a
+            # module-level helper. Deleting these two lines changes no
+            # behaviour, only the error text. (Second Phase 9 QA gate,
+            # observation 3: flagged as a second implementation of one rule,
+            # which it is -- kept deliberately, labelled rather than removed.)
             unknown = set(measured) - set(fields)
             assert not unknown, f"not a CrawlResult field: {sorted(unknown)}"
             fields.update(measured)

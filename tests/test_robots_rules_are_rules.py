@@ -37,6 +37,7 @@ ROBOTS_TXT = (
     "\n"
     "User-agent: *   \n"                 # trailing whitespace: must be trimmed
     "Disallow: /wp-admin/\n"
+    "Crawl-delay: 10\n"
     "   \n"
     "   # an indented comment is still a comment\n"
     "\tAllow: /wp-admin/admin-ajax.php\n"   # leading tab: must be trimmed
@@ -49,6 +50,7 @@ ROBOTS_TXT = (
 EXPECTED = [
     "User-agent: *",
     "Disallow: /wp-admin/",
+    "Crawl-delay: 10",
     "Allow: /wp-admin/admin-ajax.php",
     "Sitemap: https://example.com/sitemap.xml",
     LONG_RULE,
@@ -115,6 +117,70 @@ class TestOnlyDirectivesAreKept:
         kept = [r for r in preflight.robots_rules if r.startswith("Disallow: /deep")]
         assert kept == [LONG_RULE], f"the long directive was altered: {kept}"
         assert len(LONG_RULE) > 200, "fixture no longer tests truncation"
+
+    @pytest.mark.asyncio
+    async def test_the_crawl_delay_the_crawler_obeys_is_shown_to_the_reader(self):
+        """The one directive the reader can check against our own behaviour.
+
+        `_preflight` parses `Crawl-delay` into the spacing the crawl actually
+        uses, a few lines above this filter. If the filter dropped or altered
+        that line, the dashboard would show a different politeness contract
+        from the one we honoured — and the reader has no way to tell which is
+        real. Named by the second QA gate as the most realistic of four
+        surviving mutations (dedupe, a colon filter, a `[:300]` truncation and
+        dropping every `Crawl-delay:` line), all of which this closes for the
+        directive that matters.
+
+        The directive sits inside the group, before the fixture's first comment
+        line, because `_parse_robots` treats a comment as ending the group and
+        so drops any `Crawl-delay` that follows one -- a separate defect, found
+        while writing this test and specified in
+        `docs/pending/2026-11-30_robots-bom-parser.md`. This test asserts the
+        filter's contract, not that defect.
+        """
+        preflight = await _run(ROBOTS_TXT)
+        assert "Crawl-delay: 10" in preflight.robots_rules, (
+            f"the crawl-delay directive was not reported: "
+            f"{preflight.robots_rules}"
+        )
+        # And the crawl really did read it, so the two cannot drift apart
+        # silently: 10s, not the default spacing.
+        assert preflight.crawl_delay_s == 10.0, (
+            f"the reported rule and the honoured delay disagree: "
+            f"rule says 10, crawl used {preflight.crawl_delay_s}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_byte_order_mark_does_not_turn_a_comment_into_a_rule(self):
+        """A BOM'd first line is the original defect, by a side door.
+
+        `"\ufeff".strip()` does not remove U+FEFF -- it is a format character,
+        not whitespace -- so `"\ufeff# comment".strip().startswith("#")` is
+        False and the comment is kept as a directive. Legal robots.txt, and
+        what some generators emit. Found by the second Phase 9 QA gate (D4);
+        the llms.txt check in the same function already stripped it.
+        """
+        preflight = await _run("\ufeff" + ROBOTS_TXT)
+        assert preflight.robots_found is True
+        offenders = [r for r in preflight.robots_rules if "#" in r[:1]]
+        assert not offenders, f"a BOM'd comment was kept as a rule: {offenders}"
+        assert preflight.robots_rules == EXPECTED, (
+            "a BOM must change nothing about the rules reported: "
+            f"{preflight.robots_rules}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_byte_order_mark_does_not_corrupt_a_kept_directive(self):
+        """The other half: a BOM before a real directive must not survive.
+
+        Stripping only the comment case would leave `\ufeffUser-agent: *` in
+        the list, which renders as a stray glyph in front of the rule.
+        """
+        preflight = await _run("\ufeffUser-agent: *\nDisallow: /x/\n")
+        assert preflight.robots_rules == ["User-agent: *", "Disallow: /x/"], (
+            f"BOM leaked into a kept directive: {preflight.robots_rules!r}"
+        )
+        assert not any("\ufeff" in r for r in preflight.robots_rules)
 
     @pytest.mark.asyncio
     async def test_a_robots_txt_of_nothing_but_comments_yields_no_rules(self):

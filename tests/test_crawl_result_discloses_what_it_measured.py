@@ -30,13 +30,16 @@ hatch you have to write down is one you have to justify.
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import dataclasses
+from pathlib import Path
 
 import httpx
 import pytest
 import respx
 
+from api.crawler import engine as engine_mod
 from api.crawler.engine import CrawlResult, CrawlSettings, run_crawl
 
 BASE = "https://example.com/"
@@ -356,76 +359,143 @@ class TestNoDisclosureFieldIsLeftAtItsDefault:
 
 
 class TestEveryConstructionSiteIsGuarded:
-    """A completeness guard is only as good as its coverage of build sites.
+    """Every `CrawlResult(...)` in `api/` must take its fields from `_complete`.
 
-    Added 2026-11-30 after the second Phase 9 QA gate. The first fix for the
-    one-directional guard was placed inside `_finish`, which is one of the two
-    places a `CrawlResult` is built; the early-abort path builds one in
-    `_nothing_measured` and so kept defaulting a forgotten field silently. The
-    guard now lives in a single module-level `_complete()` and both sites route
-    through it (`LEARNINGS.md` P13: one rule, one implementation).
+    Added 2026-11-30 after the second Phase 9 QA gate, which found the first
+    completeness fix inside `_finish` while `_nothing_measured` built a result
+    without it. The guard now lives in one module-level `_complete()` and both
+    sites route through it (`LEARNINGS.md` P13).
 
-    The lesson the gate taught was procedural — "find the sites by grepping for
-    the constructor, not by recalling where the bug was seen". This test is
-    that grep, so a third construction site added later cannot bypass the guard
-    quietly. It reads the source rather than the behaviour, because that is the
-    only way to see a site no test happens to exercise.
+    Written as an AST walk, not a text grep. The first version of this test
+    kept source lines containing `"CrawlResult("` and required `"_complete("`
+    on the same line, and the third gate broke it three ways:
+
+    * a comment mentioning `_complete()` satisfied it, leaving the call
+      unguarded;
+    * `_FACTORY = CrawlResult` then `_FACTORY(**fields)` contained no
+      `"CrawlResult("` text at all, so the site was invisible;
+    * a correctly guarded call split over two lines FAILED it, pushing authors
+      toward one-line calls to satisfy a grep.
+
+    The AST sees calls, not characters, so none of those apply. The alias case
+    cannot be seen in the call itself, so it is closed separately by refusing
+    any assignment that binds the `CrawlResult` class to another name.
+
+    Scope is every module under `api/`, not just `engine.py`: a result built in
+    a router or a service would default its disclosure fields just as quietly,
+    and today's two sites both being in `engine.py` is a fact about today.
+    `tests/` is deliberately excluded -- `tests/test_crawl_engine.py` builds a
+    bare all-defaults `CrawlResult` on purpose, to assert no surface renders a
+    default as a measurement.
     """
 
-    @staticmethod
-    def _sites() -> list[str]:
-        from pathlib import Path
+    API_ROOT = Path(__file__).resolve().parent.parent / "api"
 
-        from api.crawler import engine as engine_mod
-
-        src = Path(engine_mod.__file__).read_text()
-        return [
-            line.strip()
-            for line in src.splitlines()
-            if "CrawlResult(" in line and "class CrawlResult" not in line
-        ]
+    @classmethod
+    def _modules(cls) -> list[Path]:
+        return sorted(cls.API_ROOT.rglob("*.py"))
 
     @staticmethod
-    def _complete_dict() -> dict:
-        """Key set only — `_complete` inspects names, never values."""
-        return {f.name: None for f in dataclasses.fields(CrawlResult)}
+    def _is_crawl_result(func: ast.expr) -> bool:
+        """`CrawlResult(...)` or `something.CrawlResult(...)`."""
+        if isinstance(func, ast.Name):
+            return func.id == "CrawlResult"
+        if isinstance(func, ast.Attribute):
+            return func.attr == "CrawlResult"
+        return False
 
-    def test_there_is_at_least_one_site(self):
-        """The grep guards nothing if it silently matches nothing."""
-        assert self._sites(), (
-            "no CrawlResult construction found in the engine source — if the "
-            "constructor was renamed, rename it here too"
+    @staticmethod
+    def _guarded(call: ast.Call) -> bool:
+        """True when the fields come through a `_complete(...)` call.
+
+        The shape is `CrawlResult(**_complete(...))`: `_complete` is the value
+        of the double-star keyword, so it is a child of the call, not a parent.
+        """
+        for kw in call.keywords:
+            if kw.arg is None and isinstance(kw.value, ast.Call):
+                f = kw.value.func
+                name = f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")
+                if name == "_complete":
+                    return True
+        return False
+
+    @classmethod
+    def _calls(cls) -> list[tuple[Path, ast.Call]]:
+        found = []
+        for mod in cls._modules():
+            try:
+                tree = ast.parse(mod.read_text())
+            except SyntaxError:  # pragma: no cover - would fail the suite anyway
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and cls._is_crawl_result(node.func):
+                    found.append((mod, node))
+        return found
+
+    def test_the_walk_finds_the_known_sites(self):
+        """Anti-vacuity: a walk that finds nothing would pass every check."""
+        calls = self._calls()
+        assert len(calls) >= 2, (
+            f"expected at least the two known CrawlResult construction sites, "
+            f"found {len(calls)}. If the constructor was renamed, rename it in "
+            f"_is_crawl_result too -- otherwise this test now guards nothing."
         )
 
     def test_every_site_routes_through_the_completeness_guard(self):
-        unguarded = [s for s in self._sites() if "_complete(" not in s]
+        unguarded = [
+            f"{mod.relative_to(self.API_ROOT.parent)}:{call.lineno}"
+            for mod, call in self._calls()
+            if not self._guarded(call)
+        ]
         assert not unguarded, (
-            "a CrawlResult is built without the completeness guard:\n  "
+            "a CrawlResult is built without the completeness guard at:\n  "
             + "\n  ".join(unguarded)
-            + "\n\nEvery construction site must call _complete(), or a field "
-            "added to CrawlResult later will reach the dashboard at its "
-            "dataclass default — which for a count is a measurement of zero. "
+            + "\n\nEvery construction site must pass its fields through "
+            "_complete(), or a field added to CrawlResult later will reach the "
+            "dashboard at its dataclass default -- which for a disclosure "
+            "count is a measurement of zero, not a blank. "
             "See docs/functional-specification.md Section 4.43."
+        )
+
+    def test_the_class_is_not_aliased_to_another_name(self):
+        """`_F = CrawlResult` then `_F(**fields)` would evade the walk above."""
+        aliases = []
+        for mod in self._modules():
+            try:
+                tree = ast.parse(mod.read_text())
+            except SyntaxError:  # pragma: no cover
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and self._is_crawl_result(node.value):
+                    targets = [
+                        t.id for t in node.targets if isinstance(t, ast.Name)
+                    ]
+                    aliases.append(
+                        f"{mod.relative_to(self.API_ROOT.parent)}:{node.lineno} "
+                        f"-> {targets}"
+                    )
+        assert not aliases, (
+            "CrawlResult is bound to another name, which lets a construction "
+            f"site evade the guard check:\n  " + "\n  ".join(aliases)
         )
 
     def test_the_guard_rejects_a_missing_field(self):
         """Called directly, the guard must refuse an incomplete dict."""
-        from api.crawler import engine as engine_mod
-
         short = {k: v for k, v in self._complete_dict().items() if k != "pages"}
         with pytest.raises(AssertionError) as exc:
             engine_mod._complete(short)
         assert "pages" in str(exc.value)
 
     def test_the_guard_rejects_an_unknown_field(self):
-        from api.crawler import engine as engine_mod
-
         with pytest.raises(AssertionError):
             engine_mod._complete({**self._complete_dict(), "not_a_field": 1})
 
     def test_the_guard_passes_a_complete_dict(self):
         """Otherwise the two tests above would pass on any exception at all."""
-        from api.crawler import engine as engine_mod
-
         d = self._complete_dict()
         assert engine_mod._complete(d) == d
+
+    @staticmethod
+    def _complete_dict() -> dict:
+        """Key set only -- `_complete` inspects names, never values."""
+        return {f.name: None for f in dataclasses.fields(CrawlResult)}
