@@ -308,101 +308,267 @@ class TestTheChapterListIsComplete:
             f"does: {rendered}. Move them into _EXPECTED_ORDER's coverage.")
 
 
-# A chapter heading is 18pt (TalkingToadReport.chapter_title's default). Direct
-# set_font calls in the module run 8..14 for body text and sub-labels, and 24
-# and 48 on the cover. Nothing sits between 15 and 23, so 15 is the lowest
-# threshold that separates "a heading" from "emphasised body text" without
-# guessing -- measured, not chosen.
 _HEADING_PT = 15
 
-# The one function allowed to draw a heading-sized font itself. The cover has no
-# chapter title: it is the title.
+# The chapter-heading helper, and the one function allowed to draw a heading
+# without it: the cover has no chapter title, it IS the title.
+_HEADING_HELPER = "chapter_title"
 _HAND_DRAWN_HEADING_IS_ALLOWED_IN = {"_render_title_page"}
+_SANCTIONED = _HAND_DRAWN_HEADING_IS_ALLOWED_IN | {_HEADING_HELPER}
+
+# Heading-sized font calls the cover is allowed to make. Bounding it is the
+# point: an exemption with no number on it lets a second chapter be drawn
+# inside the cover at any size.
+_COVER_HEADING_FONTS = 2
+
+
+def _innermost_function(tree) -> dict[int, str]:
+    """line -> innermost enclosing function name (nested helpers included)."""
+    owner: dict[int, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for line in range(node.lineno, node.end_lineno + 1):
+                owner[line] = node.name          # later = more deeply nested
+    return owner
+
+
+# Every route fpdf2 offers to a font size. Derived from the library in
+# `test_the_scan_covers_every_route_to_a_font_size`, not trusted as a literal:
+# a size set through a route this scan does not read is a chapter it cannot see,
+# which is the whole class of defect gate 17 found.
+_SIZE_CALLS = {"set_font", "set_font_size"}
+_SIZE_ATTRS = {"font_size", "font_size_pt"}
+
+
+def _set_font_size_expressions(tree) -> list[tuple[int, str, ast.expr]]:
+    """(line, innermost function, the size expression) for every font sizing."""
+    owner = _innermost_function(tree)
+    out = []
+
+    def record(node, expr):
+        out.append((node.lineno, owner.get(node.lineno, "<module>"), expr))
+
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _SIZE_CALLS):
+            args = [a for a in node.args
+                    if not (isinstance(a, ast.Constant) and isinstance(a.value, str))]
+            args += [kw.value for kw in node.keywords if kw.arg == "size"]
+            if args:
+                record(node, args[-1])
+        # pdf.font_size = 18 sets the size without calling anything.
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Attribute) and target.attr in _SIZE_ATTRS:
+                    record(node, node.value if node.value is not None else target)
+    return out
+
+
+def _resolve_size(expr: ast.expr, function: str, tree) -> int | None:
+    """The largest size this expression can take, or None if unanalysable.
+
+    None is a FAILURE, not a pass. That inversion is the whole point of this
+    helper: the version gate 17 broke collected integer literals and ignored
+    everything else, so `_gate_pt = 16; set_font(..., _gate_pt)` drew a chapter
+    with the full suite green, and so did a helper with `size=18` in its
+    signature -- which is the shape of `chapter_title` itself.
+    """
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, int):
+        return expr.value
+    if not isinstance(expr, ast.Name):
+        return None
+
+    # A parameter of the enclosing function: bounded by its default and by
+    # every literal its callers pass. One non-literal caller and it is unknown.
+    targets = [node for node in ast.walk(tree)
+               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name == function]
+    if len(targets) != 1:
+        return None          # ambiguous or absent: resolve nothing (fail closed)
+    spec = targets[0].args
+    names = [a.arg for a in spec.posonlyargs + spec.args], [a.arg for a in spec.kwonlyargs]
+    if expr.id not in names[0] + names[1]:
+        return None
+
+    candidates: list[int] = []
+    if expr.id in names[1]:
+        defaults = dict(zip(names[1], spec.kw_defaults))
+    else:
+        padded = [None] * (len(names[0]) - len(spec.defaults)) + list(spec.defaults)
+        defaults = dict(zip(names[0], padded))
+    default = defaults.get(expr.id)
+    if not (isinstance(default, ast.Constant) and isinstance(default.value, int)):
+        return None
+    candidates.append(default.value)
+
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == function):
+            continue
+        passed = [kw.value for kw in node.keywords if kw.arg == expr.id]
+        if expr.id in names[0]:
+            index = names[0].index(expr.id)
+            if len(node.args) > index:
+                passed.append(node.args[index])
+        for value in passed:
+            if not (isinstance(value, ast.Constant) and isinstance(value.value, int)):
+                return None
+            candidates.append(value.value)
+    return max(candidates)
 
 
 class TestEveryChapterGoesThroughChapterTitle:
-    """The invariant behind all three completeness checks, which they assumed.
+    """The invariant behind every completeness check here, which they assumed.
 
     Those checks read `chapter_title()` calls, the orchestrator's call list, and
-    the pages of two fixtures. Each one is satisfiable by a chapter that avoids
-    it. Gate 16 found the combination that avoids all of them: a page and a
-    heading drawn with set_font + multi_cell INSIDE `_render_blueprints_section`
-    -- the one section no fixture here enumerates, because blueprints need a
-    human-approved draft. Full suite green while the report grew a chapter.
-    Gate 15 had found two cousins of it (a heading on an existing page, a
-    chapter behind data no fixture supplies) and the answer each time was
-    another fixture, which is the wrong shape of answer: a fixture can only see
-    what it renders.
+    the pages of two fixtures. Each is satisfiable by a chapter that avoids it.
+    Gate 16 found the shape that avoided all of them -- a page and heading drawn
+    by hand inside `_render_blueprints_section`, the one section no fixture
+    enumerates -- and three rounds of answering an evasion with another fixture
+    had got nowhere, because a fixture only sees what it renders.
 
-    This is a property of the module instead. Every heading-sized font in
-    report_generator.py is drawn by `chapter_title`, which is the method the
-    chapter-list test reads, so a chapter cannot exist without appearing there.
-    The cover is the stated exception.
+    So this is a property of the module. Every `set_font` size in
+    report_generator.py is resolved; outside `chapter_title` and the cover, the
+    size must resolve to less than `_HEADING_PT`. A size the resolver cannot
+    work out fails, so a heading cannot hide behind a variable, a parameter or
+    a computed expression -- which is how gate 17 broke the first version of
+    this class, whose scan collected integer literals while its docstring
+    claimed to cover font sizes.
 
-    WHAT IT DOES NOT CATCH. A heading set at 14pt or below passes, because 14 is
-    in live use for sub-labels and excluding it would redden on correct code.
-    So this closes the shape of every evasion found so far -- all of them used
-    16 -- and not the whole class. Said plainly because the previous three
-    attempts at this each claimed more than they measured.
+    WHAT IT DOES NOT CATCH. A heading set below `_HEADING_PT`: 14pt is in live
+    use for sub-labels, so the threshold cannot go lower without reddening
+    correct code. `test_the_threshold_sits_in_a_real_gap` keeps that argument
+    honest by deriving the bound from the sizes the module actually uses rather
+    than restating 15.
     """
 
-    def _heading_fonts(self) -> list[tuple[int, int, str]]:
-        """(line, size, enclosing function) for every set_font >= _HEADING_PT."""
-        tree = ast.parse(inspect.getsource(RG))
-        owner: dict[int, str] = {}
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for line in range(node.lineno, node.end_lineno + 1):
-                    owner.setdefault(line, node.name)
-        found = []
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "set_font"):
-                for arg in list(node.args) + [kw.value for kw in node.keywords]:
-                    if (isinstance(arg, ast.Constant)
-                            and isinstance(arg.value, int)
-                            and arg.value >= _HEADING_PT):
-                        found.append((node.lineno, arg.value, owner.get(node.lineno, "<module>")))
-        return found
+    def _tree(self):
+        return ast.parse(inspect.getsource(RG))
 
     def test_no_section_draws_its_own_heading(self):
-        stray = [(line, size, fn) for line, size, fn in self._heading_fonts()
-                 if fn not in _HAND_DRAWN_HEADING_IS_ALLOWED_IN]
+        tree = self._tree()
+        stray = []
+        for line, function, expr in _set_font_size_expressions(tree):
+            if function in _SANCTIONED:
+                continue
+            size = _resolve_size(expr, function, tree)
+            if size is None or size >= _HEADING_PT:
+                stray.append((line, function, ast.unparse(expr),
+                              "unresolvable" if size is None else size))
         assert not stray, (
-            f"heading-sized text drawn outside chapter_title(): {stray}. A "
-            f"chapter drawn this way is invisible to every completeness test "
-            f"here. Call pdf.chapter_title(...) and add the heading to "
-            f"_ALL_CHAPTERS, or -- if this really is not a heading -- set it "
-            f"below {_HEADING_PT}pt.")
+            f"heading-sized or unanalysable font size outside "
+            f"{sorted(_SANCTIONED)}: {stray}. A chapter drawn this way is "
+            f"invisible to every completeness test here. Call "
+            f"pdf.chapter_title(...) and add the heading to _ALL_CHAPTERS; if "
+            f"this is not a heading, pass a literal below {_HEADING_PT}.")
 
-    def test_the_exception_is_still_needed(self):
-        """A stale allowance is as bad as a missing check (P6)."""
-        drawn_in = {fn for _, _, fn in self._heading_fonts()}
-        unused = _HAND_DRAWN_HEADING_IS_ALLOWED_IN - drawn_in
-        assert not unused, (
-            f"these functions are allowed to draw their own heading and no "
-            f"longer do: {sorted(unused)}. Remove the allowance.")
+    def test_the_heading_helper_still_draws_a_heading(self):
+        """`chapter_title(size=18)` is the floor the threshold rests on.
 
-    def test_the_threshold_still_separates_headings_from_body_text(self):
-        """_HEADING_PT is justified by a gap in the sizes actually used.
-
-        If a legitimate 15-17pt sub-label ever appears, the threshold stops
-        meaning what the docstring says and this test is where that is noticed,
-        rather than in a false failure someone silences.
+        Gate 17 changed that default to 12 and nothing went red, so the one
+        number the whole argument depends on could move silently.
         """
-        tree = ast.parse(inspect.getsource(RG))
-        sizes = {arg.value
-                 for node in ast.walk(tree)
-                 if isinstance(node, ast.Call)
-                 and isinstance(node.func, ast.Attribute)
-                 and node.func.attr == "set_font"
-                 for arg in list(node.args) + [kw.value for kw in node.keywords]
-                 if isinstance(arg, ast.Constant) and isinstance(arg.value, int)}
-        assert not {s for s in sizes if 15 <= s <= 23}, (
-            f"a font size between 15 and 23 is now in use ({sorted(sizes)}); "
-            f"chapter_title's own size is 18, so the gap that makes "
-            f"_HEADING_PT meaningful has closed. Re-justify it.")
+        tree = self._tree()
+        sizes = []
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == _HEADING_HELPER:
+                spec = node.args
+                padded = [None] * (len(spec.args) - len(spec.defaults)) + list(spec.defaults)
+                for name, default in zip([a.arg for a in spec.args], padded):
+                    if name == "size":
+                        assert isinstance(default, ast.Constant), (
+                            f"{_HEADING_HELPER}'s size default is not a literal")
+                        sizes.append(default.value)
+        assert sizes, f"{_HEADING_HELPER} no longer takes a size"
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == _HEADING_HELPER):
+                for kw in node.keywords:
+                    if kw.arg == "size":
+                        assert isinstance(kw.value, ast.Constant), (
+                            f"a {_HEADING_HELPER} call passes a non-literal size at "
+                            f"line {node.lineno}; the floor below stops meaning anything")
+                        sizes.append(kw.value.value)
+        assert min(sizes) >= _HEADING_PT, (
+            f"{_HEADING_HELPER} draws chapters at {min(sizes)}pt, below "
+            f"_HEADING_PT ({_HEADING_PT}), so a chapter is now body-sized and "
+            f"test_no_section_draws_its_own_heading cannot see one. Sizes: "
+            f"{sorted(set(sizes))}")
+
+    def test_the_threshold_sits_in_a_real_gap(self):
+        """_HEADING_PT is derived from the module, not asserted about it.
+
+        Body text and headings have to be separable by size for this class to
+        work at all. The bound is checked against both sides: no body-sized
+        call may reach it, and no heading may fall below it.
+        """
+        tree = self._tree()
+        body, heading = [], []
+        for line, function, expr in _set_font_size_expressions(tree):
+            size = _resolve_size(expr, function, tree)
+            if size is None:
+                continue                      # the test above owns this case
+            (heading if function in _SANCTIONED and size >= _HEADING_PT
+             else body).append(size)
+        assert body and heading, "nothing to compare the threshold against"
+        assert max(body) < _HEADING_PT <= min(heading), (
+            f"_HEADING_PT ({_HEADING_PT}) no longer separates the sizes in "
+            f"use: body reaches {max(body)}, headings start at {min(heading)}. "
+            f"Re-derive it rather than nudging it.")
+
+    def test_the_cover_exemption_is_bounded(self):
+        """An exemption with no number on it is a hole with a comment on it.
+
+        A second heading inside _render_title_page passes the invariant at any
+        size -- gate 17 drew one at 18pt and got nothing red.
+        """
+        tree = self._tree()
+        drawn = [(line, ast.unparse(expr))
+                 for line, function, expr in _set_font_size_expressions(tree)
+                 if function in _HAND_DRAWN_HEADING_IS_ALLOWED_IN
+                 and (_resolve_size(expr, function, tree) or 0) >= _HEADING_PT]
+        assert len(drawn) == _COVER_HEADING_FONTS, (
+            f"the cover makes {len(drawn)} heading-sized font calls, not "
+            f"{_COVER_HEADING_FONTS}: {drawn}. A heading added here is exempt "
+            f"from the invariant, so the count is the only thing holding it.")
+
+    def test_the_scan_covers_every_route_to_a_font_size(self):
+        """A route the scan does not read is a chapter it cannot see.
+
+        `set_font` was the only one it read. fpdf2 also exposes
+        `set_font_size()` and settable `font_size` / `font_size_pt` properties,
+        so a heading could be drawn through any of three routes while this class
+        looked at one -- the same gap as gate 17's, one level out. The set is
+        derived from the installed fpdf2 rather than written down, so a new
+        route in a future version reddens here instead of opening the hole
+        again silently.
+        """
+        import fpdf
+
+        offered = {name for name in dir(fpdf.FPDF) if name.startswith("set_font")}
+        assert offered == _SIZE_CALLS, (
+            f"fpdf2 {fpdf.__version__} offers {sorted(offered)} for setting a "
+            f"font, and this scan reads {sorted(_SIZE_CALLS)}. Add the "
+            f"difference to _SIZE_CALLS or the invariant has a blind route.")
+
+        settable = {name for name in dir(fpdf.FPDF)
+                    if "font_size" in name
+                    and getattr(getattr(fpdf.FPDF, name, None), "fset", None)}
+        assert settable == _SIZE_ATTRS, (
+            f"fpdf2 {fpdf.__version__} lets these attributes be assigned: "
+            f"{sorted(settable)}; this scan reads {sorted(_SIZE_ATTRS)}.")
+
+    def test_the_exemption_is_still_needed(self):
+        """A stale allowance is as bad as a missing check (P6)."""
+        tree = self._tree()
+        drawing = {function
+                   for _, function, expr in _set_font_size_expressions(tree)
+                   if (_resolve_size(expr, function, tree) or 0) >= _HEADING_PT}
+        unused = _HAND_DRAWN_HEADING_IS_ALLOWED_IN - drawing
+        assert not unused, (
+            f"these functions are exempt from the invariant and no longer draw "
+            f"a heading at all: {sorted(unused)}. Remove the allowance.")
 
 
 class TestSectionOrderIsTheCallOrder:

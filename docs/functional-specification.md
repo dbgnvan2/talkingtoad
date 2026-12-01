@@ -4437,16 +4437,64 @@ test files exist for the two properties the golden snapshot cannot see:
   rather than a new one -- also passed. Every check up to that point was
   satisfiable by a chapter that avoided it, and answering each with another
   fixture was the wrong shape of answer: a fixture only sees what it renders.
-  `TestEveryChapterGoesThroughChapterTitle` is the property instead. Every
-  `set_font` of 15pt or more in `report_generator.py` must sit in
-  `_render_title_page`, the cover being the one heading with no chapter title,
-  so a chapter cannot be drawn without going through `chapter_title()` -- the
-  method the chapter-list test already reads. 15 is the threshold because the
-  module's direct font sizes run 8-14 and 24-48 with nothing between, and a
-  test asserts that gap still exists. A heading set at 14pt or below is not
-  caught, which is stated in the test rather than left for the next gate. Page Blueprints stays out of the fixture because it needs a
-  human-approved draft, and that omission is declared in `_FIXTURE_OMITS` and
-  falsified by a test rather than left as a gap.
+  `TestEveryChapterGoesThroughChapterTitle` is the property instead.
+
+  **The first version of that property was the same mistake one level up.**
+  Gate 17 found that it collected integer literals from `set_font` calls while
+  its prose claimed to cover font sizes, so any size passed as a name was
+  invisible at any value: `_gate_pt = 16` drew a chapter with the full suite
+  green, and so did a module-level helper with `size=18` in its signature --
+  which is the shape of `chapter_title` itself. The band test rebuilt the same
+  literal-only set, so `chapter_title`'s own default was never in it and moving
+  it from 18 to 12 left all 235 report tests green. The one number the
+  threshold argument rested on could move with nothing red.
+
+  The version that ships resolves every `set_font` size expression in
+  `report_generator.py` instead of scanning for literals. A literal resolves to
+  itself; a bare name resolves only if it is a parameter of the enclosing
+  function with a literal default, bounded by that default and by every literal
+  its callers pass; anything else does not resolve, and **an unresolved size is
+  a failure, not a pass**. Outside `chapter_title` and `_render_title_page`
+  every size must resolve below `_HEADING_PT`, so a chapter cannot be drawn
+  without going through `chapter_title()` -- the method the chapter-list test
+  already reads -- and cannot hide behind a variable, a parameter or a computed
+  expression. Three further checks close what gate 17 found open:
+  `chapter_title`'s own size default and every literal its call sites pass must
+  be at or above the threshold; the threshold is checked against both sides of
+  the gap it claims, derived from the sizes in use rather than restated; and the
+  cover's exemption is bounded at the two heading-sized calls it makes, because
+  an exemption with no number on it let gate 17 draw a second heading there at
+  any size. Five mutants were run against this version and each reddens its own
+  check -- name-passed 16pt, a `_gate_heading(size=18)` helper, `chapter_title`
+  at 12, a 20pt second cover heading, and the nested `_para` default raised from
+  10 to 16; a 9pt body font added in the same place stays green, so the class is
+  not reddening on any edit. The `_gate_heading` and `_para` mutants also redden
+  the gap test, because a heading-sized call outside the sanctioned pair breaks
+  the gap it asserts, and the `_para` one reddens the page enumeration as well,
+  because 16pt body text rewraps the caveats onto an extra page. Those red-set
+  sizes are 1, 2, 1, 1, 3 and 0 -- stated because a red-set size published
+  without saying what it collected is the error gate 15 and gate 16 each named.
+
+  **The same gap, one level out: the scan read one route to a font size, and
+  fpdf2 offers three.** Resolving every size expression in `set_font` calls is
+  no use if a heading can be drawn without calling `set_font`. fpdf2 also
+  exposes `set_font_size()` and settable `font_size` / `font_size_pt`
+  properties, so `pdf.set_font_size(18)` and `pdf.font_size_pt = 18` each drew a
+  chapter the first version of the resolver could not see -- found here rather
+  than by gate 18, by asking what the invariant quantifies over rather than
+  re-reading what it checks. The scan now reads all three routes, including
+  attribute assignment, and `test_the_scan_covers_every_route_to_a_font_size`
+  derives the route set from the installed fpdf2 instead of restating it, so a
+  new route in a future version reddens a test rather than silently reopening
+  the hole. Both mutants redden 2.
+
+  What is still not caught is a heading set below `_HEADING_PT`: 14pt is in live
+  use for sub-labels, so the threshold cannot go lower without reddening correct
+  code. That is a numeric limit only -- the syntactic hole gate 17 used is
+  closed -- and it is stated in the test rather than left for the next gate.
+  Page Blueprints stays out of the fixture because it needs a human-approved
+  draft, and that omission is declared in `_FIXTURE_OMITS` and falsified by a
+  test rather than left as a gap.
 - **Which sections are unconditional.** Title, Dashboard Summary, AI Readiness
   and Scope & Caveats render for every job, including a clean one with no
   issues. A section acquiring a guard by accident is E7.4 — a missing section
@@ -4474,18 +4522,19 @@ the chapter is gone AND the disclosure is there. The disclosure was already
 correct; nothing tested it from this direction.
 
 **Tests.** `tests/test_excel_sheet_builders.py` (31 tests),
-`tests/test_pdf_section_builders.py` (38 tests),
+`tests/test_pdf_section_builders.py` (41 tests),
 `tests/test_report_output_survives_refactor.py` (13 tests), plus the 153
 existing report tests that were green before and after.
 
-The report-test total is 235 at this item's completion, where "report tests"
+The report-test total is 238 at this item's completion, where "report tests"
 means the 13 files under `tests/` whose names contain `report`, `excel` or
 `pdf` -- stated because an aggregate with no stated membership cannot be
 re-derived. Its history is the history of this item's reporting: 189 in the
 first commit's message, taken before the PDF builder file existed; 219 as gate
 14 measured it; 224 after the five tests that closed gate 14's coverage
 finding; 232 after the eight that closed gate 15's; 235 after the three that
-closed gate 16's.
+closed gate 16's; 238 after the three that closed gate 17's and the route gap found
+alongside them.
 
 **Adjacent, found and not fixed.** The golden snapshot surfaced it rather than
 a reader: generating it at `2eb6d10` wrote the tab name down, before any line
