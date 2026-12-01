@@ -4126,12 +4126,12 @@ criterion), and `lstrip("\ufeffU")` — a plausible typo that eats the `U` of
 One of those five no longer exists: mutation three, whose site §4.47 deleted
 from `api/routers/crawl.py` — that file now contains no `U+FEFF` at all.
 Mutations four and five are still writable, and §4.47's table measures both:
-mutation five is row three (18 red) and mutation four is row five (2 red).
-Mutation four is **not** row two. Row two is `lstrip` instead of
-`removeprefix`, a different mutation that happens to redden the same number of
-tests; the two share only `test_only_one_bom_is_taken_at_the_front`, and
-`test_the_constructor_leaves_an_interior_u_feff_alone` — the adversarial case
-mutation four exists to justify — stays green under row two. What changed
+mutation five is **M8** (18 red) and mutation four is **M11**, the parse-site
+substitution, 2 red. Mutation four is not M7 and not M10. All three redden two
+tests and no two of them redden the same pair; §4.47 lists the pairs. The
+adversarial criterion named above, `test_a_non_leading_feff_is_not_stripped`,
+is red under M11 and green under both of the others, which is the check that
+settles the attribution. What changed
 between the revisions is the count, not the expressibility: the test file grew
 from 15 tests to 31 and the primitive became `removeprefix`. This paragraph is
 kept because it is the evidence for the fix as it was reviewed, not a current
@@ -4227,7 +4227,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (12 tests). A claim about an earlier
+`tests/test_spec_test_counts_are_real.py` (13 tests). A claim about an earlier
 revision must say "at that revision"; which claims may do so is recorded in the
 test by `(file, count)` pair, so the marker cannot be moved onto a live claim.
 The rule covers test counts in that form and nothing else: this document also
@@ -4241,7 +4241,7 @@ Recorded consumers at this revision: `api/crawler/engine.py`,
 A third class, pinned: `TestTheThreeParsersDisagreeAboutBlankLines` records
 that the three robots.txt parsers do not agree, which §4.46 implied they did.
 
-**Mutations, measured 2026-11-30 and re-runnable.** These five are the only
+**Mutations, measured 2026-11-30 and re-runnable.** These six are the only
 claims in this section no test can check, because checking them means breaking
 the code deliberately, so they are produced by a committed script —
 `./venv/bin/python tests/tools/mutate_robots_bom.py` — which compares what it
@@ -4249,18 +4249,43 @@ measures against the figures below and restores the file byte-identical.
 
 | Mutation | Tests red |
 |---|---|
-| The `__init__` invariant removed, `_parse_robots` left intact | 8 |
-| `lstrip` instead of `removeprefix`, both sites | 2 |
-| `lstrip("\ufeffU")`, the typo that eats the `U` of `User-agent` | 18 |
-| `strip()`, the wrong primitive entirely | 11 |
-| `replace` at the constructor site alone (§4.46's mutation four) | 2 |
+| M6 — the `__init__` invariant removed, `_parse_robots` left intact | 8 |
+| M7 — `lstrip` instead of `removeprefix`, both sites | 2 |
+| M8 — `lstrip("\ufeffU")`, the typo that eats the `U` of `User-agent` | 18 |
+| M9 — `strip()`, the wrong primitive entirely | 11 |
+| M10 — `replace` at the constructor site alone | 2 |
+| M11 — `replace` at the parse site alone (§4.46's mutation four) | 2 |
 
 The first is the one that matters: removing the invariant while leaving the
 parser's own strip in place is exactly the state §4.46 shipped, and it now
-fails eight tests instead of none. Rows two and five both show 2, and they are
-not the same measurement: only `test_only_one_bom_is_taken_at_the_front` is
-common to them. Equal counts in this table do not imply equal mutations, which
-is the error §4.46 made before the fifth row existed to be cited. The second is small because only two tests
+fails eight tests instead of none.
+
+**Three rows show 2 and they are three different mutations.** M7, M10 and M11
+each redden two tests, at three sites, in three different pairs:
+
+| | Red tests |
+|---|---|
+| M7 — `lstrip`, both sites | `a_second_leading_u_feff_is_kept_as_content`, `only_one_bom_is_taken_at_the_front` |
+| M10 — `replace`, constructor | `the_constructor_leaves_an_interior_u_feff_alone`, `only_one_bom_is_taken_at_the_front` |
+| M11 — `replace`, parse site | `a_non_leading_feff_is_not_stripped`, `a_second_leading_u_feff_is_kept_as_content` |
+
+No two of them share both tests. §4.46 cited its mutation four as M7's row and
+then as M10's, each time because the count matched; it is M11, and the
+adversarial criterion §4.46 names — `a_non_leading_feff_is_not_stripped` — is
+red only there. The harness therefore records a red *set* for each of these
+three and fails if any two mutations redden the same tests, because a count is
+not an identity.
+
+`tests/test_mutation_table_matches_the_harness.py` (12 tests) checks this table
+against that list: every published row is a mutation the script runs, every
+mutation the script runs has a row, the counts agree, and any mutation sharing
+a count with another must record a red set. Both conditions that allowed the
+misattribution are now red by default — M11 had no row at all to be cited, and
+M7 recorded no set that would have distinguished it. What this test does *not*
+check is §4.46's prose: a sentence naming the wrong row is still only caught by
+a reader. The attribution is given above as a measurement
+(`a_non_leading_feff_is_not_stripped` is red under M11 alone) so that a reader
+has something to run. The second is small because only two tests
 distinguish a run of BOMs from one, which is the whole behavioural difference
 between the two primitives.
 
