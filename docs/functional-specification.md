@@ -3950,6 +3950,111 @@ with nothing saying thirty are missing. That is one rule with two
 implementations (P13) plus a silent drop (P2/P9), and the resolution — show all
 or say "10 of 40" — is a product decision carried in `TODO.md`.
 
+### 4.46 A robots.txt with a UTF-8 BOM is obeyed, and a comment does not end a group (2026-11-30)
+
+Section 4.45 fixed a BOM defect in what the dashboard *shows*. This one is the
+same root cause in what the crawler *does*, in a different file, and it is the
+more serious of the two: it made the crawler disregard a site owner's stated
+wishes.
+
+**The defect.** `api/crawler/robots.py:_parse_robots()` reads each directive
+with `field, _, value = stripped.partition(":")`. A leading UTF-8 BOM survives
+`.strip()` — `U+FEFF` is a format character, not whitespace — so on the first
+line the field name parses as `\ufeffuser-agent` and matches nothing.
+`RobotFileParser` never sees a `User-agent` line, builds no group, and
+`can_fetch()` then returns True for every path. Measured 2026-11-30 with
+`CRAWLER_AGENT = NonprofitCrawler`:
+
+| robots.txt | `/wp-admin/` blocked | crawl-delay | sitemaps |
+|---|---|---|---|
+| `User-agent: *`, `Disallow: /wp-admin/`, `Crawl-delay: 2`, `Sitemap: …` | yes | 2.0 | 1 |
+| byte-identical, with a leading BOM | **no** | **None** | 1 |
+
+Two outward-facing consequences. We fetched pages the site disallowed, while
+reporting that robots.txt had been checked — checked, and found empty. And we
+ignored the requested `Crawl-delay`, so we hit the site faster than it asked.
+`Sitemap:` kept working because it is read regardless of group, which is why
+the failure was invisible in the one field a reader was most likely to notice.
+
+**A second defect in the same function.** The manual second pass — needed
+because `RobotFileParser` does not expose `Crawl-delay` or `Sitemap` — cleared
+its group state on any blank *or comment* line, and `Crawl-delay` is only read
+while that state is set. So this ordinary file lost its delay:
+
+```
+User-agent: *
+Disallow: /wp-admin/
+
+# Please crawl gently
+Crawl-delay: 10
+```
+
+A comment is not a record separator: only a `User-agent` line starts a new
+group, in both the original robots.txt convention and Google's current
+specification. The fix skips comments without touching the group state.
+
+**The blank-line case is deliberately unchanged.** The 1994 convention
+separated records with blank lines, and treating one as a separator is the
+conservative reading; Google's specification ignores them. Changing that is a
+behaviour choice rather than a defect, so it is out of scope and
+`test_a_blank_line_still_ends_the_group` pins the current reading — a test that
+exists to fail when somebody makes that choice, so it is made deliberately.
+
+**Where the strip goes, and why not a replace.** Once, at the top of
+`_parse_robots`, before either pass: `text = text.lstrip("\ufeff")`. A BOM is
+only a BOM as the first bytes of a file. A `U+FEFF` anywhere else is a
+zero-width no-break space the author put there on purpose, so
+`text.replace("\ufeff", "")` would pass the three obvious tests and silently
+corrupt a rule. That is the acceptance criterion the mutation gate exists for,
+and it is the shape a careless fix would take.
+
+**The third site.** `api/routers/crawl.py`, the single-page rescan path,
+filters the same text with its own copy of the display rule and also had no BOM
+strip, so a BOM'd comment was shown there as one of the site's directives. It
+now strips first. With `_preflight` (§4.45) and `_parse_robots`, that is all
+three places this rule is applied — P5, fix the class rather than the instance.
+
+An earlier revision of the micro-spec for this work claimed the rescan filter
+also lacked `.strip()`, so an indented comment would leak there too. That was
+false — the loop does `line = line.strip()` before testing for `#`, and
+measurement confirmed an indented comment is correctly skipped. The claim was
+written from memory of the `_preflight` defect rather than from the code, and
+it survived into an approved spec. It is recorded because the pattern matters
+more than the detail: a sibling defect inferred from a family resemblance still
+has to be measured before it is written down.
+
+**Tests.** `tests/test_robots_bom_and_groups.py` (15 tests). Criteria 1–3
+assert the BOM'd file blocks the same paths, keeps the same delay and yields
+the same sitemaps as the byte-identical clean file, with the clean fixture
+asserted to block something first — otherwise "same blocked set" is satisfied
+by two empty lists. Criterion 5 is the adversarial case above. Criteria 7–8
+cover the comment fix and its opposite risk: never resetting the group, so
+another agent's `Crawl-delay: 99` leaks into ours. Criterion 6 drives the real
+`/scan-page` endpoint with a mocked robots.txt rather than re-implementing the
+filter, because a test that copies the loop asserts only that the copy agrees
+with itself.
+
+Five mutations are recorded as caught: removing the strip from `_parse_robots`
+(3 red), restoring the comment-as-separator behaviour (2 red), removing the
+strip from the rescan path (1 red), `replace` instead of `lstrip` (1 red, the
+adversarial criterion), and `lstrip("\ufeffU")` — a plausible typo that eats
+the `U` of `User-agent` (7 red).
+
+**Not resolved here.** The rescan path still truncates the rule list to ten
+with nothing saying how many were dropped, so a site with forty directives
+shows forty after a crawl and ten after a rescan. That is P13 plus P2/P9 and
+the resolution is a product decision — show all, or say "10 of 40" — carried in
+`TODO.md`.
+
+A second adjacent, found while folding this spec: the three `# Spec:
+docs/pending/...` markers this change adds to the source cite a file the
+completion step deletes, as 75 of the 87 pending specs cited across 225 files
+already do. That is how the repo uses the marker — provenance, not a live
+pointer — so the three were left in that form and the class is recorded in
+`TODO.md` rather than changed here. The two citations in this batch that were
+live pointers were repointed at this section.
+
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

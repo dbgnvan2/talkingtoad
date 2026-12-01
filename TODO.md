@@ -524,11 +524,32 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   dashboard saying the other thirty exist — P13 (one rule, two
   implementations) and P2/P9 (a cap on core input that does not announce what
   it drops). Found while closing the gate's Q4 finding about the filter having
-  no test. Not fixed here because the user-visible question — show all, or show
+  no test. The BOM half of this divergence was closed on 2026-11-30 (spec
+  §4.46): all three sites now strip a leading BOM before testing for `#`. What
+  remains is the truncation, which is the part that needs a decision rather
+  than a fix. Not fixed here because the user-visible question — show all, or show
   ten and say "10 of 40" — is a product decision needing a micro-spec, not a
   line in a test-gap commit.
 
 <!-- Adjacent, found while verifying the Phase 9 gate-finding fixes (2026-11-30) -->
+
+- [ ] **75 of the 87 `docs/pending/` specs cited in the code no longer exist**
+  (225 files cite one; audited 2026-11-30). The per-item completion workflow
+  folds an approved micro-spec into `docs/functional-specification.md` and
+  deletes the pending file, so every `# Spec: docs/pending/...` marker left in
+  the source becomes a path that resolves to nothing. As provenance — which
+  micro-spec authorised this code, and when — the marker still does its job,
+  and that is plainly how the repo uses it. The cost is that a reader following
+  one finds nothing, and there is no mechanical way to tell a marker whose spec
+  was folded from one whose spec was lost: both are a missing file. The fix is
+  a convention change (cite the folded section, or leave the pending file as a
+  stub pointing at it) plus a guard test, applied across 225 files. Not done
+  here: this batch added three such markers in the repo's own existing form,
+  and changing the convention in the same commit that adds to it would make
+  those three the only ones of their kind. The two citations in this batch that
+  were live pointers rather than provenance — a test failure message and a
+  test docstring telling a developer where to read the rationale — were
+  repointed at section 4.46 instead.
 
 - [ ] **`test_three_oversized_images_are_measured_and_flagged` is flaky on a
   loaded machine** (`tests/test_image_head_pass_keeps_its_partials.py:186`).
@@ -586,20 +607,6 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   approved it never saw a fix, and giving `_check_nap` a per-node identity
   changes what every `ENTITY_NAP_INCOMPLETE` row says — a behaviour change
   needing its own micro-spec.
-
-- [ ] **A robots.txt with a UTF-8 BOM is parsed as having no rules at all.**
-  `api/crawler/robots.py:_parse_robots` reads the first directive's field name as
-  `\ufeffuser-agent`, which matches nothing, because `U+FEFF` survives `.strip()`.
-  Measured 2026-11-30: a BOM'd robots.txt that disallows `/wp-admin/` and asks for
-  `Crawl-delay: 2` yields **not blocked** and **no delay** — we crawl pages the site
-  disallowed and faster than it asked. Same root cause as gate finding D4, which was
-  fixed in the display filter only (spec §4.45). Not swept in, because that fix changes
-  what the dashboard shows and this one changes what the crawler does. **A second defect
-  in the same function, found while writing the filter test:** `_parse_robots` clears its
-  group state on any comment line, so `User-agent: *` / `Disallow: /x/` / `# comment` /
-  `Crawl-delay: 10` parses the delay as `None` — a comment must not delimit a group, and
-  that shape is ordinary in real files. Both are specced in
-  `docs/pending/2026-11-30_robots-bom-parser.md`.
 
 - [ ] **An invisible BOM character sits inside a string literal in `engine.py`.**
   Line 728 (the llms.txt check) is `.lstrip("<U+FEFF>")` with the *actual* character in

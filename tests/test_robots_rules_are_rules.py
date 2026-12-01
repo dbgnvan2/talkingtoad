@@ -181,12 +181,18 @@ class TestOnlyDirectivesAreKept:
         claimed all four were closed here; three of them were not closed
         anywhere. Found by the third Phase 9 QA gate (R4).
 
-        The directive sits inside the group, before the fixture's first comment
-        line, because `_parse_robots` treats a comment as ending the group and
-        so drops any `Crawl-delay` that follows one -- a separate defect, found
-        while writing this test and specified in
-        `docs/pending/2026-11-30_robots-bom-parser.md`. This test asserts the
-        filter's contract, not that defect.
+        The directive sits high in the group, above the fixture's first
+        comment and above its first whitespace-only line, because
+        `_parse_robots` used to drop any `Crawl-delay` that followed either --
+        a separate defect, found while writing this test and half-fixed on
+        2026-11-30 (functional-specification 4.46, "A second defect in the same
+        function"). Measured after that fix: a delay below a comment, indented
+        or not, is now read (10.0), and a delay below a whitespace-only line is
+        still dropped (None), because the blank-line reset is deliberately
+        unchanged. So only the second half of the placement still matters, and
+        the line stays where it is -- this test is here to assert the display
+        filter's contract, and it should not fail for a reason that belongs to
+        the parser.
         """
         preflight = await _run(ROBOTS_TXT)
         assert "Crawl-delay: 10" in preflight.robots_rules, (

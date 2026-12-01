@@ -2557,7 +2557,15 @@ async def _run_single_page_scan(
         robots_found = robots_data.raw_text is not None
         robots_rules = []
         if robots_data.raw_text:
-            for line in robots_data.raw_text.splitlines():
+            # Strip a leading BOM first: `"\ufeff# comment".strip()` keeps the
+            # BOM, so the `#` is no longer the first character and the comment
+            # is shown to the reader as one of the site's own directives. The
+            # `.strip()` below already handles an indented comment correctly;
+            # the BOM is the one case it cannot. Same rule, same reason, as
+            # `_preflight` (functional-specification 4.45) and `_parse_robots`.
+            # Spec: docs/pending/2026-11-30_robots-bom-parser.md section 3
+            raw_text = robots_data.raw_text.lstrip("\ufeff")
+            for line in raw_text.splitlines():
                 line = line.strip()
                 if line and not line.startswith("#"):
                     robots_rules.append(line)

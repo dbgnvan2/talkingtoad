@@ -126,6 +126,26 @@ def _parse_robots(
 
     Returns ``(parser, crawl_delay, sitemap_urls)``.
     """
+    # Strip a leading UTF-8 BOM before anything reads the first line.
+    # `U+FEFF` is a format character, not whitespace, so `.strip()` does NOT
+    # remove it: on a BOM'd file the first directive's field name parses as
+    # "\ufeffuser-agent", which matches nothing. `RobotFileParser` then never
+    # sees a User-agent line, creates no group, and `can_fetch()` returns True
+    # for every path -- so the crawl ignores a site's Disallow rules and its
+    # Crawl-delay while reporting that robots.txt was checked. A BOM is legal
+    # in robots.txt and some generators emit one.
+    #
+    # Stripped once, at the start of the document, NOT per line: a BOM is only
+    # a BOM as the first bytes of a file. A `U+FEFF` anywhere else is a
+    # zero-width no-break space the site author put there deliberately, and
+    # `text.replace("\ufeff", "")` would silently corrupt it.
+    #
+    # The same rule was already applied to llms.txt in `engine.py` and to the
+    # robots display filter (functional-specification 4.45); this is the third
+    # and last site (P5 -- fix the class, not the instance).
+    # Spec: docs/pending/2026-11-30_robots-bom-parser.md
+    text = text.lstrip("\ufeff")
+
     parser = RobotFileParser(robots_url)
     parser.parse(text.splitlines())
 
@@ -139,7 +159,29 @@ def _parse_robots(
 
     for line in text.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        # A comment is NOT a record separator. Only a User-agent line starts a
+        # new group, in both the original robots.txt convention and Google's
+        # current specification. Clearing the group state on a comment meant
+        # that this ordinary shape dropped the delay entirely:
+        #
+        #     User-agent: *
+        #     Disallow: /wp-admin/
+        #     # Please crawl gently
+        #     Crawl-delay: 10
+        #
+        # because `Crawl-delay` is only read while `in_relevant_section` is
+        # true. The crawl then used its own default spacing against a site that
+        # had asked for ten seconds.
+        #
+        # The blank-line case below is deliberately left as it is: the 1994
+        # convention separated records with blank lines, and treating one as a
+        # separator is the conservative reading. Google's current specification
+        # ignores blank lines too, but changing that is a behaviour choice
+        # rather than a defect, so it stays out of this fix.
+        # Spec: docs/pending/2026-11-30_robots-bom-parser.md section 1b
+        if stripped.startswith("#"):
+            continue
+        if not stripped:
             current_agents = []
             in_relevant_section = False
             continue
