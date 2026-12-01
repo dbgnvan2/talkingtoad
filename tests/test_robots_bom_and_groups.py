@@ -398,9 +398,20 @@ class TestTheBomRuleLivesInOnePlace:
             "the fetched BOM'd file did not block what it disallows"
         )
 
-    # Every module under api/ that reads `RobotsData.raw_text`. The point of
-    # recording this is that the fourth consumer was missed twice by reading
-    # the code, so a fifth cannot appear without a test saying so.
+    # Every module under api/ that reads `RobotsData.raw_text` through ordinary
+    # attribute access. The point of recording this is that the fourth consumer
+    # was missed twice by reading the code, so a fifth written the ordinary way
+    # cannot appear without a test saying so.
+    #
+    # The walk is deliberately not the thing that makes a reader safe, and it
+    # could not be: it matches `ast.Attribute`, so a reader going through
+    # `getattr(data, "raw_text")` or `data.__dict__["raw_text"]` is invisible
+    # to it -- pinned by test_the_walk_cannot_see_indirect_reads below. Those
+    # readers still get a BOM-free string, because `RobotsData.__init__` holds
+    # the invariant. This list is a notification that a new reader exists, not
+    # the guarantee that it is correct. The tenth QA gate found this comment
+    # still claiming otherwise after the same claim had been corrected in two
+    # other files.
     _KNOWN_CONSUMERS = {
         "api/crawler/engine.py",
         "api/crawler/robots.py",
@@ -408,6 +419,40 @@ class TestTheBomRuleLivesInOnePlace:
         "api/routers/utility.py",
         "api/services/ai_readiness.py",
     }
+
+    def test_the_walk_cannot_see_indirect_reads(self, tmp_path):
+        """The walk's blind spot, as a fact rather than a caveat.
+
+        Three files described this walk as catching any new reader. It catches
+        attribute reads. A module reaching the field another way is invisible,
+        and the reason that is acceptable -- the constructor holds the
+        invariant -- is only an argument if the limit itself is written down
+        and checked. So it is checked here.
+        """
+        import ast
+
+        def reads(source: str) -> bool:
+            tree = ast.parse(source)
+            return any(
+                isinstance(node, ast.Attribute) and node.attr == "raw_text"
+                for node in ast.walk(tree)
+            )
+
+        assert reads("value = data.raw_text\n"), (
+            "the walk no longer sees an ordinary attribute read, so the "
+            "consumer list has stopped working altogether"
+        )
+        for indirect in (
+            'value = getattr(data, "raw_text")\n',
+            'value = data.__dict__["raw_text"]\n',
+            'value = vars(data)["raw_text"]\n',
+        ):
+            assert not reads(indirect), (
+                f"the walk now sees {indirect.strip()!r}. That is an "
+                f"improvement, but three documents describe the walk as "
+                f"attribute-only and this test pins that description -- "
+                f"update them in the same change."
+            )
 
     @staticmethod
     def _modules_reading_raw_text() -> set[str]:

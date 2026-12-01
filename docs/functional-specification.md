@@ -4203,7 +4203,7 @@ recorded as mutation M5 only because a test caught it. `removeprefix` takes a
 string, so neither failure is expressible. A mutation that a primitive makes
 impossible is worth more than a mutation a test catches.
 
-**Tests.** `tests/test_robots_bom_and_groups.py` (31 tests), 15 of them in
+**Tests.** `tests/test_robots_bom_and_groups.py` (32 tests), 16 of them in
 three new classes. `TestTheAiReadinessChecksSeeThroughABom` asserts the clean fixture
 produces the specific expected code before comparing it with the BOM'd one, so
 "the two agree" cannot be satisfied by two equally wrong sets.
@@ -4221,6 +4221,13 @@ section:
   BOM-free, because the invariant is held at construction rather than by this
   list — which is the reason for moving it there. The list is a notification
   that a new reader exists, not the thing that makes a new reader safe.
+- `test_the_walk_cannot_see_indirect_reads` pins that limit as a fact rather
+  than a caveat: an ordinary attribute read is seen, and `getattr`, `vars` and
+  `__dict__` access are not. The tenth QA gate found the overstated version of
+  this claim still live in two further files after it had been corrected here
+  and in `PLAN-V4.0.md`, so the limit is measured now instead of described.
+  `git grep` finds every copy of such a claim in one command; reading for them
+  found two of four, twice.
 - `test_no_consumer_re_implements_the_strip` fails if any consumer mentions
   `raw_text` and `ufeff` on the same line — one rule, one place.
 
