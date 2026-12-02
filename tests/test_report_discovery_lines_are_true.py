@@ -20,8 +20,8 @@ returns None and the lines never render in any of that file's cases. The branch
 was not under-tested, it was unreached. A fixture only sees what it renders
 (the lesson of the Phase 9 gate-16 round), so these tests set the keys
 explicitly, and `TestTheCoveredBlockHoldsExactlyTheseBullets` renders the
-whole 3x3 of the values the two facts can hold rather than a chosen sample of
-it.
+cross product of the six shapes each fact's wrapper can arrive in, rather
+than a chosen sample of it.
 
 Assertions are against text extracted from the generated PDF rather than the
 `covered` list, which is a local: the claim being guarded is what the reader
@@ -67,14 +67,36 @@ it opened. What ends it is not a better sentence but removing the choice --
 both oracles over the same generated grid of every wrapper shape, and the
 remaining limits stated as limits in the two class docstrings.
 
-Measured at the file's 57 tests, in a `git archive HEAD` copy, every mutant
-each round produced is red: the original truthiness bug 36; the wrapper
-guarded instead of the field 20; the loop collapsed 29; a third line
-unconditionally 25; every line twice 16; a punctuated third label 25; a third
-label claiming "present" 25; a third line only when a fact is unmeasured 15;
-either fact measured emitting both 24; a claim printed outside the block in a
-mixed state 18; a present-`None` wrapper read as "not found" 33; and
-`summary.get(key, {})` raising AttributeError 18.
+Measured at the file's 115 tests, in a `git archive HEAD` copy, in one pass.
+Every mutant any of the six rounds produced is red, and the descriptions are
+the mutations that were actually run -- gate 26 rejected two figures for being
+attached to neighbouring mutants rather than the ones named:
+
+    58  the original truthiness bug restored
+    42  the field read but the wrapper guarded
+    37  the loop collapsed, both labels reporting the robots.txt fact
+    36  a third line `llms.txt: found`, unconditional
+    20  every discovery line twice
+    36  a third label carrying punctuation
+    36  a third label claiming in other words (`llms.txt: present`)
+    24  a third line only when robots.txt is unmeasured
+    32  either fact measured emits both lines
+    24  an extra claim INSIDE the covered block in a mixed state
+    24  the same claim AFTER the omissions block, same wording
+    12  the same, worded "XML sitemap: present"
+     6  a claim after the omissions block contradicting the block above it
+    41  any `None` wrapper, present or absent, read as "not found"
+    22  only a present literal-`None` wrapper read as "not found"
+    33  `summary.get(key, {})`, raising AttributeError into a 500
+
+The last two of the four outside-the-block rows are what the chapter-wide
+comparison bought. Before it, the gate measured both of them green across all
+57 tests: a claim worded "XML sitemap: present" and one worded
+"robots.txt (checked): found" were invisible, because the only oracle looking
+outside the covered block was a pattern over two labels and two claim words.
+The row above them was visible at 6 of 57, where that pattern happened to
+match the wording; the inside-the-block row was already covered by the block
+comparison at 18 of 57.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -134,8 +156,8 @@ async def _lines(robots=_ABSENT, sitemap=_ABSENT) -> set[tuple[str, str]]:
 
     A set, so a test states the whole claim the chapter makes about these two
     facts rather than checking one substring at a time. It is closed over the
-    two labels and deduplicates, which is why the label-closure test below
-    exists; see the module docstring.
+    two labels and deduplicates, which is why the bullet comparisons over the
+    caveats chapter exist alongside it; see the module docstring.
     """
     job = _job()
     data = await generate_pdf_report(job=job, issues=[],
@@ -228,24 +250,83 @@ class TestNotMeasuredIsNotAFinding:
 # which would split one bullet into two; nothing the block renders does.
 # ---------------------------------------------------------------------------
 
-_BLOCK_START = "What this audit covered"
-_BLOCK_END = "Sections omitted from this report"
+# The caveats chapter, split at its own headings.
+#
+# Splitting the whole chapter on " - " glues each heading onto the last bullet
+# of the block above it, and one bullet in the last block contains " - " in its
+# own prose ("Off-site authority - backlinks, ..."), which splits it in two.
+# Both are deterministic, so splitting per block keeps every list stable and
+# lets each block be compared in full.
+_HEADINGS = ["What this audit covered", "Sections omitted from this report",
+             "What this audit did not check", "What the scores mean"]
 # Bullets whose value is a date or a version and so cannot be asserted
 # literally; the label still must appear, and exactly once.
 _VOLATILE = ("Crawl date", "Scoring model")
 
 
+def _chapter_blocks(text: str) -> dict[str, list[str]]:
+    """Every bullet of the caveats chapter, keyed by the heading above it.
+
+    The last heading bounds the chapter and gets no list of its own.
+    """
+    out: dict[str, list[str]] = {}
+    pos = text.index(_HEADINGS[0])
+    for head, nxt in zip(_HEADINGS, _HEADINGS[1:] + [None]):
+        i = text.index(head, pos) + len(head)
+        j = text.index(nxt, i) if nxt else len(text)
+        if nxt is not None:
+            out[head] = [b.strip() for b in text[i:j].split(" - ") if b.strip()]
+        pos = i
+    return out
+
+
 def _covered_bullets(text: str) -> list[str]:
-    seg = text[text.index(_BLOCK_START):text.index(_BLOCK_END)]
-    seg = seg.split(_BLOCK_START, 1)[1]
     out = []
-    for part in seg.split(" - "):
-        part = part.strip()
-        if not part:
-            continue
+    for part in _chapter_blocks(text)[_HEADINGS[0]]:
         label = part.split(":", 1)[0].strip()
         out.append(label if label in _VOLATILE else part)
     return out
+
+
+# The other two blocks of the chapter, which no cell varies: whatever the two
+# discovery facts are, these bullets are the same. Pinned in full so a
+# discovery claim injected ANYWHERE in the chapter outside the covered block
+# shows up, in any wording and under any label -- the hole gate 26 found, where
+# the whole-document oracle is a pattern over two labels and two claim words
+# and saw nothing.
+_OMITTED = [
+    "Search Performance and Priority Pages were omitted: no Search Console or"
+    " GA4 data was supplied for this site, so pages could not be ranked by"
+    " what they earn. This is missing data, not a finding of no traffic.",
+    "Image Health was omitted: no images were collected during this crawl."
+    " This is not a statement that the site's images are fine.",
+    "Systemic Defects and Site Hygiene were omitted: prevalence could not be"
+    " computed for this crawl.",
+]
+_NOT_CHECKED = [
+    "Off-site authority",
+    "backlinks, referring domains and directory listings. Search Console link"
+    " data was not supplied for this site, and third-party authority scores"
+    " need a commercial index TalkingToad does not license.",
+    "Core Web Vitals and real-user performance. Page weight and image size are"
+    " measured; loading behaviour in a real browser is not.",
+    "Server logs, hosting configuration and CDN behaviour.",
+    "CMS and plugin configuration. TalkingToad reads only what the site serves"
+    " publicly; it never signs in to WordPress during a scan.",
+    "WCAG conformance. Several accessibility signals are checked, but this is"
+    " not an accessibility audit and must not be presented as one.",
+    "Anything behind a login, and any page excluded by robots.txt.",
+]
+
+
+async def _chapter(robots, sitemap) -> dict[str, list[str]]:
+    job = _job()
+    data = await generate_pdf_report(job=job, issues=[],
+                                     summary=_summary(robots, sitemap),
+                                     all_issues=[])
+    text = " ".join(" ".join((p.extract_text() or "").split())
+                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
+    return _chapter_blocks(text)
 
 
 async def _bullets(robots, sitemap) -> list[str]:
@@ -284,9 +365,21 @@ async def _bullets(robots, sitemap) -> list[str]:
 # found", one writing `summary.get(key, {})` and raising AttributeError into a
 # 500.
 #
-# So the cell list is the full cross product of the five shapes each wrapper
-# can take. Nothing is chosen, which is the point: a mutation that is wrong for
-# any arrival shape of either fact is wrong in a cell that runs.
+# So the cell list is the full cross product of the six shapes each wrapper can
+# arrive in. Nothing is chosen, which is the point: a mutation that is wrong
+# for any arrival shape of either fact is wrong in a cell that runs.
+#
+# Where each shape comes from, since "every shape the store can produce" is the
+# kind of sentence this file has been rejected for five times. `get_summary`
+# produces three of them on its normal path -- a dict whose `found` is `True`,
+# `False` or `None` -- and the literal `None` on a fault path, when the
+# discovery SELECT raises `aiosqlite.DatabaseError` and the wrapper is left at
+# the `None` it was initialised to while both keys are written anyway. The
+# remaining two, an empty dict and the key missing, `get_summary` does not
+# produce at all; they are here because this function takes a plain dict from
+# any caller and the fixture of every other report test omits both keys. The
+# claim is therefore about what the function can be CALLED with, not about what
+# one store happens to emit.
 #
 # Why this is not a copy of the implementation: each shape carries the bullet
 # it should produce as a literal string typed here, and a cell's expected list
@@ -301,6 +394,7 @@ _R_SHAPES = {
     "null":      ({"found": None, "rules": []}, None),
     "nowrapper": (None, None),
     "nokey":     (_ABSENT, None),
+    "emptydict": ({}, None),
 }
 _S_SHAPES = {
     "found":     ({"found": True, "url": "https://e.test/s.xml",
@@ -310,6 +404,7 @@ _S_SHAPES = {
     "null":      ({"found": None, "url": None, "url_count": 0}, None),
     "nowrapper": (None, None),
     "nokey":     (_ABSENT, None),
+    "emptydict": ({}, None),
 }
 
 _STATES = [
@@ -340,9 +435,9 @@ class TestTheWholeDocumentCarriesOnlyTheseClaims:
     moves its boundary, and inside the block the bullet comparison already
     covers any label -- which is where a third discovery fact would be added.
     And a duplicate, because this is a set; duplication inside the block is the
-    bullet comparison's job. In two of the four mixed cells the gate's mutant
-    prints a claim that duplicates the true one rather than contradicting it,
-    which no oracle can call wrong.
+    bullet comparison's job -- and since gate 26 that comparison covers the
+    whole caveats chapter, so a duplicate printed outside the covered block is
+    an extra element there even when it repeats a true claim.
     """
 
     @pytest.mark.parametrize(
@@ -354,6 +449,40 @@ class TestTheWholeDocumentCarriesOnlyTheseClaims:
         expected = {(b.split(": ", 1)[0], b.split(": ", 1)[1])
                     for b in expected_tail}
         assert await _lines(robots, sitemap) == expected
+
+
+class TestNothingElseInTheChapterMakesADiscoveryClaim:
+    """The rest of the caveats chapter, bullet for bullet, in every cell.
+
+    Gate 26's hole. The whole-document oracle is a pattern over two labels and
+    two claim words, so a claim printed outside the covered block in any other
+    wording was invisible: "XML sitemap: present" emitted after the omissions
+    block passed all 57 tests and told a /scan-page reader something nothing
+    had measured, and so did "robots.txt (checked): found" contradicting the
+    block above it.
+
+    The answer is the block oracle's own mechanism with the window widened to
+    the whole chapter: these two blocks are pinned in full, so an injected
+    bullet anywhere in them -- any label, any wording, any claim -- is an extra
+    element, and text appended to an existing bullet changes that bullet. The
+    cost is that the chapter's editorial prose is pinned here too; it lives in
+    one list, so a copy edit is one edit.
+
+    What is still outside every oracle in this file: a discovery claim printed
+    outside the caveats chapter altogether in wording the two-label pattern
+    does not match. Nothing emits discovery facts outside this chapter, and a
+    third discovery fact would be added to the covered block.
+    """
+
+    @pytest.mark.parametrize(
+        "name,robots,sitemap,expected_tail",
+        _STATES, ids=[c[0] for c in _STATES])
+    @pytest.mark.asyncio
+    async def test_the_other_blocks_are_untouched(
+            self, name, robots, sitemap, expected_tail):
+        blocks = await _chapter(robots, sitemap)
+        assert blocks[_HEADINGS[1]] == _OMITTED
+        assert blocks[_HEADINGS[2]] == _NOT_CHECKED
 
 
 class TestTheCoveredBlockHoldsExactlyTheseBullets:

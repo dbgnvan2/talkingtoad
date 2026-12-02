@@ -4787,32 +4787,42 @@ reaching for: a fact nobody recorded says nothing rather than guessing. One
 expression for both labels means the next discovery fact added here cannot
 acquire the same bug independently (P5).
 
-**Tests.** `tests/test_report_discovery_lines_are_true.py` (57 tests) asserts
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (115 tests) asserts
 against text extracted from the generated PDF rather than the `covered` list,
 which is a local — the claim being guarded is what the reader sees. There are
-two oracles and one grid of cells, and both oracles run over all of it:
+three oracles and one generated grid of cells, and every oracle runs over all
+of it:
 
 - a **whole-document** comparison of the set of `(label, claim)` pairs for
-  these two labels, which sees a false claim wherever in the document it is
-  printed;
-- a **block** comparison of the complete bullet list of "What this audit
-  covered", which sees a bullet under any label, with any punctuation, in any
-  wording — but only inside its window;
-- the **grid**: the cross product of the five shapes each fact's wrapper can
-  arrive in (a dict whose `found` is `True`, `False` or `None`, the literal
-  `None`, and the key missing), so 25 cells. Six named whole-document cases
-  and one guard that the bullet extractor finds the block at all complete the
-  57.
+  these two labels, which sees a claim in that wording wherever in the document
+  it is printed;
+- a **covered-block** comparison of the complete bullet list of "What this
+  audit covered", which sees a bullet under any label, with any punctuation, in
+  any wording, inside that block;
+- a **rest-of-chapter** comparison that pins the "Sections omitted from this
+  report" and "What this audit did not check" bullet lists in full, so an
+  injected bullet anywhere else in the caveats chapter is an extra element
+  whatever it says;
+- the **grid**: the cross product of the six shapes each fact's wrapper can
+  arrive in, so 36 cells per oracle. `get_summary` produces three on its normal
+  path (a dict whose `found` is `True`, `False` or `None`) and the literal
+  `None` on a fault path, when the discovery `SELECT` raises
+  `aiosqlite.DatabaseError` and the wrapper keeps the `None` it was initialised
+  to while both keys are written anyway. The other two — an empty dict and the
+  key missing — are not produced by `get_summary`; they are included because
+  this function takes a plain dict from any caller, and the fixture of every
+  other report test omits both keys.
 
-Each shape carries the bullet it should produce as a literal typed in the test
-file, and a cell's expected list is those literals concatenated, so the oracle
-is not a restatement of the rule under test. A wrong literal reddens on the
-unmutated code, which is how the table was checked.
+Six named whole-document cases and one guard that the bullet extractor finds
+the block at all complete the 115. Each shape carries the bullet it should
+produce as a literal typed in the test file, and a cell's expected list is
+those literals concatenated, so no oracle restates the rule under test. A wrong
+literal reddens on the unmutated code, which is how the table was checked.
 
-**Five rounds of review rejected five descriptions of this coverage, and no
+**Six rounds of review rejected six descriptions of this coverage, and no
 code.** The code has been correct since the one-expression fix. The sequence is
-worth recording because the shape repeated every time — an oracle narrower
-than the sentence above it, where the sentence was written in good faith right
+recorded because the shape repeated every time — an oracle narrower than the
+sentence above it, where the sentence was written in good faith immediately
 after closing the previous hole:
 
 | Round | The claim | What passed anyway |
@@ -4822,6 +4832,7 @@ after closing the previous hole:
 | 3 | bullet enumeration "across the states these two facts can take" | the five states were chosen, and `/scan-page` produces (measured, not measured), which was not among them |
 | 4 | the 3×3 grid of **values** leaves no sample | a wrapper can arrive as the literal `None`, not only as a dict whose `found` is `None`; one mutant read it as "not found", another raised AttributeError into a 500 |
 | 5 | "the whole-document tests are what cover a claim outside the block" | those six render no mixed state, so a claim printed after the block when exactly one fact was measured passed all 17 tests |
+| 6 | the whole-document oracle "sees a false claim wherever in the document it is printed" | it is a pattern over two labels and two claim words, so "XML sitemap: present" and "robots.txt (checked): found" printed after the omissions block passed all 57 tests |
 
 Round 3's premise is worth keeping in view, because it is the product's shape
 and not a test artefact: `_run_single_page_scan` writes the robots.txt columns
@@ -4830,17 +4841,17 @@ and never touches the sitemap ones, `get_summary` maps the untouched column to
 `/scan-page` reader can therefore be told "XML sitemap: not found" about a
 fact nothing ever measured — this section's own defect one level out (P31).
 
-What ended the sequence was not a better sentence but removing the choice: one
-generated grid, both oracles over it, and the residual limits stated as limits
-in the two class docstrings rather than as coverage. Those limits are: a claim
-under a third label printed **outside** the block (inside it the bullet
-comparison covers any label, and a third discovery fact would be added inside
-it); a duplicate outside the block, since the whole-document oracle is a set;
-the values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
+What ended the sequence was not a better sentence but removing the choice each
+time: one generated grid over arrival shapes, every oracle over all of it, and
+the window widened from the block to the whole chapter rather than described.
+The limits that are left are stated as limits in the class docstrings: a
+discovery claim printed **outside the caveats chapter** in wording the
+two-label pattern does not match (nothing emits discovery facts outside that
+chapter, and a third discovery fact would be added to the covered block); the
+values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
 reduces to their labels; and a bullet value containing the `" - "` separator the
-extracted text uses, which none of the block's bullets does. Two of the four
-mixed cells also cannot distinguish the round-5 mutant, because there it prints
-a claim that duplicates the true one instead of contradicting it.
+extracted text uses, which none of the chapter's bullets does except one piece
+of editorial prose whose split is pinned as it is.
 
 The first draft of the file asserted `"robots.txt" not in text` for the cases
 that should emit nothing, and failed on the fixed code for a reason unrelated
@@ -4848,30 +4859,43 @@ to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim.
 
-Twelve mutations are recorded as caught — every mutant any of the five rounds
-produced. Each figure below was produced by running that mutant against this
-file in a `git archive HEAD` copy, at the file's present 57-test scope, in one
-pass:
+Sixteen mutations are recorded as caught — every mutant any of the six rounds
+produced. Each figure was produced by running that mutant against this file in
+a `git archive HEAD` copy, at the file's present 115-test scope, in one pass:
 
 | Mutation | Red |
 |---|---|
-| the original truthiness bug restored | 36 of 57 |
-| the field read but the **wrapper** guarded, so `None` renders "not found" | 20 of 57 |
-| the loop collapsed, both labels reporting the robots.txt fact | 29 of 57 |
-| a third discovery line (`llms.txt: found`) emitted unconditionally | 25 of 57 |
-| every discovery line emitted twice | 16 of 57 |
-| a third line whose label carries punctuation | 25 of 57 |
-| a third line claiming in other words (`llms.txt: present`) | 25 of 57 |
-| a third line emitted only when the fact was not measured | 15 of 57 |
-| either fact measured emits both lines, the unmeasured one as "not found" | 24 of 57 |
-| a discovery claim printed **outside** the block in a mixed state | 18 of 57 |
-| a present-`None` wrapper read as "not found" | 33 of 57 |
-| `summary.get(key, {})`, raising AttributeError into a 500 | 18 of 57 |
+| the original truthiness bug restored | 58 of 115 |
+| the field read but the **wrapper** guarded | 42 of 115 |
+| the loop collapsed, both labels reporting the robots.txt fact | 37 of 115 |
+| a third discovery line (`llms.txt: found`) emitted unconditionally | 36 of 115 |
+| every discovery line emitted twice | 20 of 115 |
+| a third line whose label carries punctuation | 36 of 115 |
+| a third line claiming in other words (`llms.txt: present`) | 36 of 115 |
+| a third line emitted only when robots.txt is unmeasured | 24 of 115 |
+| either fact measured emits both lines | 32 of 115 |
+| an extra claim **inside** the covered block in a mixed state | 24 of 115 |
+| the same claim **after** the omissions block, same wording | 24 of 115 |
+| the same, worded "XML sitemap: present" | 12 of 115 |
+| a claim after the omissions block contradicting the block above it | 6 of 115 |
+| any `None` wrapper, present or absent, read as "not found" | 41 of 115 |
+| only a present literal-`None` wrapper read as "not found" | 22 of 115 |
+| `summary.get(key, {})`, raising AttributeError into a 500 | 33 of 115 |
 
-Denominators and numerators were measured together. Moving a denominator to a
-new scope and carrying the numerators over was itself a rejected round: a
-figure is published at the scope it was measured at, or re-measured at the
-scope it names.
+The last two outside-the-block rows are what the chapter-wide comparison
+bought: the gate measured both green across all 57 tests before it. The row
+above them was visible at 6 of 57, where the two-label pattern happened to
+match the wording, and the inside-the-block row was already covered by the
+block comparison at 18 of 57.
+
+Two earlier rounds were rejected over the figures rather than the oracle, and
+both lessons hold. Moving a denominator to a new scope and carrying the
+numerators over is not a re-measurement. And a figure has to be attached to
+the mutation that produced it: round 6 found two rows describing one mutation
+and reporting a neighbour's number — "a claim printed outside the block" was
+measured with the mutant printing it *inside*, and "a present-`None` wrapper"
+with a mutant that also repainted the absent-key shape. Both now appear as
+separate rows, measured separately.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that
