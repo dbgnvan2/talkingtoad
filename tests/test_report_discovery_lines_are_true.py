@@ -36,7 +36,7 @@ compares the rest of the caveats chapter -- the chapter title to the end of the
 document, with the covered block's own bullets replaced by a marker -- as a
 single pinned string.
 
-Nine rounds of external review rejected nine descriptions of that coverage,
+Ten rounds of external review rejected ten descriptions of that coverage,
 never the code, and the shape was identical every time: an oracle narrower than
 the sentence above it. A round here is one rejected description, not one gate:
 one gate raised two of them, and other gates in the sequence rejected figures
@@ -87,6 +87,18 @@ rather than descriptions.
    223. The same sentence also had the omissions block backwards; it is
    rendered in "plain" and absent in "rich", the opposite way round from every
    other branch.
+10. The fix for that reached the three arms that cost nothing and stated the
+   rest as limits -- and wrote that none of them is reachable from a correct
+   implementation. All three are. `crawl.py:3468` sets `performance_failed`
+   whenever the priority read raises, fresh priority data takes the not-stale
+   arm, and a job predating the `scoring_model_version` column takes the
+   absent arm; gate 30 rendered each one through the real
+   `generate_pdf_report`. Declaring a hole is not the same as declaring it
+   harmless, and the sentence told a maintainer not to bother closing the
+   three most reachable states in the chapter. It also counted a combination
+   across conditions as a fourth arm, which its own preceding clause excluded,
+   and named one -- `if performance and not offsite:` -- that is not in the
+   function at all.
 
 The lesson, which is the reason this docstring is long: a pattern-shaped oracle
 is a closed world one level up, an enumerating oracle is only as closed as its
@@ -99,10 +111,12 @@ text rather than as a list of blocks a later edit can leave a gap between, the
 job shape made part of the cell, which renders one more level of the chapter's
 branch tree per axis value rather than all of it, and the arms neither shape
 reaches stated as limits in the class docstrings instead of described as
-covered.
+covered -- and, once stated, described by what the product can actually
+produce, since "unreachable" is a claim about the product and not about the
+test.
 
 Measured at the file's 223 tests, in a `git archive HEAD` copy, in one pass.
-Every mutant any of the nine rounds produced is red, and every figure is the
+Every mutant any of the ten rounds produced is red, and every figure is the
 mutation its own line names: gate 26 rejected two figures for being attached to
 neighbouring mutants, gate 27 a third for naming a narrower body than the one
 measured, and gate 28 a fourth for a number that belonged to a neighbouring
@@ -144,8 +158,10 @@ The last three rows are round 9's probes -- the conditions nested inside the
 Limits block, each its own `if` -- and the four above them round 8's, one for
 each kind of block the job shape switches. The four before those are round 7's,
 and round 6's two were green at 57. All of them were green until the window and
-then the grid reached the state that renders them; none of the nine holes was
-in how an oracle compared.
+then the grid reached the state that renders them. Six of the ten holes were
+in what an oracle ran over; the other three -- rounds 1, 2 and 6 -- were in how
+it compared: a set deduplicates, and a pattern over two labels and two claim
+words does not match a third wording.
 
 What a figure here does and does not respond to, since four rounds have been
 rejected over these numbers. Widening the window does not move a figure for a
@@ -692,16 +708,28 @@ class TestNothingElseInTheChapterMakesADiscoveryClaim:
     - a claim emitted only on an ARM of a condition that neither shape takes.
       Two shapes fix two values per condition, which is every arm of a plain
       `if` and of the omissions block (rendered in "plain", absent in "rich"),
-      but not a third state and not a combination across conditions. Gate 29
-      measured four such arms at 0 of 223 and none is reachable from a correct
-      implementation: `if performance_failed:` (the tooling-failure wording of
-      the first omission, which needs performance absent AND the flag set), the
-      not-stale arm of Data sources, the absent-`scoring_model_version` arm of
-      the covered block, and `if performance and not offsite:`. Closing them
-      means one more pinned string per shape added, which is the trade this
-      file has already made twice;
+      but not a third state and not a combination across conditions. THREE such
+      arms are measured at 0 of 223, and all three are reachable from a correct
+      implementation -- gate 30 rendered each one through the real
+      `generate_pdf_report` from a state the product writes -- so a false claim
+      planted in any of them reaches real readers with this file green:
+      `if performance_failed:`, which `api/routers/crawl.py:3468` sets whenever
+      the priority read raises and `report_generator.py:1014` branches on; the
+      not-stale arm of Data sources, which any job with fresh priority data
+      takes (`api/services/page_priority.py:366`); and the
+      absent-`scoring_model_version` arm of the covered block, which a job
+      written before that column existed takes (`api/models/job.py:118-120`).
+      Closing them means one more pinned string per shape added, which is the
+      trade this file has already made twice. An earlier draft of this bullet
+      listed `if performance and not offsite:` as a fourth arm; it is not a
+      branch of the function at all, and a combination across conditions is the
+      case the sentence above already excludes. No instance of that case is
+      known here, and the pairs these conditions can form are not enumerated;
     - the two values `_VOLATILE` reduces to labels, and the page footers and run
-      date `_FOOTER` strips, since a cell may legitimately move those.
+      date `_FOOTER` strips, since a cell may legitimately move those;
+    - a bullet value in the covered block that itself contains the `" - "`
+      separator the extractor splits that block on, which nothing the function
+      renders does. That one is a false-red risk, not a false-green one.
     """
 
     @pytest.mark.parametrize(

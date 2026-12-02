@@ -4814,8 +4814,8 @@ of it:
   they are included because this function takes a plain dict from any caller,
   and the fixture of every other report test omits both keys. The **job**
   shapes are "plain", the chapter a job with no optional data produces — the
-  `/scan-page` shape this section exists for — and "rich", which turns on every
-  conditional branch that data can switch: performance data, an image summary,
+  `/scan-page` shape this section exists for — and "rich", which turns on the
+  blocks a job's data switches on: performance data, an image summary,
   prevalence rows, off-site data, measured `web_vitals`, a present `wp_audit`,
   a filter note, and the three coverage notes nested inside the Limits block
   (orphan, sitemap and analysis), which gate 29 found rendered in neither
@@ -4829,7 +4829,7 @@ produce as a literal typed in the test file, and a cell's expected list is
 those literals concatenated, so no oracle restates the rule under test. A wrong
 literal reddens on the unmutated code, which is how the table was checked.
 
-**Nine rounds of review rejected nine descriptions of this coverage, and no
+**Ten rounds of review rejected ten descriptions of this coverage, and no
 code.** The code has been correct since the one-expression fix. A round here is
 one rejected description, not one gate: one gate raised two of them, and other
 gates in the same sequence rejected figures rather than descriptions. The
@@ -4848,6 +4848,7 @@ immediately after closing the previous hole:
 | 7 | the two pinned blocks mean "an injected bullet anywhere else in the chapter is an extra element whatever it says" | a list of blocks reaches neither end of the chapter: four mutants printing a false claim above the covered heading, or below the "What the scores mean" list that was only a bound, passed all 115 tests |
 | 8 | the chapter pinned as one text is "the whole region, so an insertion anywhere in it changes the string" | one string is one rendering. Every cell rendered the same job, so every conditional branch of the chapter was in the same state in all 36 cells, and four mutants emitting a false claim under `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` passed all 115 tests |
 | 9 | the two job shapes mean "a claim conditional on any single branch is rendered in one of the two" | the conditions nest. Three coverage notes are each their own `if` INSIDE the Limits block, and a claim appended under one of them rendered in neither shape — three more mutants at 0 of 223. The same sentence also mis-stated the omissions block, which is rendered in "plain" and absent in "rich", the opposite way round from every other branch |
+| 10 | the arms neither shape reaches are "stated as limits, and none is reachable from a correct implementation" | all three are reachable, and gate 30 rendered each through the real `generate_pdf_report`: `crawl.py:3468` sets `performance_failed` whenever the priority read raises, fresh priority data takes the not-stale arm, and a job predating the `scoring_model_version` column takes the absent arm. Declaring a hole is not declaring it harmless — the sentence told a maintainer not to close the three most reachable states in the chapter. It also counted a combination across conditions as a fourth arm, which its own preceding clause excluded, and named one that is not in the function |
 
 Round 3's premise is worth keeping in view, because it is the product's shape
 and not a test artefact: `_run_single_page_scan` writes the robots.txt columns
@@ -4875,13 +4876,22 @@ list is meant to be complete:
   takes. Two shapes fix two values per condition, which covers every arm of a
   plain `if` — including the omissions block, which is rendered in "plain" and
   absent in "rich", the opposite way round from the rest — but not a third
-  state and not a combination across conditions. Four such arms are measured
-  at 0 of 223 and none is reachable from a correct implementation:
-  `if performance_failed:` (the tooling-failure wording of the first omission,
-  which needs performance absent *and* the flag set), the not-stale arm of Data
-  sources, the absent-`scoring_model_version` arm of the covered block, and
-  `if performance and not offsite:`. Closing them costs one more pinned string
-  per job shape added;
+  state and not a combination across conditions. **Three** such arms are
+  measured at 0 of 223, and all three are reachable from a correct
+  implementation: gate 30 rendered each one through the real
+  `generate_pdf_report` from a state the product writes, so a false claim
+  planted in any of them reaches every reader in that state with the file
+  green. They are `if performance_failed:`, which `api/routers/crawl.py:3468`
+  sets whenever the priority read raises and `report_generator.py:1014`
+  branches on; the not-stale arm of Data sources, which any job with fresh
+  priority data takes (`api/services/page_priority.py:366`); and the
+  absent-`scoring_model_version` arm of the covered block, which a job written
+  before that column existed takes (`api/models/job.py:118-120`). Closing them
+  costs one more pinned string per job shape added. An earlier draft of this
+  list named `if performance and not offsite:` as a fourth arm; it is not a
+  branch of the function, and a combination across conditions is the case the
+  sentence above already excludes. No instance of that case is known, and the
+  pairs these conditions can form are not enumerated;
 - the values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
   reduces to their labels, and the page footers and run date inside the pinned
   region, which `_FOOTER` strips because an added line may move them;
@@ -4894,7 +4904,7 @@ to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim.
 
-Twenty-eight mutations are recorded as caught — every mutant any of the nine
+Twenty-eight mutations are recorded as caught — every mutant any of the ten
 rounds produced. Each figure was produced by running that mutant against this
 file in a `git archive HEAD` copy, at the file's present 223-test scope, in one
 pass:

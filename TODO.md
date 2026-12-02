@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (43)
+## Adjacent — found while fixing, deliberately not swept in (44)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -896,6 +896,17 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   enumeration added this round pins all 19 pages of the full fixture by their
   leading line, those three chapters included, and the golden snapshot pins the
   other five by text equality.
+- [ ] **The panel and the PDF disagree about an unmeasured robots.txt.** For
+  `robots_txt.found is None` — an audit predating the column, or a discovery
+  `SELECT` that raised — the PDF now correctly prints no discovery line at all
+  (section 4.50), while the results panel still renders "No robots.txt found"
+  from the same summary. That is the same false negative section 4.50 removed
+  from the report, surviving on the frontend. Not fixed in this batch: it is a
+  change to what an existing screen displays, which CLAUDE.md's GUI rule puts
+  behind an explicit instruction, and the fix also needs a decision about what
+  the panel should say instead ("not recorded", or nothing). Raised by gate 30
+  as a pre-existing note, outside the batch it reviewed.
+
 ## Parked — needs a decision, not a fix (9)
 
 <!-- Adjacent, found by the 2026-09-08 QA gate while reviewing the non-HTML
