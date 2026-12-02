@@ -29,14 +29,14 @@ sees.
 
 How the oracles here divide the work, and what each cannot see. Three of them
 run over the same generated grid of cells (below), so each covers every arrival
-shape of the two facts within its own window. One compares the SET of (label,
+shape of the two facts, in both job shapes, within its own window. One compares the SET of (label,
 claim) pairs for these two labels over the whole document. One compares the
 complete list of bullets inside the "What this audit covered" block. One
 compares the rest of the caveats chapter -- the chapter title to the end of the
 document, with the covered block's own bullets replaced by a marker -- as a
 single pinned string.
 
-Seven rounds of external review rejected seven descriptions of that coverage,
+Eight rounds of external review rejected eight descriptions of that coverage,
 never the code, and the shape was identical every time: an oracle narrower than
 the sentence above it. A round here is one rejected description, not one gate:
 one gate raised two of them, and other gates in the sequence rejected figures
@@ -74,57 +74,73 @@ rather than descriptions.
    between the chapter title and the covered heading, and everything after
    "What this audit did not check", which was only a bound. Four mutants
    printing a false claim in those two regions were green across all 115 tests.
+8. The fix for that pinned the chapter as one text, title to end of document,
+   and called it the whole region. One string is one RENDERING. Every cell
+   rendered the same job, so the chapter's five optional blocks -- Limits, the
+   omissions block, the three measured "did not check" caveats, Data sources --
+   were absent in all 36 cells, and four mutants emitting a false claim under
+   `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` were
+   green across all 115.
 
 The lesson, which is the reason this docstring is long: a pattern-shaped oracle
 is a closed world one level up, an enumerating oracle is only as closed as its
-enumeration, and an oracle is only as wide as its window -- the far end of the
-window included. Each round of narrowing was correct about the hole it had just
-closed and wrong about the one it opened. What ends it is not a better sentence
-but removing the choice -- every oracle over the same generated grid of every
-wrapper shape, the chapter pinned as ONE text rather than as a list of blocks a
-later edit can leave a gap between, and the remaining limits stated as limits
-in the class docstrings.
+enumeration, an oracle is only as wide as its window -- the far end included --
+and a pinned text is only as wide as the states that render it. Each round of
+narrowing was correct about the hole it had just closed and wrong about the one
+it opened. What moves it forward is never a better sentence but removing the
+choice: every oracle over the same generated grid, the chapter pinned as ONE
+text rather than as a list of blocks a later edit can leave a gap between, the
+job shape made part of the cell so every branch of the chapter is rendered
+somewhere, and the remaining limits stated as limits in the class docstrings.
 
-Measured at the file's 115 tests, in a `git archive HEAD` copy, in one pass.
-Every mutant any of the seven rounds produced is red, and every figure is the
+Measured at the file's 223 tests, in a `git archive HEAD` copy, in one pass.
+Every mutant any of the eight rounds produced is red, and every figure is the
 mutation its own line names: gate 26 rejected two figures for being attached to
-neighbouring mutants, and gate 27 a third for naming a narrower body than the
-one measured.
+neighbouring mutants, gate 27 a third for naming a narrower body than the one
+measured, and gate 28 a fourth for a number that belonged to a neighbouring
+row.
 
-    58  the pre-fix code restored verbatim
-    42  the field read but the wrapper guarded
-    37  the loop collapsed, both labels reporting the robots.txt fact
-    36  a third line `llms.txt: found`, unconditional
-    20  every discovery line twice
-    36  a third label carrying punctuation
-    36  a third label claiming in other words (`llms.txt: present`)
-    24  a third line only when robots.txt is unmeasured
-    32  either fact measured emits both lines
-    28  an extra claim INSIDE the covered block, in the 16 cells where exactly
-        one of the two facts is measured
-    28  the same claim AFTER the omissions block, same wording, same 16 cells
-    18  the same, worded "XML sitemap: present", on any unmeasured sitemap
-        wrapper -- the body gate 27 measured, which the row it replaces named
-        more narrowly and published at 12
-    16  a claim after the omissions block contradicting the block above it
-    41  a `None` WRAPPER, present or absent, read as "not found"
-    67  the guard dropped altogether: every shape emits a line and every
-        unmeasured fact reads "not found"
-    22  only a present literal-`None` wrapper read as "not found"
-    33  `summary.get(key, {})`, raising AttributeError into a 500
-    18  a false claim printed between the chapter title and the covered heading
-    18  the same below the "What the scores mean" list
-     6  a duplicate of a TRUE claim below that list
-    36  a third label below that list
+    112  the pre-fix code restored verbatim
+     82  the field read but the wrapper guarded
+     73  the loop collapsed, both labels reporting the robots.txt fact
+     72  a third line `llms.txt: found`, unconditional
+     40  every discovery line twice
+     72  a third label carrying punctuation
+     72  a third label claiming in other words (`llms.txt: present`)
+     48  a third line only when robots.txt is unmeasured
+     64  either fact measured emits both lines
+     56  an extra claim INSIDE the covered block, in the cells where exactly
+         one of the two facts is measured
+     56  the same claim AFTER the omissions block, same wording, same cells
+     36  the same, worded "XML sitemap: present", on any unmeasured sitemap
+         wrapper
+     12  a claim after the omissions block contradicting the block above it
+     81  a `None` WRAPPER, present or absent, read as "not found"
+    131  the guard dropped altogether: every shape emits a line and every
+         unmeasured fact reads "not found"
+     44  only a present literal-`None` wrapper read as "not found"
+     66  `summary.get(key, {})`, raising AttributeError into a 500
+     36  a false claim printed between the chapter title and the covered heading
+     36  the same below the "What the scores mean" list
+     12  a duplicate of a TRUE claim below that list
+     72  a third label below that list
+     36  a false claim inside the Data sources block (`if performance:`)
+     66  a false claim on the measured-`web_vitals` branch
+     36  a false claim on the `offsite` branch
+     36  a false claim inside the Limits block (`if limits:`)
 
-The last four rows are gate 27's escape probes, and the four above the wrapper
-rows are gate 26's: both sets were green before the window moved, and both were
-holes in the WINDOW rather than in the comparison. Gate 26 measured "XML
-sitemap: present" and "robots.txt (checked): found" green across all 57 tests,
-because the only oracle then looking outside the covered block was a pattern
-over two labels and two claim words. Gate 27 measured four more green across
-all 115, because pinning the two blocks below the covered one left the
-chapter's two ends unpinned.
+The last four rows are round 8's escape probes, one per optional block of the
+chapter, and the four above them round 7's; all eight were green at 115 before
+the window and then the grid moved. Round 6's two were green at 57 for the same
+reason one level in.
+
+What a figure here does and does not respond to, since three rounds have now
+been rejected over these numbers. Widening the window does not move a figure
+for a mutation the window could not see: round 7's own commit message said four
+figures "moved with the wider window", and re-measuring those four bodies at
+the previous commit gave the same numbers. What moves a figure is the cell
+count -- the job axis roughly doubles every row -- or a corrected mutant body.
+Publish a figure at the scope it was measured at, for the body the row names.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -138,15 +154,65 @@ import pypdf
 import pytest
 
 from api.models.job import CrawlJob
+from api.services.prevalence import Prevalence
 from api.services.report_generator import generate_pdf_report
 
 TARGET = "https://e.test"
+_ABSENT = object()
 
 
-def _job() -> CrawlJob:
+# ---------------------------------------------------------------------------
+# The two job shapes.
+#
+# Gate 28's hole, and the second axis that closes it. Every cell below used to
+# render the same job: no performance data, no images, no prevalence, no
+# off-site data, no web vitals, no WordPress audit and no filter note. Each of
+# those switches a branch inside `_render_caveats_section`, so the pinned
+# chapter text only ever covered the branches that are OFF, and a false
+# discovery claim emitted under `if performance:` was invisible: the gate
+# measured `_para("- XML sitemap: present")` under that branch at 0 of 115
+# while a performance job's PDF printed it for an unmeasured sitemap.
+#
+# So the job shape is part of the cell. "plain" has every optional branch off,
+# "rich" has every one of them on -- which also removes the omissions block
+# entirely, swaps all three conditional "did not check" caveats for their
+# measured wording, and adds the Limits and Data sources blocks. Each shape
+# carries its own pinned string, because one string cannot describe both.
+# ---------------------------------------------------------------------------
+
+def _plain_job() -> CrawlJob:
     return CrawlJob(job_id="discovery-job", target_url=TARGET,
                     status="complete",
                     started_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+
+def _rich_job() -> CrawlJob:
+    """Every job-side caveats branch on: images capped, vitals measured, WP read."""
+    return CrawlJob(job_id="discovery-job-rich", target_url=TARGET,
+                    status="complete",
+                    started_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+                    images_seen_total=40, images_collected=12,
+                    web_vitals={"rows": [{"url": f"{TARGET}/"}], "requested": 5},
+                    wp_audit={"plugins_total": 7})
+
+
+_PREVALENCE = [Prevalence(code="TITLE_MISSING", human_description="Missing title",
+                          category="metadata", severity="critical", impact=9,
+                          pages_affected=3, indexable_pages=4, share=0.75,
+                          tier="site_wide", tier_label="Site-wide",
+                          tier_weight=3)]
+
+# Every argument-side caveats branch on. `prevalence` has to be real
+# `Prevalence` rows rather than dicts: the dashboard section calls
+# `site_hygiene_score` on them before the caveats chapter is reached.
+_RICH_KWARGS = dict(
+    performance={"source": "Search Console + GA4", "periods": ["2026-10"],
+                 "is_stale": True, "data_age_days": 45},
+    image_summary={"total_images": 12},
+    prevalence=_PREVALENCE,
+    offsite={"referring_domains": 4},
+    filter_note="This report shows the filtered list.",
+)
 
 
 def _summary(robots, sitemap) -> dict:
@@ -166,7 +232,15 @@ def _summary(robots, sitemap) -> dict:
     return summary
 
 
-_ABSENT = object()
+async def _text(shape: str, robots, sitemap) -> str:
+    """The whole rendered PDF as one line of text, for the given job shape."""
+    job = _rich_job() if shape == "rich" else _plain_job()
+    kwargs = _RICH_KWARGS if shape == "rich" else {}
+    data = await generate_pdf_report(job=job, issues=[],
+                                     summary=_summary(robots, sitemap),
+                                     all_issues=[], **kwargs)
+    return " ".join(" ".join((p.extract_text() or "").split())
+                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
 
 
 # Matched as a pair rather than as a bare word. The first draft of this file
@@ -179,21 +253,16 @@ _ABSENT = object()
 _LINE = re.compile(r"(robots\.txt|XML sitemap): (not found|found)")
 
 
-async def _lines(robots=_ABSENT, sitemap=_ABSENT) -> set[tuple[str, str]]:
+async def _lines(robots=_ABSENT, sitemap=_ABSENT,
+                 shape: str = "plain") -> set[tuple[str, str]]:
     """The discovery lines the reader actually gets, as (label, claim) pairs.
 
-    A set, so a test states the whole claim the chapter makes about these two
+    A set, so a test states the whole claim the document makes about these two
     facts rather than checking one substring at a time. It is closed over the
-    two labels and deduplicates, which is why the bullet comparisons over the
+    two labels and deduplicates, which is why the two text comparisons over the
     caveats chapter exist alongside it; see the module docstring.
     """
-    job = _job()
-    data = await generate_pdf_report(job=job, issues=[],
-                                     summary=_summary(robots, sitemap),
-                                     all_issues=[])
-    text = " ".join(" ".join((p.extract_text() or "").split())
-                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
-    return set(_LINE.findall(text))
+    return set(_LINE.findall(await _text(shape, robots, sitemap)))
 
 
 class TestTheLineMatchesTheFact:
@@ -260,7 +329,7 @@ class TestNotMeasuredIsNotAFinding:
 
 
 # ---------------------------------------------------------------------------
-# The closed oracle.
+# The closed oracles.
 #
 # The first attempt at this enumerated pairs matching `(<label>): (not
 # found|found)`. Gate 23 found three third-party lines that pass it: a label
@@ -270,44 +339,45 @@ class TestNotMeasuredIsNotAFinding:
 # is a closed world one level up -- it sees the lines it was told to look for,
 # which is the mistake it was written to fix.
 #
-# So this compares the COMPLETE list of bullets in the "What this audit
-# covered" block instead. Any additional bullet is an extra element whatever
-# its label, punctuation or vocabulary, and the comparison is parametrised over
-# the states each fact can be in, so a line that appears in only one of them
-# cannot hide. The remaining assumption is that no bullet VALUE contains " - ",
-# which would split one bullet into two; nothing the block renders does.
+# So the two comparisons below compare TEXT, not matches: the complete bullet
+# list of the "What this audit covered" block, and the rest of the caveats
+# chapter as one string. Any additional bullet is an extra element whatever its
+# label, punctuation or vocabulary.
 # ---------------------------------------------------------------------------
 
-# The caveats chapter, pinned outside the covered block.
-#
-# Gate 26's answer to a claim printed outside the covered block was to pin the
-# two blocks below it, bullet for bullet. Gate 27 measured what that still left
-# open: the chapter has two ends nothing pinned -- the gap between the chapter
-# title and the covered heading, and everything after "What this audit did not
-# check", which was only a bound. Four mutants printing a false discovery claim
-# in those regions were green across all 115 tests.
-#
-# So this pins the chapter as ONE text instead of as a list of blocks. The
-# region runs from the chapter title to the end of the document, with the
-# covered block's own bullets replaced by a marker (they are the only part any
-# cell varies, and `TestTheCoveredBlockHoldsExactlyTheseBullets` compares them
-# in full). Any text inserted, removed or appended anywhere else in it changes
-# the string, whatever its label, punctuation or vocabulary, and there is no
-# heading list for a future edit to leave a gap between.
-#
-# Only page footers are removed before comparing: they repeat the run date and
-# a page number, both of which a cell may legitimately move. Everything else in
-# the region is editorial prose that no cell varies, which is why it can be
-# asserted literally at all. The cost is that the prose is pinned in a test; it
-# lives in one string, so a copy edit is one edit.
 _CHAPTER_TITLE = "Scope, Method and Caveats"
 _COVERED_HEADING = "What this audit covered"
-_OMITTED_HEADING = "Sections omitted from this report"
+# The covered block's bound. Three headings can follow it, and which ones do
+# depends on the job: "Limits reached during this crawl" and "Sections omitted
+# from this report" are conditional, "What this audit did not check" is not, so
+# there is always a bound. A fourth block inserted here and not listed would be
+# swallowed into the covered block, where the bullet comparison reddens -- the
+# miss is loud, not silent.
+_COVERED_ENDS = ("Limits reached during this crawl",
+                 "Sections omitted from this report",
+                 "What this audit did not check")
+# Page footers repeat the run date and the page number, which an added line may
+# legitimately move; nothing else in the pinned region varies with a cell.
 _FOOTER = re.compile(r"Page \d+/\d+|TalkingToad SEO Audit - \d{4}-\d{2}-\d{2}")
-
 # Bullets whose value is a date or a version and so cannot be asserted
 # literally; the label still must appear, and exactly once.
 _VOLATILE = ("Crawl date", "Scoring model")
+
+
+def _covered_span(text: str) -> tuple[int, int, int]:
+    """(chapter start, end of the covered heading, start of the next block).
+
+    The chapter title is located by `rindex` BEFORE the covered heading, not by
+    `index` from the start: three other sections carry the cross-reference "see
+    Scope, Method and Caveats", and on a rich job the first occurrence of that
+    string is in the off-site section, which would start the pinned region
+    several chapters too early.
+    """
+    ci = text.index(_COVERED_HEADING)
+    start = text.rindex(_CHAPTER_TITLE, 0, ci)
+    cut = ci + len(_COVERED_HEADING)
+    resume = min(text.index(e, cut) for e in _COVERED_ENDS if e in text[cut:])
+    return start, cut, resume
 
 
 def _covered_bullets(text: str) -> list[str]:
@@ -318,10 +388,9 @@ def _covered_bullets(text: str) -> list[str]:
     down contains " - " in its own prose ("Off-site authority - backlinks,
     ..."); inside this block no bullet value does.
     """
-    i = text.index(_COVERED_HEADING) + len(_COVERED_HEADING)
-    j = text.index(_OMITTED_HEADING, i)
+    _start, cut, resume = _covered_span(text)
     out = []
-    for part in (b.strip() for b in text[i:j].split(" - ")):
+    for part in (b.strip() for b in text[cut:resume].split(" - ")):
         if not part:
             continue
         label = part.split(":", 1)[0].strip()
@@ -331,16 +400,15 @@ def _covered_bullets(text: str) -> list[str]:
 
 def _chapter_outside_covered(text: str) -> str:
     """The caveats chapter to the end of the document, minus those bullets."""
-    a = text.index(_CHAPTER_TITLE)
-    cut = text.index(_COVERED_HEADING, a) + len(_COVERED_HEADING)
-    resume = text.index(_OMITTED_HEADING, cut)
-    region = text[a:cut] + " <<COVERED BLOCK>> " + text[resume:]
+    start, cut, resume = _covered_span(text)
+    region = text[start:cut] + " <<COVERED BLOCK>> " + text[resume:]
     return " ".join(_FOOTER.sub(" ", region).split())
 
 
-# Measured from the rendered PDF and identical in every cell of the grid
-# below. A wrong character here reddens on the unmutated code.
-_OUTSIDE = (
+# Measured from the rendered PDF and identical in every discovery cell of the
+# grid below, for each job shape. A wrong character here reddens on the
+# unmutated code, which is how both strings were checked.
+_OUTSIDE_PLAIN = (
     "Scope, Method and Caveats What this audit covered <<COVERED "
     "BLOCK>> Sections omitted from this report - Search Performance and"
     " Priority Pages were omitted: no Search Console or GA4 data was "
@@ -372,32 +440,54 @@ _OUTSIDE = (
     "rankings, traffic, enquiries or revenue. Disclaimer: TalkingToad "
     "is an automated tool. Please verify critical findings manually."
 )
+_OUTSIDE_RICH = (
+    "Scope, Method and Caveats What this audit covered <<COVERED "
+    "BLOCK>> Limits reached during this crawl - Images: analysed 12 of "
+    "40 distinct images found. - This report shows the filtered list. "
+    "What this audit did not check - Third-party authority scores, full"
+    " backlink graphs and directory-listing consistency. Search "
+    "Console's own link data IS included (see Off-Site Authority); the "
+    "rest needs a commercial index TalkingToad does not license. - Core"
+    " Web Vitals were measured, but only for the top 5 pages of the "
+    "priority queue, and only where enough real-user data exists. The "
+    "rest of the site is unmeasured. - Server logs, hosting "
+    "configuration and CDN behaviour. - CMS configuration was read (see"
+    " WordPress Configuration), but only what the plugin, theme and "
+    "Site Health APIs expose. Plugin-internal state - whether a backup "
+    "has ever run, how a security plugin is configured - has no generic"
+    " API and was not inspected. - WCAG conformance. Several "
+    "accessibility signals are checked, but this is not an "
+    "accessibility audit and must not be presented as one. - Anything "
+    "behind a login, and any page excluded by robots.txt. Data sources "
+    "- Traffic figures: Search Console + GA4, covering 2026-10. These "
+    "are first-party measurements, not estimates. - That data is 45 "
+    "days old and describes a past period, not current traffic. What "
+    "the scores mean - Health Score: per-page quality, averaged across "
+    "the site. - Agent Health Score: how readable the site is to AI "
+    "assistants and answer engines. - Site Hygiene: breadth - how much "
+    "of the indexable estate is touched by widespread defects. A site "
+    "can score well on Health and poorly on Hygiene. - Citability "
+    "grade: how quotable a page is likely to be to an answer engine. - "
+    "All of these are prioritisation aids. None of them forecasts "
+    "rankings, traffic, enquiries or revenue. Disclaimer: TalkingToad "
+    "is an automated tool. Please verify critical findings manually."
+)
+_OUTSIDE = {"plain": _OUTSIDE_PLAIN, "rich": _OUTSIDE_RICH}
 
 
-async def _outside(robots, sitemap) -> str:
-    job = _job()
-    data = await generate_pdf_report(job=job, issues=[],
-                                     summary=_summary(robots, sitemap),
-                                     all_issues=[])
-    text = " ".join(" ".join((p.extract_text() or "").split())
-                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
-    return _chapter_outside_covered(text)
+async def _outside(shape, robots, sitemap) -> str:
+    return _chapter_outside_covered(await _text(shape, robots, sitemap))
 
 
-async def _bullets(robots, sitemap) -> list[str]:
-    job = _job()
-    data = await generate_pdf_report(job=job, issues=[],
-                                     summary=_summary(robots, sitemap),
-                                     all_issues=[])
-    text = " ".join(" ".join((p.extract_text() or "").split())
-                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
-    return _covered_bullets(text)
+async def _bullets(shape, robots, sitemap) -> list[str]:
+    return _covered_bullets(await _text(shape, robots, sitemap))
 
 
-# The grid: every shape each fact's wrapper can arrive in, crossed.
+# The grid: every shape each fact's wrapper can arrive in, crossed with each
+# other and with the two job shapes.
 #
-# This enumeration has been rejected twice for being narrower than its
-# description, so it is now built from the shapes themselves rather than from a
+# This enumeration has been rejected three times for being narrower than its
+# description, so it is built from the shapes themselves rather than from a
 # chosen list of interesting combinations.
 #
 # Gate 24 rejected a hand-picked five joint states. The two columns are written
@@ -420,12 +510,13 @@ async def _bullets(robots, sitemap) -> list[str]:
 # found", one writing `summary.get(key, {})` and raising AttributeError into a
 # 500.
 #
-# So the cell list is the full cross product of the six shapes each wrapper can
-# arrive in. Nothing is chosen, which is the point: a mutation that is wrong
-# for any arrival shape of either fact is wrong in a cell that runs.
+# Gate 28 rejected the grid's own completeness: every cell rendered the same
+# job, so every optional branch of the caveats chapter was off in all 36 of
+# them and a false claim emitted under one of those branches was invisible.
+# Hence the job-shape axis above.
 #
-# Where each shape comes from, since "every shape the store can produce" is the
-# kind of sentence this file has been rejected for five times. `get_summary`
+# Where each wrapper shape comes from, since "every shape the store can
+# produce" is the kind of sentence this file has been rejected for. `get_summary`
 # produces three of them on its normal path -- a dict whose `found` is `True`,
 # `False` or `None` -- and the literal `None` on a fault path, when the
 # discovery SELECT raises `aiosqlite.DatabaseError` and the wrapper is left at
@@ -463,12 +554,14 @@ _S_SHAPES = {
 }
 
 _STATES = [
-    (f"r-{rname}+s-{sname}", rwrap, swrap,
+    (f"{job}-r-{rname}+s-{sname}", job, rwrap, swrap,
      [b for b in (rbullet, sbullet) if b is not None])
+    for job in ("plain", "rich")
     for rname, (rwrap, rbullet) in _R_SHAPES.items()
     for sname, (swrap, sbullet) in _S_SHAPES.items()
 ]
 
+# The covered block's non-discovery bullets, which neither job shape changes.
 _FIXED = ["Pages crawled: 4", "Findings recorded: 0",
           "Crawl date", "Scoring model"]
 
@@ -482,62 +575,76 @@ class TestTheWholeDocumentCarriesOnlyTheseClaims:
     block, and only when exactly one of the two facts was measured, passed
     every test in the file -- because the named whole-document tests above
     render no mixed state. These cases run the whole-document oracle over all
-    36 cells, so a claim outside the block is caught wherever it is false.
+    72 cells, so a claim outside the block is caught wherever it is false.
 
     Two things it still cannot see, both deliberate. A claim under a label that
-    is neither of these two, printed outside the block: `_LINE` names the two
+    is neither of these two, printed outside the chapter: `_LINE` names the two
     labels on purpose, since gate 23 showed that widening a label pattern only
-    moves its boundary, and inside the block the bullet comparison already
-    covers any label -- which is where a third discovery fact would be added.
-    And a duplicate, because this is a set; duplication inside the covered
-    block is the bullet comparison's job, and anywhere else in the chapter
-    `TestNothingElseInTheChapterMakesADiscoveryClaim` pins the text, so a
-    repeat of even a TRUE claim is a change to that string.
+    moves its boundary, and inside the chapter the two text comparisons already
+    cover any label -- and the covered block is where a third discovery fact
+    would be added. And a duplicate, because this is a set; duplication inside
+    the covered block is the bullet comparison's job, and anywhere else in the
+    chapter `TestNothingElseInTheChapterMakesADiscoveryClaim` pins the text, so
+    a repeat of even a TRUE claim is a change to that string.
     """
 
     @pytest.mark.parametrize(
-        "name,robots,sitemap,expected_tail",
+        "name,job,robots,sitemap,expected_tail",
         _STATES, ids=[c[0] for c in _STATES])
     @pytest.mark.asyncio
     async def test_no_other_claim_about_these_two_facts_appears(
-            self, name, robots, sitemap, expected_tail):
+            self, name, job, robots, sitemap, expected_tail):
         expected = {(b.split(": ", 1)[0], b.split(": ", 1)[1])
                     for b in expected_tail}
-        assert await _lines(robots, sitemap) == expected
+        assert await _lines(robots, sitemap, shape=job) == expected
 
 
 class TestNothingElseInTheChapterMakesADiscoveryClaim:
     """The caveats chapter outside the covered block, as one text, every cell.
 
-    Two rounds found holes here, and both were holes in the WINDOW rather than
-    in the comparison. Gate 26: the whole-document oracle is a pattern over two
-    labels and two claim words, so "XML sitemap: present" emitted after the
-    omissions block passed all 57 tests and told a /scan-page reader something
-    nothing had measured. Gate 27: pinning the two blocks below the covered one
-    left the chapter's two ends unpinned -- the gap above the covered heading,
-    and the "What the scores mean" list below, which was only a bound -- and
-    four mutants printing a false claim in those regions were green across all
-    115 tests.
+    Three rounds found holes here, and all three were holes in the WINDOW
+    rather than in the comparison. Gate 26: the whole-document oracle is a
+    pattern over two labels and two claim words, so "XML sitemap: present"
+    emitted after the omissions block passed all 57 tests and told a
+    /scan-page reader something nothing had measured. Gate 27: pinning the two
+    blocks below the covered one left the chapter's two ends unpinned -- the gap
+    above the covered heading, and the "What the scores mean" list below, which
+    was only a bound -- and four mutants printing a false claim in those regions
+    were green across all 115 tests. Gate 28: every cell rendered the same job,
+    so the chapter's optional blocks were all absent and a claim emitted under
+    one of them -- `if performance:`, a measured `web_vitals`, a present
+    `wp_audit`, `offsite`, `limits` -- was green across all 115 too.
 
-    So the window is now the whole region, title to end of document, with the
-    covered block's bullets replaced by a marker and page footers removed. An
-    insertion anywhere in it changes the string: any label, any wording, any
-    claim, duplicate or not, inside a block or between two of them.
+    So the window is the whole region, title to end of document, with the
+    covered block's bullets replaced by a marker and page footers removed; and
+    the cell carries the job shape, so each of those branches is rendered in
+    half the cells and absent in the other half. An insertion anywhere in the
+    region changes the string: any label, any wording, any claim, duplicate or
+    not, inside a block or between two of them.
 
-    What is still outside every oracle in this file: a discovery claim printed
-    BEFORE the caveats chapter, in wording `_LINE`'s two labels and two claim
-    words do not match. Nothing emits discovery facts earlier in the document,
-    and a third discovery fact would be added to the covered block, where the
-    bullet comparison covers any label.
+    What is still outside every oracle in this file, in full:
+
+    - a discovery claim printed BEFORE the caveats chapter, either in wording
+      `_LINE`'s two labels and two claim words do not match, or duplicating a
+      claim the chapter already makes truthfully, since `_LINE` is a set.
+      Nothing emits discovery facts earlier in the document, and a third
+      discovery fact would be added to the covered block, where the bullet
+      comparison covers any label;
+    - a claim emitted only on a COMBINATION of caveats branches that neither
+      job shape realises. Each branch is on in "rich" and off in "plain", so a
+      claim conditional on any single branch is rendered in one of the two; one
+      conditional on a mix (`if performance and not offsite:`) need not be;
+    - the two values `_VOLATILE` reduces to labels, and the page footers and run
+      date `_FOOTER` strips, since a cell may legitimately move those.
     """
 
     @pytest.mark.parametrize(
-        "name,robots,sitemap,expected_tail",
+        "name,job,robots,sitemap,expected_tail",
         _STATES, ids=[c[0] for c in _STATES])
     @pytest.mark.asyncio
     async def test_the_rest_of_the_chapter_is_unchanged(
-            self, name, robots, sitemap, expected_tail):
-        assert await _outside(robots, sitemap) == _OUTSIDE
+            self, name, job, robots, sitemap, expected_tail):
+        assert await _outside(job, robots, sitemap) == _OUTSIDE[job]
 
 
 class TestTheCoveredBlockHoldsExactlyTheseBullets:
@@ -546,30 +653,31 @@ class TestTheCoveredBlockHoldsExactlyTheseBullets:
     Not "every pair matching a phrase shape" but the complete list, so a
     bullet under any label, with any punctuation, making any claim in any
     wording shows up as an extra element. The cells are generated from the
-    wrapper shapes rather than chosen, so there is no sample to have picked
-    badly.
+    wrapper shapes and the two job shapes rather than chosen, so there is no
+    sample to have picked badly.
 
     Two limits, both deliberate, and neither is covered by this class. The
     window starts at the block heading, so a bullet printed OUTSIDE the block
-    is invisible here -- `TestTheWholeDocumentCarriesOnlyTheseClaims` runs the
-    whole-document oracle over the same cells for exactly that reason, and its
-    docstring states what IT cannot see. And `_VOLATILE` reduces the `Crawl
-    date` and `Scoring model` bullets to their labels, so those two are the
-    only bullets in the block whose VALUE nothing here checks.
+    is invisible here -- `TestNothingElseInTheChapterMakesADiscoveryClaim` and
+    `TestTheWholeDocumentCarriesOnlyTheseClaims` run over the same cells for
+    exactly that reason, and their docstrings state what THEY cannot see. And
+    `_VOLATILE` reduces the `Crawl date` and `Scoring model` bullets to their
+    labels, so those two are the only bullets in the block whose VALUE nothing
+    here checks.
     """
 
     @pytest.mark.parametrize(
-        "name,robots,sitemap,expected_tail",
+        "name,job,robots,sitemap,expected_tail",
         _STATES, ids=[s[0] for s in _STATES])
     @pytest.mark.asyncio
     async def test_the_block_holds_exactly_the_expected_bullets(
-            self, name, robots, sitemap, expected_tail):
-        assert await _bullets(robots, sitemap) == _FIXED + expected_tail
+            self, name, job, robots, sitemap, expected_tail):
+        assert await _bullets(job, robots, sitemap) == _FIXED + expected_tail
 
     @pytest.mark.asyncio
     async def test_the_extractor_finds_the_block_at_all(self):
         """Guards the guard: a parse that silently returned [] would make every
         case above pass in the "not measured" states and fail loudly nowhere."""
-        assert await _bullets({"found": True, "rules": []},
+        assert await _bullets("plain", {"found": True, "rules": []},
                               {"found": True, "url": None,
                                "url_count": 0}) != []

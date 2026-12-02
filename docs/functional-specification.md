@@ -4787,7 +4787,7 @@ reaching for: a fact nobody recorded says nothing rather than guessing. One
 expression for both labels means the next discovery fact added here cannot
 acquire the same bug independently (P5).
 
-**Tests.** `tests/test_report_discovery_lines_are_true.py` (115 tests) asserts
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (223 tests) asserts
 against text extracted from the generated PDF rather than the `covered` list,
 which is a local — the claim being guarded is what the reader sees. There are
 three oracles and one generated grid of cells, and every oracle runs over all
@@ -4805,22 +4805,29 @@ of it:
   being the only parts a cell may legitimately move — so text inserted,
   removed or appended anywhere else in it changes the string whatever it says;
 - the **grid**: the cross product of the six shapes each fact's wrapper can
-  arrive in, so 36 cells per oracle. `get_summary` produces three on its normal
-  path (a dict whose `found` is `True`, `False` or `None`) and the literal
-  `None` on a fault path, when the discovery `SELECT` raises
-  `aiosqlite.DatabaseError` and the wrapper keeps the `None` it was initialised
-  to while both keys are written anyway. The other two — an empty dict and the
-  key missing — are not produced by `get_summary`; they are included because
-  this function takes a plain dict from any caller, and the fixture of every
-  other report test omits both keys.
+  arrive in and the two job shapes, so 72 cells per oracle. `get_summary`
+  produces three wrapper shapes on its normal path (a dict whose `found` is
+  `True`, `False` or `None`) and the literal `None` on a fault path, when the
+  discovery `SELECT` raises `aiosqlite.DatabaseError` and the wrapper keeps the
+  `None` it was initialised to while both keys are written anyway. The other
+  two — an empty dict and the key missing — are not produced by `get_summary`;
+  they are included because this function takes a plain dict from any caller,
+  and the fixture of every other report test omits both keys. The **job**
+  shapes are "plain", with every optional branch of the caveats chapter off,
+  and "rich", with every one of them on: performance data, an image summary,
+  prevalence rows, off-site data, measured `web_vitals`, a present `wp_audit`
+  and a filter note. The rich shape removes the omissions block entirely,
+  swaps all three conditional "did not check" caveats for their measured
+  wording, and adds the Limits and Data sources blocks, so each has its own
+  pinned string.
 
 Six named whole-document cases and one guard that the bullet extractor finds
-the block at all complete the 115. Each shape carries the bullet it should
+the block at all complete the 223. Each shape carries the bullet it should
 produce as a literal typed in the test file, and a cell's expected list is
 those literals concatenated, so no oracle restates the rule under test. A wrong
 literal reddens on the unmutated code, which is how the table was checked.
 
-**Seven rounds of review rejected seven descriptions of this coverage, and no
+**Eight rounds of review rejected eight descriptions of this coverage, and no
 code.** The code has been correct since the one-expression fix. A round here is
 one rejected description, not one gate: one gate raised two of them, and other
 gates in the same sequence rejected figures rather than descriptions. The
@@ -4837,6 +4844,7 @@ immediately after closing the previous hole:
 | 5 | "the whole-document tests are what cover a claim outside the block" | those six render no mixed state, so a claim printed after the block when exactly one fact was measured passed all 17 tests |
 | 6 | the whole-document oracle "sees a false claim wherever in the document it is printed" | it is a pattern over two labels and two claim words, so "XML sitemap: present" and "robots.txt (checked): found" printed after the omissions block passed all 57 tests |
 | 7 | the two pinned blocks mean "an injected bullet anywhere else in the chapter is an extra element whatever it says" | a list of blocks reaches neither end of the chapter: four mutants printing a false claim above the covered heading, or below the "What the scores mean" list that was only a bound, passed all 115 tests |
+| 8 | the chapter pinned as one text is "the whole region, so an insertion anywhere in it changes the string" | one string is one rendering. Every cell rendered the same job, so the chapter's five optional blocks were absent in all 36 cells, and four mutants emitting a false claim under `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` passed all 115 tests |
 
 Round 3's premise is worth keeping in view, because it is the product's shape
 and not a test artefact: `_run_single_page_scan` writes the robots.txt columns
@@ -4845,20 +4853,30 @@ and never touches the sitemap ones, `get_summary` maps the untouched column to
 `/scan-page` reader can therefore be told "XML sitemap: not found" about a
 fact nothing ever measured — this section's own defect one level out (P31).
 
-What ended the sequence was not a better sentence but removing the choice each
-time: one generated grid over arrival shapes, every oracle over all of it, and
-the window widened — first from the block to the chapter, then from a list of
-the chapter's blocks to the chapter as one pinned text, which has no gap
-between blocks and no far end for a later edit to fall past.
-The limits that are left are stated as limits in the class docstrings: a
-discovery claim printed **before** the caveats chapter in wording the
-two-label pattern does not match (nothing emits discovery facts earlier in the
-document, and a third discovery fact would be added to the covered block); the
-values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
-reduces to their labels; the page footers and the run date inside the pinned
-region, which are stripped before the comparison because a cell may move them;
-and a bullet value in the covered block containing the `" - "` separator the
-extracted text splits that block on, which nothing it renders does.
+What moved the sequence forward each time was not a better sentence but
+removing the choice: one generated grid over arrival shapes, every oracle over
+all of it, the window widened from the block to the chapter and then from a
+list of the chapter's blocks to the chapter as one pinned text — no gap between
+blocks and no far end for a later edit to fall past — and finally the job shape
+made part of the cell, because a pinned text is a pinned *rendering* and the
+grid had only ever rendered one.
+The limits that are left are stated as limits in the class docstrings, and the
+list is meant to be complete:
+
+- a discovery claim printed **before** the caveats chapter, either in wording
+  the two-label pattern does not match, or duplicating a claim the chapter
+  already makes truthfully, since that oracle is a set. Nothing emits discovery
+  facts earlier in the document, and a third discovery fact would be added to
+  the covered block;
+- a claim emitted only on a **combination** of caveats branches that neither
+  job shape realises. Each branch is on in "rich" and off in "plain", so a
+  claim conditional on any single branch is rendered in one of the two; one
+  conditional on a mix, `if performance and not offsite:`, need not be;
+- the values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
+  reduces to their labels, and the page footers and run date inside the pinned
+  region, which `_FOOTER` strips because an added line may move them;
+- a bullet value in the covered block containing the `" - "` separator the
+  extracted text splits that block on, which nothing it renders does.
 
 The first draft of the file asserted `"robots.txt" not in text` for the cases
 that should emit nothing, and failed on the fixed code for a reason unrelated
@@ -4866,56 +4884,64 @@ to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim.
 
-Twenty-one mutations are recorded as caught — every mutant any of the seven
+Twenty-five mutations are recorded as caught — every mutant any of the eight
 rounds produced. Each figure was produced by running that mutant against this
-file in a `git archive HEAD` copy, at the file's present 115-test scope, in one
+file in a `git archive HEAD` copy, at the file's present 223-test scope, in one
 pass:
 
 | Mutation | Red |
 |---|---|
-| the pre-fix code restored verbatim | 58 of 115 |
-| the field read but the **wrapper** guarded | 42 of 115 |
-| the loop collapsed, both labels reporting the robots.txt fact | 37 of 115 |
-| a third discovery line (`llms.txt: found`) emitted unconditionally | 36 of 115 |
-| every discovery line emitted twice | 20 of 115 |
-| a third line whose label carries punctuation | 36 of 115 |
-| a third line claiming in other words (`llms.txt: present`) | 36 of 115 |
-| a third line emitted only when robots.txt is unmeasured | 24 of 115 |
-| either fact measured emits both lines | 32 of 115 |
-| an extra claim **inside** the covered block, in the 16 cells where exactly one of the two facts is measured | 28 of 115 |
-| the same claim **after** the omissions block, same wording, same 16 cells | 28 of 115 |
-| the same, worded "XML sitemap: present", on any unmeasured sitemap wrapper | 18 of 115 |
-| a claim after the omissions block contradicting the block above it | 16 of 115 |
-| a `None` **wrapper**, present or absent, read as "not found" | 41 of 115 |
-| the guard dropped altogether: every shape emits a line, every unmeasured fact reads "not found" | 67 of 115 |
-| only a present literal-`None` wrapper read as "not found" | 22 of 115 |
-| `summary.get(key, {})`, raising AttributeError into a 500 | 33 of 115 |
-| a false claim printed between the chapter title and the covered heading | 18 of 115 |
-| the same, printed below the "What the scores mean" list | 18 of 115 |
-| a duplicate of a **true** claim printed below that list | 6 of 115 |
-| a third label printed below that list | 36 of 115 |
+| the pre-fix code restored verbatim | 112 of 223 |
+| the field read but the **wrapper** guarded | 82 of 223 |
+| the loop collapsed, both labels reporting the robots.txt fact | 73 of 223 |
+| a third discovery line (`llms.txt: found`) emitted unconditionally | 72 of 223 |
+| every discovery line emitted twice | 40 of 223 |
+| a third line whose label carries punctuation | 72 of 223 |
+| a third line claiming in other words (`llms.txt: present`) | 72 of 223 |
+| a third line emitted only when robots.txt is unmeasured | 48 of 223 |
+| either fact measured emits both lines | 64 of 223 |
+| an extra claim **inside** the covered block, in the cells where exactly one of the two facts is measured | 56 of 223 |
+| the same claim **after** the omissions block, same wording, same cells | 56 of 223 |
+| the same, worded "XML sitemap: present", on any unmeasured sitemap wrapper | 36 of 223 |
+| a claim after the omissions block contradicting the block above it | 12 of 223 |
+| a `None` **wrapper**, present or absent, read as "not found" | 81 of 223 |
+| the guard dropped altogether: every shape emits a line, every unmeasured fact reads "not found" | 131 of 223 |
+| only a present literal-`None` wrapper read as "not found" | 44 of 223 |
+| `summary.get(key, {})`, raising AttributeError into a 500 | 66 of 223 |
+| a false claim printed between the chapter title and the covered heading | 36 of 223 |
+| the same, printed below the "What the scores mean" list | 36 of 223 |
+| a duplicate of a **true** claim printed below that list | 12 of 223 |
+| a third label printed below that list | 72 of 223 |
+| a false claim inside the Data sources block (`if performance:`) | 36 of 223 |
+| a false claim on the measured-`web_vitals` branch | 66 of 223 |
+| a false claim on the `offsite` branch | 36 of 223 |
+| a false claim inside the Limits block (`if limits:`) | 36 of 223 |
 
-The last four rows are the probes that made round 7: all four were green across
-all 115 tests while the chapter was pinned as two blocks. The four
-outside-the-block rows above the wrapper rows are round 6's, green across all
-57 before the window reached past the covered block. Both holes were in the
-window rather than in the comparison, which is the reason the window is now one
-text to the end of the document.
+The last four rows are round 8's escape probes, one per optional block of the
+caveats chapter, and the four above them are round 7's. All eight were green
+across all 115 tests before the window and then the grid moved, and round 6's
+two were green across all 57 for the same reason one level further in. Every
+hole in this sequence has been in what the oracle was pointed at, never in how
+it compared.
 
-Three earlier rounds were rejected over the figures rather than the oracle, and
-all three lessons hold. Moving a denominator to a new scope and carrying the
-numerators over is not a re-measurement. A figure has to be attached to the
-mutation that produced it: round 6 found two rows describing one mutation and
-reporting a neighbour's number — "a claim printed outside the block" was
-measured with the mutant printing it *inside*, and "a present-`None` wrapper"
-with a mutant that also repainted the absent-key shape. And the row above,
-published at 12 of 115 for "the same, worded 'XML sitemap: present'", described
-a narrower body than the one that had been run: the mutant reading `"sitemap"
-in summary and (summary.get("sitemap") or {}).get("found") is None` reddens 18
-cells, the narrower `summary.get("sitemap") is not None` version 12 — and that
-narrower version is green on exactly the literal-`None` wrapper the `/scan-page`
-path produces, which is the shape this section exists for. The figure published
-is the wider body's, re-measured here.
+**Four rounds have now been rejected over these figures rather than over the
+oracle, and the four lessons are the whole of what a figure here means.**
+Moving a denominator to a new scope and carrying the numerators over is not a
+re-measurement. A figure has to be attached to the mutation that produced it:
+round 6 found two rows describing one mutation and reporting a neighbour's
+number, and round 8 found a third — "a claim after the omissions block
+contradicting the block above it", published at 16 when the body that
+contradicts the block reddens 6 at that scope, 16 being the cell count of the
+two rows above it. A row must also name the body that was run and not a
+narrower one: the row published at 12 of 115 for "the same, worded 'XML
+sitemap: present'" described a variant guarded on `summary.get("sitemap") is
+not None`, which is green on exactly the literal-`None` wrapper the
+`/scan-page` path produces — the shape this section exists for. And a figure
+does not respond to a window the mutation was never visible to: round 7's
+commit message said four figures "moved with the wider window", and
+re-measuring those bodies at the previous commit gives the same numbers. What
+moves a figure is the cell count — the job axis roughly doubles every row — or
+a corrected body.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that
