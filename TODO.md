@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (40)
+## Adjacent — found while fixing, deliberately not swept in (41)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -447,23 +447,32 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while taking the robots-rule cap decision (2026-12-01) -->
 
-- [ ] **The PDF reports robots.txt and the XML sitemap as found on every
-  audit.** `api/services/report_generator.py:952-957` does
-  `f"robots.txt: {'found' if robots else 'not found'}"` where `robots` is the
-  dict `{"found": ..., "rules": [...]}` that `get_summary` builds — always
-  truthy, so the `'not found'` branch is unreachable. Measured against a
-  summary whose `found` is `False` on both: the Scope, Method and Caveats
-  chapter prints "robots.txt: found" and "XML sitemap: found". The panel
-  renders "No robots.txt found" from the same summary, so the report
-  contradicts the dashboard about a fact about the reader's site, and an audit
-  from before the column existed (`found` is `None`) has "not measured"
-  reported as "found" (P31) — the `is not None` guard above it was reaching for
-  exactly that case and is defeated by the same error, because what it tests
-  for `None` is the wrapper and not the value. Spec written and awaiting
-  approval: `docs/pending/2026-12-01_report-discovery-truthiness.md`. Not
-  fixed in the cap commit: it is a different defect in a different file, found
-  while measuring the first, and the micro-spec waiver covers gate findings
-  only.
+- [ ] **P31's one-line definition is narrower than every use of it.** The
+  `LEARNINGS.md` pattern index defines P31 as "an absence-proof computed over a
+  deliberately narrowed population", but the repo cites it throughout — spec
+  §4.44's "This is **P31**, absence presented as measurement", and sixteen
+  further sites in the spec, the router and the report generator — for the
+  broader shape: an absent or unmeasured value rendering as a real measurement
+  or a clean result. Both this batch's sections use it that way too, following
+  the usage rather than the index. The usage is the real vocabulary and the
+  index line is stale, so the index should be widened to match rather than the
+  citations narrowed; not done here because rewording a pattern definition
+  changes how every entry citing it reads, which is a review of its own.
+
+- [ ] **A resolved status claim in the spec has no sibling check.** The
+  robots-cap fold rewrote the "not resolved here" paragraph in
+  `docs/functional-specification.md` §4.45 and missed the identical paragraph
+  in §4.46, so the canonical master stated both that the cap was gone and that
+  it was live until the QA gate found it (B1, 2026-12-01). That is the
+  stale-status defect (P6) the fold was written to remove, in the document
+  that records the rule against it, and nothing mechanical would have caught
+  it: `tests/test_spec_test_counts_are_real.py` checks published test counts
+  and `tests/test_seam_figures_match_the_spec.py` checks the seam table, but
+  no test reads a prose status claim. A check that a paragraph saying "not
+  resolved here" or "not fixed here" has no duplicate elsewhere in the
+  document would have caught this one; whether that generalises to status
+  prose at large is the open question, and a test that matches a few phrasings
+  would report a clean class it never looked at.
 
 - [ ] **The Excel export carries no discovery lines at all.** robots.txt and
   sitemap status reach the PDF (wrongly, see above) and the panel, and are

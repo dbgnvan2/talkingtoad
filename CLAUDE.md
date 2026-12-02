@@ -271,7 +271,7 @@ A function without at least one adversarial test case is not done.
 Before reviewing or writing any **checker, fetch, scoring, or report** code, read
 [`LEARNINGS.md`](LEARNINGS.md) — TalkingToad's failure-pattern review checklist, open risks,
 and fix log. After fixing any real bug, add a Fix-log entry there. The pattern vocabulary
-(P1–P32) is defined in `LEARNINGS.md` itself — the checklist and the "Pattern index" — and
+(P1–P33) is defined in `LEARNINGS.md` itself — the checklist and the "Pattern index" — and
 nowhere else. (Until 2026-09-02 this rulebook pointed at a `~/.claude/standards/` directory
 that did not exist on the development machine; the references were dropped rather than left
 as an instruction nobody could follow.)

@@ -949,12 +949,26 @@ def _render_caveats_section(pdf, job, summary, *, performance, image_summary,
     ]
     if getattr(job, "scoring_model_version", None):
         covered.append(f"Scoring model: {job.scoring_model_version}")
-    robots = summary.get("robots_txt")
-    if robots is not None:
-        covered.append(f"robots.txt: {'found' if robots else 'not found'}")
-    sitemap = summary.get("sitemap")
-    if sitemap is not None:
-        covered.append(f"XML sitemap: {'found' if sitemap else 'not found'}")
+    # Read the field, not the wrapper. `get_summary` builds these as
+    # `{"found": ..., "rules": [...]}`, and a dict with keys is always truthy,
+    # so `'found' if robots else 'not found'` could never reach its second
+    # branch: this chapter asserted that robots.txt and the sitemap existed on
+    # every audit, including ones where the panel correctly said "No robots.txt
+    # found" from the same summary. The `is not None` guard was written for the
+    # audits that predate the column, and the same error defeated it, because
+    # what it tested for None was the wrapper rather than the value -- so "not
+    # measured" was also reported as "found" (P31).
+    #
+    # `found is None` emits no line at all, which is what that guard was
+    # reaching for: a fact nobody recorded says nothing rather than guessing.
+    # Both labels go through one expression so the next discovery fact added
+    # here cannot acquire the same bug independently (P5).
+    # Spec: docs/functional-specification.md section 4.50
+    for _label, _info in (("robots.txt", summary.get("robots_txt")),
+                          ("XML sitemap", summary.get("sitemap"))):
+        _found = (_info or {}).get("found")
+        if _found is not None:
+            covered.append(f"{_label}: {'found' if _found else 'not found'}")
     for line in covered:
         _para(f"- {line}", gap=0)
     pdf.ln(3)

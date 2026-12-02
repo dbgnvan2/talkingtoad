@@ -182,6 +182,7 @@ this index is the one-line meaning.
 | P30 | A resource acquired and not released |
 | P31 | An absence-proof computed over a deliberately narrowed population |
 | P32 | A test oracle computed from the code under test |
+| P33 | A truth test on a container instead of the field it holds — the branch is unreachable because the container is always truthy |
 
 ---
 
@@ -325,6 +326,13 @@ live. Four distinct test-design failures explain it:
 ## Fix log
 
 Newest first. Format: **Issue → Root cause → What would have caught it → Fix → Pattern.**
+
+- **2026-12-01 — the PDF told every reader their site had a robots.txt and a sitemap (spec §4.50).**
+  - *Issue:* `_render_caveats_section` built `f"robots.txt: {'found' if robots else 'not found'}"` where `robots` is the dict `get_summary` returns, `{"found": ..., "rules": [...]}`. A dict with keys is always truthy, so the `'not found'` branch was unreachable. Measured with `found: False` on both facts: the chapter prints "robots.txt: found" and "XML sitemap: found". The panel renders "No robots.txt found" from the same summary, so the report contradicted the dashboard about a fact about the reader's own site — and for an audit predating the column, where `found` is `None`, "not measured" was printed as "found" too.
+  - *Root cause:* a truth test on the wrapper rather than on the field (new pattern P33). The `if ... is not None` guard directly above it was written for the `None` case and was defeated by the same error, because the thing it tested for `None` was also the wrapper. One mistake, made twice in four lines, disabled both the answer and its own safeguard.
+  - *What would have caught it:* any test that set the key. `_summary()` in `tests/test_pdf_section_builders.py` sets neither `robots_txt` nor `sitemap`, so `summary.get(...)` returns `None`, the guard short-circuits, and the lines never render in any of that file's 55 cases. The branch was not under-tested, it was unreached — the gate-16 lesson again: a fixture only sees what it renders. Found by reading the expression while measuring an unrelated defect in the same summary dict, not by a test.
+  - *Fix:* both labels through one expression reading `(_info or {}).get("found")`, with `found is None` emitting no line at all, because a fact nobody recorded says nothing rather than guessing. `tests/test_report_discovery_lines_are_true.py` (6) compares the whole set of `(label, claim)` pairs in the rendered PDF, so an extra line fails as loudly as a missing one. Mutants: the original bug 4 of 6 red; the field read but the wrapper guarded 2 of 6; the loop collapsed 1 of 6, caught by exactly the test written for it.
+  - *Pattern:* **P33** (the root cause) plus P31 (the `None` case rendering as a positive finding) and P5 — one expression for both labels, so the next discovery fact added here cannot acquire the bug independently. **Generalisable rule: `if some_dict` is not a test of what the dict says. Before writing a boolean branch on a value that came out of a store, check whether what you have is the field or the envelope it arrived in.**
 
 - **2026-12-01 — the dashboard printed a count of ten for a site with forty robots.txt directives (spec §4.49).**
   - *Issue:* `robots_txt_rules` is built by `_preflight` on the crawl path and by an independent inline copy in the single-page scan endpoint. The scan copy ended `robots_rules = robots_rules[:10]`; `_preflight` has never capped it. Both write the same column, so the same site's robots.txt rendered in full after a crawl and as ten directives after a rescan of one page on it.

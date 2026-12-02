@@ -4139,11 +4139,20 @@ from 15 tests to 31 and the primitive became `removeprefix`. This paragraph is
 kept because it is the evidence for the fix as it was reviewed, not a current
 measurement.
 
-**Not resolved here.** The rescan path still truncates the rule list to ten
-with nothing saying how many were dropped, so a site with forty directives
-shows forty after a crawl and ten after a rescan. That is P13 plus P2/P9 and
-the resolution is a product decision — show all, or say "10 of 40" — carried in
-`TODO.md`.
+**Closed on 2026-12-01.** The rescan path truncated the rule list to ten with
+nothing saying how many were dropped, so a site with forty directives showed
+forty after a crawl and ten after a rescan (P13 plus P2/P9). The product
+decision was taken on 2026-12-01 — show all — and `robots_rules[:10]` is
+deleted. Section 4.49 records the change, including the count label this
+paragraph did not mention; the remaining P13 item is the extraction of the
+shared filter, carried in `TODO.md`.
+
+This paragraph is the reason section 4.49 exists as a correction rather than an
+addition. The fold rewrote the identical paragraph in section 4.45 and missed
+this copy, so for the length of one commit the canonical master stated both
+that the cap was gone and that it was live — the same stale-status defect
+(P6) that the commit was written to remove, in the document that records the
+rule against it. Found by the QA gate, not by the fold.
 
 A second adjacent, found while folding this spec: the three `# Spec:
 docs/pending/...` markers this change adds to the source cite a file the
@@ -4241,7 +4250,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (18 tests). That file's own count is
+`tests/test_spec_test_counts_are_real.py` (19 tests). That file's own count is
 self-referential and rises by one with every count claim added to this
 document, because the check is parametrized over the claims it finds: adding a
 `(N tests)` anywhere here turns the count published for this file red too. That
@@ -4645,9 +4654,9 @@ site's directives, not a "first ten" marker, so after a rescan of a
 forty-directive file the dashboard read "10 rules" — a measurement the reader
 has no way to question, about a fact they would check nowhere else. That makes
 it P31, a truncated list presented as a measurement, and not only a silent
-drop. Section 4.45 carried this as a known divergence for a day and described
-it as thirty missing rules with nothing saying so; the count label is the part
-that reading the engine code could not reveal.
+drop. Sections 4.45 and 4.46 carried this as a known divergence for a day and
+described it as thirty missing rules with nothing saying so; the count label is
+the part that reading the engine code could not reveal.
 
 **Resolution: show all.** The slice is deleted and nothing else changes. The
 alternative considered was keeping ten and labelling it "10 of 40", and it was
@@ -4683,22 +4692,122 @@ Parity between the two implementations is asserted directly: the same
 robots.txt through `_preflight` and through `scan_single_page` must produce the
 same list, element for element. A second test measures each side against the
 file as well, because two implementations that agree can agree on the wrong
-answer — that one is the only test that fails if a cap is added to `_preflight`
-too, which was measured rather than assumed.
+answer — that one fails when a cap is added to `_preflight` as well, even
+though the parity test above stays green. Four of the eight tests fail in that
+state, and two fail when only `_preflight` is capped; both figures were
+measured rather than assumed. An earlier revision of this paragraph called the
+second test "the only test that fails" in that state, which contradicted the
+four-of-eight figure eight lines below it. Found by the QA gate (B2).
 
-Four mutations are recorded as caught, with the red set measured at this file's
-scope: restoring the cap on the rescan path (5 of 8), capping both
-implementations (4 of 8, and the parity test is green among them, which is why
-the second test exists), the filter keeping every line including comments (6 of
-8, including the vacuity guard), and the cap moved downstream into
-`get_summary` (5 of 8, which is the claim that reading through the summary
-rather than the response makes good).
+Six mutations are recorded as caught, with the red set measured at this file's
+scope and the mutation **site** named, because the same mutation applied to the
+other implementation reddens a different set:
+
+| Mutation | Red |
+|---|---|
+| the cap restored on the rescan path | 5 of 8 |
+| both implementations capped | 4 of 8 (parity green) |
+| `_preflight` capped alone | 2 of 8 (parity and "neither") |
+| the rescan filter keeping every line | 6 of 8 (vacuity guard among them) |
+| both filters keeping every line | 5 of 8 (parity green) |
+| the cap moved downstream into `get_summary` | 5 of 8 |
+
+The last is the figure that makes good the decision to read the list back
+through `get_summary` rather than off the endpoint's response. The two
+"parity green" rows are why the suite does not rely on the parity test alone.
+The first revision of this table published four rows without naming which
+implementation each mutation was applied to, which left two of the figures
+reproducible only by guessing the site; the QA gate measured the missing two
+(N1, and the `_preflight`-alone row).
 
 **Not fixed here.** The two implementations still exist, and after this change
 their agreement is held by a test rather than guaranteed by construction.
 Extracting the shared filter is the real close of P13 and is a refactor of the
 scan endpoint rather than the cap decision that was approved; it is carried in
 `TODO.md`.
+
+### 4.50 The report says what the summary says about robots.txt and the sitemap (2026-12-01)
+
+The PDF's "What this audit covered" list reports whether the site has a
+robots.txt and an XML sitemap. It built those two lines as
+
+```python
+robots = summary.get("robots_txt")
+if robots is not None:
+    covered.append(f"robots.txt: {'found' if robots else 'not found'}")
+```
+
+`robots` is not a boolean. `SQLiteJobStore.get_summary` builds it as
+`{"found": ..., "rules": [...]}`, and a dict with keys is always truthy, so the
+`'not found'` branch was unreachable. Measured against a summary whose `found`
+is `False` on both facts, the chapter printed "robots.txt: found" and "XML
+sitemap: found".
+
+**Two wrong claims, in the chapter whose stated job is to say what the audit
+covered.** A site with neither file was told it had both, while
+`CategoryPanel.jsx` rendered "No robots.txt found" from the same summary — the
+report contradicting the dashboard about a fact about the reader's own site,
+which is worse than a silent drop because the operator may be reading the PDF
+to a board. And an audit crawled before the column existed, where `found` is
+`None`, had "not measured" reported as "found" (P31). The `if ... is not None`
+guard above the expression was written for exactly that case and was defeated
+by the same error, because the thing it tested for `None` was the wrapper and
+not the value. Of the two, the sitemap claim is the more consequential: a
+nonprofit told its sitemap was found has no reason to go and create one.
+
+**Why no test caught it.** `_summary()` in
+`tests/test_pdf_section_builders.py` sets neither key, so `summary.get(...)`
+returns `None`, the guard short-circuits and the lines never render in any of
+that file's 55 cases. The branch was not under-tested, it was unreached — the
+same lesson the Phase 9 gate-16 round produced about the output invariant: a
+fixture only sees what it renders.
+
+**The fix.** Both labels go through one expression, which reads the field
+rather than the wrapper and keeps "not measured" distinct from "not found":
+
+```python
+for _label, _info in (("robots.txt", summary.get("robots_txt")),
+                      ("XML sitemap", summary.get("sitemap"))):
+    _found = (_info or {}).get("found")
+    if _found is not None:
+        covered.append(f"{_label}: {'found' if _found else 'not found'}")
+```
+
+`_found is None` emits no line at all, which is what the original guard was
+reaching for: a fact nobody recorded says nothing rather than guessing. One
+expression for both labels means the next discovery fact added here cannot
+acquire the same bug independently (P5).
+
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (6 tests) asserts
+against text extracted from the generated PDF rather than the `covered` list,
+which is a local — the claim being guarded is what the reader sees. Each test
+compares the **whole set** of `(label, claim)` pairs the document contains, so
+an unexpected extra line fails as loudly as a missing one.
+
+The first draft asserted `"robots.txt" not in text` for the cases that should
+emit nothing, and failed on the fixed code for a reason unrelated to the
+defect: the caveats prose says "any page excluded by robots.txt" and the
+category table has a "Sitemap" row. A whole-document `not in` assertion over a
+common word tests the document rather than the claim, so the check is a
+pattern matching the line form.
+
+Four mutations are recorded as caught, measured at this file's scope:
+
+| Mutation | Red |
+|---|---|
+| the original truthiness bug restored | 4 of 6 |
+| the field read but the **wrapper** guarded, so `None` renders "not found" | 2 of 6 |
+| the loop collapsed, both labels reporting the robots.txt fact | 1 of 6 |
+| — the collapsed-loop mutant is caught by exactly one test, which is the one that exists for it | |
+
+The second row is the P31 half on its own, and it is the row that justifies
+keeping `found is None` distinct from `found is False` rather than treating an
+unrecorded fact as a negative one.
+
+**Adjacent, not in this change.** The Excel export carries no discovery lines
+at all. Whether robots.txt and sitemap status belongs on an export surface that
+currently omits it is a P25 question about what the workbook should contain,
+not a correction of a false statement, and it is carried in `TODO.md`.
 
 ## 5. Fix capabilities
 
