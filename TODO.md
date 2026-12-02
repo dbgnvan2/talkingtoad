@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (44)
+## Adjacent — found while fixing, deliberately not swept in (45)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -906,6 +906,24 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   behind an explicit instruction, and the fix also needs a decision about what
   the panel should say instead ("not recorded", or nothing). Raised by gate 30
   as a pre-existing note, outside the batch it reviewed.
+
+- [ ] **Gate 32's four wording notes, to apply at next touch of section 4.50.**
+  The gate APPROVED the batch and classified all four as wording, not as a hole
+  any oracle leaves open; they are recorded here rather than fixed because
+  chdp's rule is that a fix the gate has never seen does not get pushed with an
+  approved artifact. (N1) The spec's new citation reads
+  `api/services/sqlite_store.py:812-816`; the function starts at 814 and the
+  `return {}` is at 818, so the range is two lines short — the claim itself was
+  probed and is true. (N2) Round 10's one-sentence summary names only the
+  reachability claim, while the round table also names the phantom arm and the
+  miscount; partial, not false. (N3) The class docstring's "all three were
+  holes in the window rather than in the comparison" is true of that class's
+  equality test, which was never the failing part, and reads awkwardly beside
+  "round 6 found one in how it compared". (N4) Section 4.50 quotes
+  `"XML sitemap: not found"` as the pre-fix string; no current surface emits
+  that exact wording — the panel says "No sitemap found" and the PDF is now
+  silent — so the quote describes the defect's shape rather than a rendered
+  line. Carried forward from gate 31 as its O1 and unchanged by this round.
 
 ## Parked — needs a decision, not a fix (9)
 
