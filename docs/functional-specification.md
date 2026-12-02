@@ -4787,15 +4787,17 @@ reaching for: a fact nobody recorded says nothing rather than guessing. One
 expression for both labels means the next discovery fact added here cannot
 acquire the same bug independently (P5).
 
-**Tests.** `tests/test_report_discovery_lines_are_true.py` (12 tests) asserts
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (17 tests) asserts
 against text extracted from the generated PDF rather than the `covered` list,
 which is a local — the claim being guarded is what the reader sees. Six tests
 compare the set of `(label, claim)` pairs **for these two labels**, so a wrong
-claim for either fails as loudly as a missing one. Five more compare the
-complete list of bullets in the "What this audit covered" block, one per state
-these two facts can take; the twelfth asserts the bullet extractor finds the
-block at all, so a parse that silently returned an empty list could not make
-the other five pass.
+claim for either fails as loudly as a missing one, and they read the whole
+document, which the bullet comparison below does not. Ten more compare the
+complete list of bullets in the "What this audit covered" block, one per cell
+of the 3×3 grid of values the two facts can hold plus the case where the
+summary carries neither key; the seventeenth asserts the bullet extractor
+finds the block at all, so a parse that silently returned an empty list could
+not make the other ten pass.
 
 That last group exists because two earlier revisions of this paragraph each
 claimed a closure the file did not have, and the QA gate measured both.
@@ -4813,12 +4815,38 @@ emitted only when a fact was *not* measured passed. A pattern-shaped oracle is
 the same closed world one level up — the mistake it was written to fix.
 
 `TestTheCoveredBlockHoldsExactlyTheseBullets` compares the block's complete
-bullet list rather than any pattern over the document, across the states these
-two facts can take (both found, neither, one of each, neither measured, both
-keys absent). An extra bullet is an extra element whatever its label,
-punctuation or wording, and a state-conditional line has no unrendered state
-to hide in. The one assumption left is that no bullet value contains the `" - "`
-separator the extracted text uses, which none of the block's bullets does.
+bullet list rather than any pattern over the document. An extra bullet is an
+extra element whatever its label, punctuation or wording, and a
+state-conditional line has no unrendered state to hide in.
+
+Its first form parametrised over five chosen joint states — both found,
+neither, one of each, neither measured, both keys absent — and the gate
+rejected that too, because the two columns are not written together. A full
+crawl writes both; `_run_single_page_scan` writes the robots.txt columns and
+never touches the sitemap ones, so `get_summary` maps the untouched column to
+`None` and a `/scan-page` job reaches this function as **(measured, not
+measured)**. `export_pdf_report` accepts that job like any other. The mutation
+that exploits the hole is the obvious refactor of "two labels, one expression"
+into a list — collect both facts, and if *either* is measured emit both lines
+— which renders identically to the fixed code in all five states that were
+tested and tells a single-page scan its site has no XML sitemap when nothing
+ever looked. That is this section's own defect one level out: an unmeasured
+fact reported as a negative finding (P31).
+
+So the parametrisation is the full grid: each fact `True`, `False` or `None`,
+plus the summary carrying neither key. Nothing is sampled, so no sample can be
+the wrong one, and the four mixed cells are the four that catch that mutant.
+Each expected bullet list is written out literally rather than derived from the
+rule under test, which would make the oracle a copy of the implementation.
+
+Two limits remain, both stated in the test file. The comparison window starts
+at the block heading, so a claim printed outside the block is invisible to it —
+the six whole-document tests are what cover that, and the gate measured two
+such probes against them, which is why they are not redundant. And `_VOLATILE`
+reduces the `Crawl date` and `Scoring model` bullets to their labels, so those
+two are the only bullets in the block whose value nothing asserts. The
+remaining assumption is that no bullet value contains the `" - "` separator the
+extracted text uses, which none of the block's bullets does.
 
 The first draft of the file asserted `"robots.txt" not in text` for the cases
 that should emit nothing, and failed on the fixed code for a reason unrelated
@@ -4826,28 +4854,30 @@ to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim.
 
-Eight mutations are recorded as caught. Every figure below was produced by
+Nine mutations are recorded as caught. Every figure below was produced by
 running that mutant against this file in a `git archive HEAD` copy, at the
-file's present 12-test scope:
+file's present 17-test scope:
 
 | Mutation | Red |
 |---|---|
-| the original truthiness bug restored | 7 of 12 |
-| the field read but the **wrapper** guarded, so `None` renders "not found" | 3 of 12 |
-| the loop collapsed, both labels reporting the robots.txt fact | 2 of 12 |
-| a third discovery line (`llms.txt: found`) emitted unconditionally | 5 of 12 |
-| every discovery line emitted twice | 3 of 12 |
-| a third line whose label carries punctuation (`llms.txt (beta edition) [draft]: found`) | 5 of 12 |
-| a third line claiming in other words (`llms.txt: present`) | 5 of 12 |
-| a third line emitted only when the fact was not measured | 2 of 12 |
+| the original truthiness bug restored | 12 of 17 |
+| the field read but the **wrapper** guarded, so `None` renders "not found" | 7 of 17 |
+| the loop collapsed, both labels reporting the robots.txt fact | 7 of 17 |
+| a third discovery line (`llms.txt: found`) emitted unconditionally | 10 of 17 |
+| every discovery line emitted twice | 8 of 17 |
+| a third line whose label carries punctuation (`llms.txt (beta edition) [draft]: found`) | 10 of 17 |
+| a third line claiming in other words (`llms.txt: present`) | 10 of 17 |
+| a third line emitted only when the fact was not measured | 4 of 17 |
+| either fact measured emits both lines, the unmeasured one as "not found" | 4 of 17 |
 
-The two thinnest rows are red in two tests each. The collapsed loop is caught
-by the per-state test written for it and by the bullet comparison in the same
-state. The state-conditional extra line is caught only by the bullet
-comparison, and only in its `not-measured` and `keys-absent` cases — which is
-the row that justifies parametrising the comparison over states rather than
-rendering one. Duplication and all three third-label rows are red only in the
-bullet comparison; every earlier form of this file passed them.
+The last two rows are the thinnest, at four each, and both are red only in the
+bullet comparison. The state-conditional extra line is caught in the three
+cells where robots.txt is unmeasured plus the keys-absent case; the
+either-measured refactor is caught in exactly the four mixed cells, which is
+what the full grid bought. Duplication and all three third-label rows are also
+red only in the bullet comparison; every earlier form of this file passed them.
+The collapsed loop is the one row caught by both groups — the whole-document
+test written for it and the six grid cells where the two facts differ.
 
 The second row is the P31 half on its own, and it is the row that justifies
 keeping `found is None` distinct from `found is False` rather than treating an
@@ -4864,7 +4894,18 @@ numerators alone, describing the result as re-measured at the new scope: two
 figures were then wrong (the truthiness row was 5 of 7, not 4; the collapsed
 loop 2 of 7, not 1) and the sentence "caught by exactly one test" was false.
 A figure is published at the scope it was measured at, or re-measured at the
-scope it names.
+scope it names. The third rejection was the sentence above the table rather
+than the table: "across the states these two facts can take" named a set the
+parametrisation did not cover, in six places across three files. Every figure
+in the table above was re-measured at 17 tests after the grid replaced the
+sample — none was carried over.
+
+Four rounds of review on this section rejected four claims and no code. The
+common shape is worth stating once: **an oracle that enumerates is only as
+closed as its enumeration, and a sentence describing coverage is a claim that
+has to be measured like any other.** What ended it was removing the judgement
+call — rendering the whole grid, so there is no sample whose boundary can be
+described wrongly.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that

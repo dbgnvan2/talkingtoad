@@ -19,7 +19,9 @@ tests/test_pdf_section_builders.py sets neither key, so `summary.get(...)`
 returns None and the lines never render in any of that file's cases. The branch
 was not under-tested, it was unreached. A fixture only sees what it renders
 (the lesson of the Phase 9 gate-16 round), so these tests set the keys
-explicitly in every state the store can produce.
+explicitly, and `TestTheCoveredBlockHoldsExactlyTheseBullets` renders the
+whole 3x3 of the values the two facts can hold rather than a chosen sample of
+it.
 
 Assertions are against text extracted from the generated PDF rather than the
 `covered` list, which is a local: the claim being guarded is what the reader
@@ -43,10 +45,15 @@ mistake it was written to fix.
 
 `TestTheCoveredBlockHoldsExactlyTheseBullets` is the replacement, and it
 compares the complete list of bullets in the block instead of any pattern over
-them, parametrised across the states these two facts can take. All three of
-the gate's escape mutants redden it -- 5, 5 and 2 of the file's 12 tests
-respectively -- and so does emitting the lines twice (3 of 12), which no
-earlier form of this file could see.
+them. Its first form parametrised over five chosen states, and gate 24
+rejected that in turn: the two columns are written on different code paths, so
+a /scan-page job reaches this function with robots.txt measured and the sitemap
+`None`, which was not among the five -- and a plausible refactor exploiting the
+hole told such a reader their site had no sitemap when nothing had looked. The
+parametrisation is now the whole 3x3 grid plus the keys-absent case, so there
+is no sample left to have chosen wrongly. Of the file's 17 tests, gate 23's
+three escape mutants redden 10, 10 and 4; gate 24's redden 4, all four of them
+the mixed states; duplicated lines redden 8.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -233,19 +240,55 @@ async def _bullets(robots, sitemap) -> list[str]:
 _FIXED = ["Pages crawled: 4", "Findings recorded: 0",
           "Crawl date", "Scoring model"]
 
+# The joint grid, not a hand-picked sample of it.
+#
+# Gate 24 rejected the previous five-state set. Each fact can be `True`,
+# `False` or `None`, and the two columns are written on DIFFERENT code paths:
+# a full crawl writes both, while `_run_single_page_scan`
+# (api/routers/crawl.py) writes the robots.txt columns and never touches the
+# sitemap ones, so `get_summary` maps the untouched column to `None`. A
+# /scan-page job therefore arrives here as (measured, not measured) -- a state
+# the product produces and exports, and one the five-state set did not render.
+# The gate's mutant exploited exactly that hole: collect both facts, and if
+# EITHER is measured emit both lines. It renders identically to HEAD in all
+# five states that were tested, and tells a single-page scan its site has no
+# XML sitemap when nothing ever looked -- the P31 false negative this section
+# exists to prevent.
+#
+# So the parametrisation is now the whole 3x3 of the values each fact can take,
+# plus the summary carrying neither key. Nothing is sampled, so nothing is left
+# to argue about: a mutation that is wrong for any combination of the two
+# facts is wrong in a case that runs. Each expected bullet list is written out
+# literally rather than derived from the rule under test, which would make the
+# oracle a copy of the implementation.
+_R = {True: {"found": True, "rules": ["User-agent: *"]},
+      False: {"found": False, "rules": []},
+      None: {"found": None, "rules": []}}
+_S = {True: {"found": True, "url": "https://e.test/s.xml", "url_count": 3},
+      False: {"found": False, "url": None, "url_count": 0},
+      None: {"found": None, "url": None, "url_count": 0}}
+
 _STATES = [
-    ("both-found", {"found": True, "rules": []},
-     {"found": True, "url": "https://e.test/s.xml", "url_count": 3},
+    ("found+found", _R[True], _S[True],
      ["robots.txt: found", "XML sitemap: found"]),
-    ("neither-found", {"found": False, "rules": []},
-     {"found": False, "url": None, "url_count": 0},
-     ["robots.txt: not found", "XML sitemap: not found"]),
-    ("one-of-each", {"found": True, "rules": []},
-     {"found": False, "url": None, "url_count": 0},
+    ("found+notfound", _R[True], _S[False],
      ["robots.txt: found", "XML sitemap: not found"]),
-    ("not-measured", {"found": None, "rules": []},
-     {"found": None, "url": None, "url_count": 0},
-     []),
+    # /scan-page: robots.txt measured, sitemap column never written.
+    ("found+unmeasured", _R[True], _S[None],
+     ["robots.txt: found"]),
+    ("notfound+found", _R[False], _S[True],
+     ["robots.txt: not found", "XML sitemap: found"]),
+    ("notfound+notfound", _R[False], _S[False],
+     ["robots.txt: not found", "XML sitemap: not found"]),
+    # /scan-page on a site that publishes no robots.txt.
+    ("notfound+unmeasured", _R[False], _S[None],
+     ["robots.txt: not found"]),
+    ("unmeasured+found", _R[None], _S[True],
+     ["XML sitemap: found"]),
+    ("unmeasured+notfound", _R[None], _S[False],
+     ["XML sitemap: not found"]),
+    # An audit crawled before either column existed.
+    ("unmeasured+unmeasured", _R[None], _S[None], []),
     ("keys-absent", _ABSENT, _ABSENT, []),
 ]
 
@@ -253,9 +296,18 @@ _STATES = [
 class TestTheCoveredBlockHoldsExactlyTheseBullets:
     """The oracle that is actually closed.
 
-    Not "every pair matching a phrase shape" but "every bullet in the block",
-    so a line under any label, with any punctuation, making any claim, in any
-    of the states these two facts can take, shows up as an extra element.
+    Not "every pair matching a phrase shape" but "every bullet in the
+    block", so a line under any label, with any punctuation, making any claim
+    shows up as an extra element -- in every combination of the values the two
+    facts can hold, because the cases below are the full grid and not a sample
+    of it.
+
+    Two limits, both deliberate. The window starts at the block heading, so a
+    claim printed OUTSIDE the block is invisible here; the whole-document
+    tests above are what cover that, which is why they are not redundant (the
+    QA gate measured two such probes against them). And `_VOLATILE` reduces
+    the `Crawl date` and `Scoring model` bullets to their labels, so those two
+    are the only bullets in the block whose VALUE nothing here checks.
     """
 
     @pytest.mark.parametrize(
