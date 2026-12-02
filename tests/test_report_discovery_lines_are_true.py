@@ -27,13 +27,26 @@ sees.
 
 What the per-state tests do and do not see: each compares the SET of (label,
 claim) pairs for these two labels, so a wrong claim for either fails as loudly
-as a missing one. A set is blind to a duplicate, and the pattern is a closed
-alternation over the two labels, so a line under any third label is invisible
-to it -- measured by the QA gate: appending `covered.append("llms.txt:
-found")` unconditionally passed all six of those tests. Since the whole
-rationale for routing both labels through one expression is the next discovery
-fact added here, that blind spot was the one that mattered, and
-`TestNoOtherDiscoveryLineIsEmitted` closes it over any label.
+as a missing one, and nothing else is in their scope. A set is blind to a
+duplicate and the pattern names the two labels, so a line under any third
+label is invisible to them -- measured by the QA gate: appending
+`covered.append("llms.txt: found")` unconditionally passed all six.
+
+The first attempt at closing that gap replaced the per-label pattern with a
+general one -- a bounded label character class followed by `: ` and one of two
+claim words -- over the whole document, and called that closed over any
+label. It was not: the gate found three extra lines that passed it -- a label
+carrying punctuation outside that character class, a claim word outside the
+two it allowed, and a line emitted only in a state the test never rendered.
+A pattern-shaped oracle is the same closed world one level up, which is the
+mistake it was written to fix.
+
+`TestTheCoveredBlockHoldsExactlyTheseBullets` is the replacement, and it
+compares the complete list of bullets in the block instead of any pattern over
+them, parametrised across the states these two facts can take. All three of
+the gate's escape mutants redden it -- 5, 5 and 2 of the file's 12 tests
+respectively -- and so does emitting the lines twice (3 of 12), which no
+earlier form of this file could see.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -167,42 +180,96 @@ class TestNotMeasuredIsNotAFinding:
         """
         assert await _lines() == set()
 
-# Deliberately NOT closed over the two known labels: any short token followed
-# by ": found" or ": not found". Probed against the real document and it finds
-# the two discovery lines and nothing else -- no other prose in the report has
-# that shape. The leading fragment the text extraction glues onto the first
-# match (e.g. "r6 - robots.txt") is trimmed at the last "- ".
-_ANY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9.\- ]{0,28}): (not found|found)")
+
+# ---------------------------------------------------------------------------
+# The closed oracle.
+#
+# The first attempt at this enumerated pairs matching `(<label>): (not
+# found|found)`. Gate 23 found three third-party lines that pass it: a label
+# carrying punctuation outside its character class ("llms.txt (beta) [draft]:
+# found"), a line emitted only in a state the test did not render, and a line
+# using a different claim word ("llms.txt: present"). A pattern-shaped oracle
+# is a closed world one level up -- it sees the lines it was told to look for,
+# which is the mistake it was written to fix.
+#
+# So this compares the COMPLETE list of bullets in the "What this audit
+# covered" block instead. Any additional bullet is an extra element whatever
+# its label, punctuation or vocabulary, and the comparison is parametrised over
+# the states each fact can be in, so a line that appears in only one of them
+# cannot hide. The remaining assumption is that no bullet VALUE contains " - ",
+# which would split one bullet into two; nothing the block renders does.
+# ---------------------------------------------------------------------------
+
+_BLOCK_START = "What this audit covered"
+_BLOCK_END = "Sections omitted from this report"
+# Bullets whose value is a date or a version and so cannot be asserted
+# literally; the label still must appear, and exactly once.
+_VOLATILE = ("Crawl date", "Scoring model")
 
 
-async def _all_discovery_pairs(robots, sitemap) -> list[tuple[str, str]]:
-    """Every "<something>: (not) found" pair in the document, in order.
+def _covered_bullets(text: str) -> list[str]:
+    seg = text[text.index(_BLOCK_START):text.index(_BLOCK_END)]
+    seg = seg.split(_BLOCK_START, 1)[1]
+    out = []
+    for part in seg.split(" - "):
+        part = part.strip()
+        if not part:
+            continue
+        label = part.split(":", 1)[0].strip()
+        out.append(label if label in _VOLATILE else part)
+    return out
 
-    A list rather than a set, and over any label rather than the two: this is
-    the assertion the per-state tests cannot make.
-    """
+
+async def _bullets(robots, sitemap) -> list[str]:
     job = _job()
     data = await generate_pdf_report(job=job, issues=[],
                                      summary=_summary(robots, sitemap),
                                      all_issues=[])
     text = " ".join(" ".join((p.extract_text() or "").split())
                     for p in pypdf.PdfReader(io.BytesIO(data)).pages)
-    return [(label.rsplit("- ", 1)[-1].strip(), claim)
-            for label, claim in _ANY_LINE.findall(text)]
+    return _covered_bullets(text)
 
 
-class TestNoOtherDiscoveryLineIsEmitted:
+_FIXED = ["Pages crawled: 4", "Findings recorded: 0",
+          "Crawl date", "Scoring model"]
+
+_STATES = [
+    ("both-found", {"found": True, "rules": []},
+     {"found": True, "url": "https://e.test/s.xml", "url_count": 3},
+     ["robots.txt: found", "XML sitemap: found"]),
+    ("neither-found", {"found": False, "rules": []},
+     {"found": False, "url": None, "url_count": 0},
+     ["robots.txt: not found", "XML sitemap: not found"]),
+    ("one-of-each", {"found": True, "rules": []},
+     {"found": False, "url": None, "url_count": 0},
+     ["robots.txt: found", "XML sitemap: not found"]),
+    ("not-measured", {"found": None, "rules": []},
+     {"found": None, "url": None, "url_count": 0},
+     []),
+    ("keys-absent", _ABSENT, _ABSENT, []),
+]
+
+
+class TestTheCoveredBlockHoldsExactlyTheseBullets:
+    """The oracle that is actually closed.
+
+    Not "every pair matching a phrase shape" but "every bullet in the block",
+    so a line under any label, with any punctuation, making any claim, in any
+    of the states these two facts can take, shows up as an extra element.
+    """
+
+    @pytest.mark.parametrize(
+        "name,robots,sitemap,expected_tail",
+        _STATES, ids=[s[0] for s in _STATES])
     @pytest.mark.asyncio
-    async def test_exactly_these_two_lines_and_each_exactly_once(self):
-        """Closes the two blind spots the set comparisons have.
+    async def test_the_block_holds_exactly_the_expected_bullets(
+            self, name, robots, sitemap, expected_tail):
+        assert await _bullets(robots, sitemap) == _FIXED + expected_tail
 
-        Catches a third discovery label (the case the one-expression fix is
-        justified by, and which passed all six other tests), a duplicated
-        line, and a dropped line -- in one assertion, because it compares the
-        ordered list of every pair of that shape in the document.
-        """
-        pairs = await _all_discovery_pairs(
-            robots={"found": True, "rules": []},
-            sitemap={"found": False, "url": None, "url_count": 0})
-        assert pairs == [("robots.txt", "found"),
-                         ("XML sitemap", "not found")]
+    @pytest.mark.asyncio
+    async def test_the_extractor_finds_the_block_at_all(self):
+        """Guards the guard: a parse that silently returned [] would make every
+        case above pass in the "not measured" states and fail loudly nowhere."""
+        assert await _bullets({"found": True, "rules": []},
+                              {"found": True, "url": None,
+                               "url_count": 0}) != []

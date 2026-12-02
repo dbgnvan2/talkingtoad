@@ -4787,51 +4787,84 @@ reaching for: a fact nobody recorded says nothing rather than guessing. One
 expression for both labels means the next discovery fact added here cannot
 acquire the same bug independently (P5).
 
-**Tests.** `tests/test_report_discovery_lines_are_true.py` (7 tests) asserts
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (12 tests) asserts
 against text extracted from the generated PDF rather than the `covered` list,
 which is a local — the claim being guarded is what the reader sees. Six tests
 compare the set of `(label, claim)` pairs **for these two labels**, so a wrong
-claim for either fails as loudly as a missing one.
+claim for either fails as loudly as a missing one. Five more compare the
+complete list of bullets in the "What this audit covered" block, one per state
+these two facts can take; the twelfth asserts the bullet extractor finds the
+block at all, so a parse that silently returned an empty list could not make
+the other five pass.
 
-An earlier revision of this paragraph said an unexpected extra line failed
-too, which was false in two ways the QA gate measured: a set deduplicates, so
-a line emitted twice is one pair, and the pattern was a closed alternation
-over the two labels, so appending `covered.append("llms.txt: found")`
-unconditionally passed all six tests. The fix's own justification is the next
-discovery fact added at this site, so that was the blind spot that mattered. A
-seventh test now compares the ordered list of **every** `"<label>: (not)
-found"` pair in the document against the two expected, closing it over any
-label and over duplicates at once; both escaped mutants redden it, one of
-seven each.
+That last group exists because two earlier revisions of this paragraph each
+claimed a closure the file did not have, and the QA gate measured both.
 
-The first draft asserted `"robots.txt" not in text` for the cases that should
-emit nothing, and failed on the fixed code for a reason unrelated to the
-defect: the caveats prose says "any page excluded by robots.txt" and the
+The first claimed an unexpected extra line failed as loudly as a missing one.
+It did not: the six per-state tests compare a set, which deduplicates, and
+their pattern names the two labels, so `covered.append("llms.txt: found")`
+passed all six. The second replaced that with one test comparing every
+`"<label>: (not) found"` pair in the document against the two expected, and
+called it closed over any label. Also false, three ways: the label character
+class excluded punctuation, so `llms.txt (beta edition) [draft]: found`
+passed; the claim vocabulary was the two words `found` and `not found`, so
+`llms.txt: present` passed; and the test rendered a single state, so a line
+emitted only when a fact was *not* measured passed. A pattern-shaped oracle is
+the same closed world one level up — the mistake it was written to fix.
+
+`TestTheCoveredBlockHoldsExactlyTheseBullets` compares the block's complete
+bullet list rather than any pattern over the document, across the states these
+two facts can take (both found, neither, one of each, neither measured, both
+keys absent). An extra bullet is an extra element whatever its label,
+punctuation or wording, and a state-conditional line has no unrendered state
+to hide in. The one assumption left is that no bullet value contains the `" - "`
+separator the extracted text uses, which none of the block's bullets does.
+
+The first draft of the file asserted `"robots.txt" not in text` for the cases
+that should emit nothing, and failed on the fixed code for a reason unrelated
+to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
-common word tests the document rather than the claim, so the check is a
-pattern matching the line form.
+common word tests the document rather than the claim.
 
-Five mutations are recorded as caught, measured at this file's scope:
+Eight mutations are recorded as caught. Every figure below was produced by
+running that mutant against this file in a `git archive HEAD` copy, at the
+file's present 12-test scope:
 
 | Mutation | Red |
 |---|---|
-| the original truthiness bug restored | 4 of 7 |
-| the field read but the **wrapper** guarded, so `None` renders "not found" | 2 of 7 |
-| the loop collapsed, both labels reporting the robots.txt fact | 1 of 7 |
-| a third discovery line (`llms.txt`) emitted unconditionally | 1 of 7 |
-| every discovery line emitted twice | 1 of 7 |
+| the original truthiness bug restored | 7 of 12 |
+| the field read but the **wrapper** guarded, so `None` renders "not found" | 3 of 12 |
+| the loop collapsed, both labels reporting the robots.txt fact | 2 of 12 |
+| a third discovery line (`llms.txt: found`) emitted unconditionally | 5 of 12 |
+| every discovery line emitted twice | 3 of 12 |
+| a third line whose label carries punctuation (`llms.txt (beta edition) [draft]: found`) | 5 of 12 |
+| a third line claiming in other words (`llms.txt: present`) | 5 of 12 |
+| a third line emitted only when the fact was not measured | 2 of 12 |
 
-The collapsed-loop mutant is caught by exactly one test, which is the one that
-exists for it, and the last two are caught only by the seventh — they passed
-everything before it. The second row is the P31 half on its own, and it is the
-row that justifies keeping `found is None` distinct from `found is False`
-rather than treating an unrecorded fact as a negative one.
+The two thinnest rows are red in two tests each. The collapsed loop is caught
+by the per-state test written for it and by the bullet comparison in the same
+state. The state-conditional extra line is caught only by the bullet
+comparison, and only in its `not-measured` and `keys-absent` cases — which is
+the row that justifies parametrising the comparison over states rather than
+rendering one. Duplication and all three third-label rows are red only in the
+bullet comparison; every earlier form of this file passed them.
 
-An earlier revision of this table said "Four mutations" above three mutation
-rows and a fourth row that was commentary with an empty `Red` cell — a
-published count disagreeing with the table beneath it, which is the shape the
-QA gate had rejected one round earlier in section 4.49 (B2). The commentary is
-now prose, where it always read as prose.
+The second row is the P31 half on its own, and it is the row that justifies
+keeping `found is None` distinct from `found is False` rather than treating an
+unrecorded fact as a negative one.
+
+Two earlier revisions of the figures above were rejected by the QA gate, both
+for the same defect in different places. The first said "Four mutations" above
+three mutation rows and a fourth row that was commentary with an empty `Red`
+cell — a published count disagreeing with the table beneath it, which is the
+shape the gate had rejected one round earlier in section 4.49 (B2); the
+commentary is now prose, where it always read as prose. The second moved the
+denominators from 6 to 7 when the seventh test was added and left the
+numerators alone, describing the result as re-measured at the new scope: two
+figures were then wrong (the truthiness row was 5 of 7, not 4; the collapsed
+loop 2 of 7, not 1) and the sentence "caught by exactly one test" was false.
+A figure is published at the scope it was measured at, or re-measured at the
+scope it names.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that
