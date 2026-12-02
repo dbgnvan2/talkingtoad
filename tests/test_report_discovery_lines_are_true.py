@@ -25,6 +25,16 @@ Assertions are against text extracted from the generated PDF rather than the
 `covered` list, which is a local: the claim being guarded is what the reader
 sees.
 
+What the per-state tests do and do not see: each compares the SET of (label,
+claim) pairs for these two labels, so a wrong claim for either fails as loudly
+as a missing one. A set is blind to a duplicate, and the pattern is a closed
+alternation over the two labels, so a line under any third label is invisible
+to it -- measured by the QA gate: appending `covered.append("llms.txt:
+found")` unconditionally passed all six of those tests. Since the whole
+rationale for routing both labels through one expression is the next discovery
+fact added here, that blind spot was the one that mattered, and
+`TestNoOtherDiscoveryLineIsEmitted` closes it over any label.
+
 Spec: docs/functional-specification.md section 4.50
 """
 from __future__ import annotations
@@ -82,8 +92,9 @@ async def _lines(robots=_ABSENT, sitemap=_ABSENT) -> set[tuple[str, str]]:
     """The discovery lines the reader actually gets, as (label, claim) pairs.
 
     A set, so a test states the whole claim the chapter makes about these two
-    facts: an unexpected extra line fails as loudly as a missing one, which a
-    per-substring `in` check would not.
+    facts rather than checking one substring at a time. It is closed over the
+    two labels and deduplicates, which is why the label-closure test below
+    exists; see the module docstring.
     """
     job = _job()
     data = await generate_pdf_report(job=job, issues=[],
@@ -155,3 +166,43 @@ class TestNotMeasuredIsNotAFinding:
         accident.
         """
         assert await _lines() == set()
+
+# Deliberately NOT closed over the two known labels: any short token followed
+# by ": found" or ": not found". Probed against the real document and it finds
+# the two discovery lines and nothing else -- no other prose in the report has
+# that shape. The leading fragment the text extraction glues onto the first
+# match (e.g. "r6 - robots.txt") is trimmed at the last "- ".
+_ANY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9.\- ]{0,28}): (not found|found)")
+
+
+async def _all_discovery_pairs(robots, sitemap) -> list[tuple[str, str]]:
+    """Every "<something>: (not) found" pair in the document, in order.
+
+    A list rather than a set, and over any label rather than the two: this is
+    the assertion the per-state tests cannot make.
+    """
+    job = _job()
+    data = await generate_pdf_report(job=job, issues=[],
+                                     summary=_summary(robots, sitemap),
+                                     all_issues=[])
+    text = " ".join(" ".join((p.extract_text() or "").split())
+                    for p in pypdf.PdfReader(io.BytesIO(data)).pages)
+    return [(label.rsplit("- ", 1)[-1].strip(), claim)
+            for label, claim in _ANY_LINE.findall(text)]
+
+
+class TestNoOtherDiscoveryLineIsEmitted:
+    @pytest.mark.asyncio
+    async def test_exactly_these_two_lines_and_each_exactly_once(self):
+        """Closes the two blind spots the set comparisons have.
+
+        Catches a third discovery label (the case the one-expression fix is
+        justified by, and which passed all six other tests), a duplicated
+        line, and a dropped line -- in one assertion, because it compares the
+        ordered list of every pair of that shape in the document.
+        """
+        pairs = await _all_discovery_pairs(
+            robots={"found": True, "rules": []},
+            sitemap={"found": False, "url": None, "url_count": 0})
+        assert pairs == [("robots.txt", "found"),
+                         ("XML sitemap", "not found")]

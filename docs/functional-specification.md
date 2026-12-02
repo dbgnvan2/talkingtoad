@@ -4675,6 +4675,15 @@ rejected on cost rather than on principle:
 * Removing the cap makes the printed count true by construction, rather than
   true as long as two writers both remember a second field.
 
+**The fix is forward-only.** A job written by a rescan before this change
+still stores a list capped at ten, and the panel prints the length of the
+stored list, so those rows still state "10 rules" as a count. There is no
+backfill and nothing on the row marks the list as capped, so "true by
+construction" above is true of rows written after this commit and not of the
+history. Re-running the scan is the only way to correct a stored row. Raised
+by the QA gate (N3), which is where a reader auditing old jobs against the new
+claim would otherwise have landed.
+
 No numeric bound is added, so `docs/thresholds.md` is unchanged. The ten was
 never recorded there, which is part of the defect rather than incidental to it
 (the repo's rule 8, config not magic constants): a cap nobody wrote down is a
@@ -4778,11 +4787,22 @@ reaching for: a fact nobody recorded says nothing rather than guessing. One
 expression for both labels means the next discovery fact added here cannot
 acquire the same bug independently (P5).
 
-**Tests.** `tests/test_report_discovery_lines_are_true.py` (6 tests) asserts
+**Tests.** `tests/test_report_discovery_lines_are_true.py` (7 tests) asserts
 against text extracted from the generated PDF rather than the `covered` list,
-which is a local — the claim being guarded is what the reader sees. Each test
-compares the **whole set** of `(label, claim)` pairs the document contains, so
-an unexpected extra line fails as loudly as a missing one.
+which is a local — the claim being guarded is what the reader sees. Six tests
+compare the set of `(label, claim)` pairs **for these two labels**, so a wrong
+claim for either fails as loudly as a missing one.
+
+An earlier revision of this paragraph said an unexpected extra line failed
+too, which was false in two ways the QA gate measured: a set deduplicates, so
+a line emitted twice is one pair, and the pattern was a closed alternation
+over the two labels, so appending `covered.append("llms.txt: found")`
+unconditionally passed all six tests. The fix's own justification is the next
+discovery fact added at this site, so that was the blind spot that mattered. A
+seventh test now compares the ordered list of **every** `"<label>: (not)
+found"` pair in the document against the two expected, closing it over any
+label and over duplicates at once; both escaped mutants redden it, one of
+seven each.
 
 The first draft asserted `"robots.txt" not in text` for the cases that should
 emit nothing, and failed on the fixed code for a reason unrelated to the
@@ -4791,18 +4811,27 @@ category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim, so the check is a
 pattern matching the line form.
 
-Four mutations are recorded as caught, measured at this file's scope:
+Five mutations are recorded as caught, measured at this file's scope:
 
 | Mutation | Red |
 |---|---|
-| the original truthiness bug restored | 4 of 6 |
-| the field read but the **wrapper** guarded, so `None` renders "not found" | 2 of 6 |
-| the loop collapsed, both labels reporting the robots.txt fact | 1 of 6 |
-| — the collapsed-loop mutant is caught by exactly one test, which is the one that exists for it | |
+| the original truthiness bug restored | 4 of 7 |
+| the field read but the **wrapper** guarded, so `None` renders "not found" | 2 of 7 |
+| the loop collapsed, both labels reporting the robots.txt fact | 1 of 7 |
+| a third discovery line (`llms.txt`) emitted unconditionally | 1 of 7 |
+| every discovery line emitted twice | 1 of 7 |
 
-The second row is the P31 half on its own, and it is the row that justifies
-keeping `found is None` distinct from `found is False` rather than treating an
-unrecorded fact as a negative one.
+The collapsed-loop mutant is caught by exactly one test, which is the one that
+exists for it, and the last two are caught only by the seventh — they passed
+everything before it. The second row is the P31 half on its own, and it is the
+row that justifies keeping `found is None` distinct from `found is False`
+rather than treating an unrecorded fact as a negative one.
+
+An earlier revision of this table said "Four mutations" above three mutation
+rows and a fourth row that was commentary with an empty `Red` cell — a
+published count disagreeing with the table beneath it, which is the shape the
+QA gate had rejected one round earlier in section 4.49 (B2). The commentary is
+now prose, where it always read as prose.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that

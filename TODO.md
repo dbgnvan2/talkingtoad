@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (41)
+## Adjacent — found while fixing, deliberately not swept in (42)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -447,13 +447,34 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while taking the robots-rule cap decision (2026-12-01) -->
 
+- [ ] **The panel has the same None-blindness as the PDF had, pointing the
+  other way.** `frontend/src/components/CategoryPanel.jsx` renders robots.txt
+  (363-390) and the sitemap (336-361) as `found ? ... : 'No robots.txt found'`,
+  with no branch for `found === null`. §4.50 fixed the PDF so an audit older
+  than the column says nothing about these two facts; the panel still prints
+  "No robots.txt found" and "No sitemap found" for that same job. So the two
+  surfaces still disagree in exactly the case §4.50 was written to protect —
+  now in the opposite direction, with the report silent and the dashboard
+  asserting a negative it never established. No frontend test covers either
+  branch. Found by the QA gate (gate 22 N2). Pre-existing and outside the
+  approved §4.50 scope, so not swept in: it is a GUI change, which this repo
+  requires explicit instruction for, and it needs a decision about what the
+  panel should show for an unrecorded fact — nothing, or a stated "not
+  recorded" — which is the same question §4.50 answered for the PDF and should
+  be answered the same way on both surfaces or deliberately not.
+
 - [ ] **P31's one-line definition is narrower than every use of it.** The
   `LEARNINGS.md` pattern index defines P31 as "an absence-proof computed over a
   deliberately narrowed population", but the repo cites it throughout — spec
-  §4.44's "This is **P31**, absence presented as measurement", and sixteen
-  further sites in the spec, the router and the report generator — for the
-  broader shape: an absent or unmeasured value rendering as a real measurement
-  or a clean result. Both this batch's sections use it that way too, following
+  §4.44's "This is **P31**, absence presented as measurement", and the rest of
+  its 24 occurrences across `docs/functional-specification.md` (14),
+  `api/routers/crawl.py` (6) and `api/services/report_generator.py` (4) at this
+  revision, counted as literal `P31` substrings including the `P31/P24` and
+  `P31 corollary` forms — for the broader shape: an absent or unmeasured value
+  rendering as a real measurement or a clean result. An earlier revision of
+  this item said "sixteen further sites", a figure the QA gate could not
+  reproduce under any counting rule and nor can I; it is replaced by the
+  measurement and the rule that produced it. Both this batch's sections use it that way too, following
   the usage rather than the index. The usage is the real vocabulary and the
   index line is stale, so the index should be widened to match rather than the
   citations narrowed; not done here because rewording a pattern definition
