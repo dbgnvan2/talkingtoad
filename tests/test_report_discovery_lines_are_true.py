@@ -158,10 +158,12 @@ The last three rows are round 9's probes -- the conditions nested inside the
 Limits block, each its own `if` -- and the four above them round 8's, one for
 each kind of block the job shape switches. The four before those are round 7's,
 and round 6's two were green at 57. All of them were green until the window and
-then the grid reached the state that renders them. Six of the ten holes were
-in what an oracle ran over; the other three -- rounds 1, 2 and 6 -- were in how
-it compared: a set deduplicates, and a pattern over two labels and two claim
-words does not match a third wording.
+then the grid reached the state that renders them. Of the ten rounds, six found a hole in
+what an oracle ran over, three -- rounds 1, 2 and 6 -- found one in how it
+compared (a set deduplicates, and a pattern over two labels and two claim words
+does not match a third wording), and round 10 found no oracle hole at all: the
+grid was already correct, and what was wrong was the claim that the three arms
+it does not render are unreachable.
 
 What a figure here does and does not respond to, since four rounds have been
 rejected over these numbers. Widening the window does not move a figure for a

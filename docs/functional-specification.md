@@ -4809,10 +4809,14 @@ of it:
   produces three wrapper shapes on its normal path (a dict whose `found` is
   `True`, `False` or `None`) and the literal `None` on a fault path, when the
   discovery `SELECT` raises `aiosqlite.DatabaseError` and the wrapper keeps the
-  `None` it was initialised to while both keys are written anyway. The other
-  two — an empty dict and the key missing — are not produced by `get_summary`;
-  they are included because this function takes a plain dict from any caller,
-  and the fixture of every other report test omits both keys. The **job**
+  `None` it was initialised to while both keys are written anyway. The
+  key-missing shape it also produces: `get_summary` returns a bare `{}` for a
+  job id it cannot find (`api/services/sqlite_store.py:812-816`), and in that
+  summary both keys are absent. An empty dict in one key's place is the one
+  shape no store path emits; it is included because this function takes a plain
+  dict from any caller, and because the fixture of every other report test
+  omits both keys. The grid therefore covers what the store emits as well as
+  what the function can be called with. The **job**
   shapes are "plain", the chapter a job with no optional data produces — the
   `/scan-page` shape this section exists for — and "rich", which turns on the
   blocks a job's data switches on: performance data, an image summary,
@@ -4945,8 +4949,11 @@ the Limits block, each coverage note its own `if` — and the four above them ar
 round 8's, one for each kind of block the job shape switches. The four before
 those are round 7's, green across all 115 before the window reached the
 chapter's ends, and round 6's two were green across all 57 one level further
-in. Every hole in this sequence has been in what the oracle was pointed at,
-never in how it compared.
+in. Six of the ten rounds found a hole in what the oracle was
+pointed at; rounds 1, 2 and 6 found one in how it compared — a set
+deduplicates, and a pattern over two labels and two claim words does not match
+a third wording — and round 10 found no oracle hole at all, but a false claim
+about how reachable the three unrendered arms are.
 
 **Four rounds have now been rejected over these figures rather than over the
 oracle, and the four lessons are the whole of what a figure here means.**
