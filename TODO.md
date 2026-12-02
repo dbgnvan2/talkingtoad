@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (42)
+## Adjacent — found while fixing, deliberately not swept in (43)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -446,6 +446,23 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 
 <!-- Adjacent, found while taking the robots-rule cap decision (2026-12-01) -->
+
+- [ ] **Two tests assert wall-clock durations and fail under parallel load.**
+  `tests/test_fix_focus_concurrency.py::TestVerifyRace::test_a_tick_made_during_a_verify_is_not_discarded`
+  holds a 0.05s tick against a 0.15s patched rescan, and
+  `tests/test_regex_performance.py::TestEmailRegexPerformance::test_af12_long_unbroken_token_is_linear[400000]`
+  asserts an elapsed-time bound. Both pass in isolation and in an unloaded
+  full run, and both have failed in QA-gate runs that were competing with
+  `vitest` and a dozen mutant runs on the same machine. A timing assertion
+  that depends on what else the machine is doing reports a defect that is not
+  there, which is the same false-positive class the dashboard work is about —
+  and it means "the suite is green" has to be qualified by what else was
+  running. The fix is to assert the invariant rather than the clock (ordering
+  for the first, input-size scaling ratio rather than absolute seconds for the
+  second), or to mark them so they do not run under load. Found by the QA gate
+  (gate 25 N3). Neither file is in this batch's range and neither failure is
+  caused by it, so not swept in.
+
 
 - [ ] **The panel has the same None-blindness as the PDF had, pointing the
   other way.** `frontend/src/components/CategoryPanel.jsx` renders robots.txt

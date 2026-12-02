@@ -27,33 +27,54 @@ Assertions are against text extracted from the generated PDF rather than the
 `covered` list, which is a local: the claim being guarded is what the reader
 sees.
 
-What the per-state tests do and do not see: each compares the SET of (label,
-claim) pairs for these two labels, so a wrong claim for either fails as loudly
-as a missing one, and nothing else is in their scope. A set is blind to a
-duplicate and the pattern names the two labels, so a line under any third
-label is invisible to them -- measured by the QA gate: appending
-`covered.append("llms.txt: found")` unconditionally passed all six.
+How the oracles here divide the work, and what each cannot see. One compares
+the SET of (label, claim) pairs for these two labels over the whole document.
+The other compares the complete list of bullets inside the "What this audit
+covered" block. Both now run over the same grid of cells (below), so each
+covers every arrival shape of the two facts within its own window.
 
-The first attempt at closing that gap replaced the per-label pattern with a
-general one -- a bounded label character class followed by `: ` and one of two
-claim words -- over the whole document, and called that closed over any
-label. It was not: the gate found three extra lines that passed it -- a label
-carrying punctuation outside that character class, a claim word outside the
-two it allowed, and a line emitted only in a state the test never rendered.
-A pattern-shaped oracle is the same closed world one level up, which is the
-mistake it was written to fix.
+Five rounds of external review rejected five descriptions of that coverage,
+never the code, and the shape was identical every time: an oracle narrower
+than the sentence above it.
 
-`TestTheCoveredBlockHoldsExactlyTheseBullets` is the replacement, and it
-compares the complete list of bullets in the block instead of any pattern over
-them. Its first form parametrised over five chosen states, and gate 24
-rejected that in turn: the two columns are written on different code paths, so
-a /scan-page job reaches this function with robots.txt measured and the sitemap
-`None`, which was not among the five -- and a plausible refactor exploiting the
-hole told such a reader their site had no sitemap when nothing had looked. The
-parametrisation is now the whole 3x3 grid plus the keys-absent case, so there
-is no sample left to have chosen wrongly. Of the file's 17 tests, gate 23's
-three escape mutants redden 10, 10 and 4; gate 24's redden 4, all four of them
-the mixed states; duplicated lines redden 8.
+1. The per-label set tests were said to catch an unexpected extra line. A set
+   deduplicates, and the pattern names two labels, so `llms.txt: found`
+   passed all six.
+2. The fix was a general label pattern over the whole document, called closed
+   over any label. Three extra lines passed it: punctuation outside the label
+   character class, a claim word outside the two allowed, and a line emitted
+   only in a state the test never rendered.
+3. The fix for that was bullet enumeration inside the block, over five chosen
+   joint states. The two columns are written on different code paths, so a
+   /scan-page job arrives as (measured, not measured) -- not among the five --
+   and the obvious refactor exploiting the hole told that reader their site had
+   no XML sitemap when nothing had looked.
+4. The fix for that was a 3x3 grid of VALUES. `get_summary` initialises both
+   wrappers to `None` and always emits both keys, so a wrapper can arrive as
+   the literal `None` and not only as a dict whose `found` is `None`; a mutant
+   reading a present-`None` wrapper as "not found" passed, as did one that
+   raised AttributeError into a 500.
+5. The fix for that was the full wrapper grid -- but only the block oracle ran
+   over it. The whole-document tests were six named cases rendering no mixed
+   state, so a claim printed OUTSIDE the block, only when exactly one fact was
+   measured, passed every test in the file.
+
+The lesson, which is the reason this docstring is long: a pattern-shaped oracle
+is a closed world one level up, an enumerating oracle is only as closed as its
+enumeration, and an oracle is only as wide as its window. Each round of
+narrowing was correct about the hole it had just closed and wrong about the one
+it opened. What ends it is not a better sentence but removing the choice --
+both oracles over the same generated grid of every wrapper shape, and the
+remaining limits stated as limits in the two class docstrings.
+
+Measured at the file's 57 tests, in a `git archive HEAD` copy, every mutant
+each round produced is red: the original truthiness bug 36; the wrapper
+guarded instead of the field 20; the loop collapsed 29; a third line
+unconditionally 25; every line twice 16; a punctuated third label 25; a third
+label claiming "present" 25; a third line only when a fact is unmeasured 15;
+either fact measured emitting both 24; a claim printed outside the block in a
+mixed state 18; a present-`None` wrapper read as "not found" 33; and
+`summary.get(key, {})` raising AttributeError 18.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -237,77 +258,120 @@ async def _bullets(robots, sitemap) -> list[str]:
     return _covered_bullets(text)
 
 
+# The grid: every shape each fact's wrapper can arrive in, crossed.
+#
+# This enumeration has been rejected twice for being narrower than its
+# description, so it is now built from the shapes themselves rather than from a
+# chosen list of interesting combinations.
+#
+# Gate 24 rejected a hand-picked five joint states. The two columns are written
+# on DIFFERENT code paths: a full crawl writes both, while
+# `_run_single_page_scan` (api/routers/crawl.py) writes the robots.txt columns
+# and never touches the sitemap ones, so `get_summary` maps the untouched
+# column to `None`. A /scan-page job therefore arrives here as (measured, not
+# measured) -- a state the product produces and exports, and one the five did
+# not render. The mutant that exploited the hole was the obvious refactor:
+# collect both facts, and if EITHER is measured emit both lines. It rendered
+# identically to the fix in all five tested states and told a single-page scan
+# its site had no XML sitemap when nothing looked (P31).
+#
+# Gate 25 then rejected the replacement's own claim, because a grid over
+# *values* is not a grid over *wrappers*: `get_summary` initialises both
+# wrappers to `None` and always emits both keys, so `summary["robots_txt"]`
+# can be the literal `None` as well as a dict whose `found` is `None`. The
+# fixed code treats them alike -- `(_info or {}).get("found")` -- but a mutant
+# need not, and two passed: one reading a present-`None` wrapper as "not
+# found", one writing `summary.get(key, {})` and raising AttributeError into a
+# 500.
+#
+# So the cell list is the full cross product of the five shapes each wrapper
+# can take. Nothing is chosen, which is the point: a mutation that is wrong for
+# any arrival shape of either fact is wrong in a cell that runs.
+#
+# Why this is not a copy of the implementation: each shape carries the bullet
+# it should produce as a literal string typed here, and a cell's expected list
+# is those literals concatenated. The rule under test -- read `found`, skip
+# `None`, format the rest -- is nowhere in this table. A cell whose literal is
+# wrong reddens on the unmutated code, which is how the table was checked.
+_R_SHAPES = {
+    "found":     ({"found": True, "rules": ["User-agent: *"]},
+                  "robots.txt: found"),
+    "notfound":  ({"found": False, "rules": []},
+                  "robots.txt: not found"),
+    "null":      ({"found": None, "rules": []}, None),
+    "nowrapper": (None, None),
+    "nokey":     (_ABSENT, None),
+}
+_S_SHAPES = {
+    "found":     ({"found": True, "url": "https://e.test/s.xml",
+                   "url_count": 3}, "XML sitemap: found"),
+    "notfound":  ({"found": False, "url": None, "url_count": 0},
+                  "XML sitemap: not found"),
+    "null":      ({"found": None, "url": None, "url_count": 0}, None),
+    "nowrapper": (None, None),
+    "nokey":     (_ABSENT, None),
+}
+
+_STATES = [
+    (f"r-{rname}+s-{sname}", rwrap, swrap,
+     [b for b in (rbullet, sbullet) if b is not None])
+    for rname, (rwrap, rbullet) in _R_SHAPES.items()
+    for sname, (swrap, sbullet) in _S_SHAPES.items()
+]
+
 _FIXED = ["Pages crawled: 4", "Findings recorded: 0",
           "Crawl date", "Scoring model"]
 
-# The joint grid, not a hand-picked sample of it.
-#
-# Gate 24 rejected the previous five-state set. Each fact can be `True`,
-# `False` or `None`, and the two columns are written on DIFFERENT code paths:
-# a full crawl writes both, while `_run_single_page_scan`
-# (api/routers/crawl.py) writes the robots.txt columns and never touches the
-# sitemap ones, so `get_summary` maps the untouched column to `None`. A
-# /scan-page job therefore arrives here as (measured, not measured) -- a state
-# the product produces and exports, and one the five-state set did not render.
-# The gate's mutant exploited exactly that hole: collect both facts, and if
-# EITHER is measured emit both lines. It renders identically to HEAD in all
-# five states that were tested, and tells a single-page scan its site has no
-# XML sitemap when nothing ever looked -- the P31 false negative this section
-# exists to prevent.
-#
-# So the parametrisation is now the whole 3x3 of the values each fact can take,
-# plus the summary carrying neither key. Nothing is sampled, so nothing is left
-# to argue about: a mutation that is wrong for any combination of the two
-# facts is wrong in a case that runs. Each expected bullet list is written out
-# literally rather than derived from the rule under test, which would make the
-# oracle a copy of the implementation.
-_R = {True: {"found": True, "rules": ["User-agent: *"]},
-      False: {"found": False, "rules": []},
-      None: {"found": None, "rules": []}}
-_S = {True: {"found": True, "url": "https://e.test/s.xml", "url_count": 3},
-      False: {"found": False, "url": None, "url_count": 0},
-      None: {"found": None, "url": None, "url_count": 0}}
 
-_STATES = [
-    ("found+found", _R[True], _S[True],
-     ["robots.txt: found", "XML sitemap: found"]),
-    ("found+notfound", _R[True], _S[False],
-     ["robots.txt: found", "XML sitemap: not found"]),
-    # /scan-page: robots.txt measured, sitemap column never written.
-    ("found+unmeasured", _R[True], _S[None],
-     ["robots.txt: found"]),
-    ("notfound+found", _R[False], _S[True],
-     ["robots.txt: not found", "XML sitemap: found"]),
-    ("notfound+notfound", _R[False], _S[False],
-     ["robots.txt: not found", "XML sitemap: not found"]),
-    # /scan-page on a site that publishes no robots.txt.
-    ("notfound+unmeasured", _R[False], _S[None],
-     ["robots.txt: not found"]),
-    ("unmeasured+found", _R[None], _S[True],
-     ["XML sitemap: found"]),
-    ("unmeasured+notfound", _R[None], _S[False],
-     ["XML sitemap: not found"]),
-    # An audit crawled before either column existed.
-    ("unmeasured+unmeasured", _R[None], _S[None], []),
-    ("keys-absent", _ABSENT, _ABSENT, []),
-]
+class TestTheWholeDocumentCarriesOnlyTheseClaims:
+    """The same grid, read over the whole PDF instead of inside the block.
+
+    The bullet comparison's window starts at the block heading, so a discovery
+    claim printed anywhere else in the document is invisible to it. Gate 25
+    measured that hole: a mutant emitting "XML sitemap: not found" after the
+    block, and only when exactly one of the two facts was measured, passed
+    every test in the file -- because the named whole-document tests above
+    render no mixed state. These cases run the whole-document oracle over all
+    25 cells, so a claim outside the block is caught wherever it is false.
+
+    Two things it still cannot see, both deliberate. A claim under a label that
+    is neither of these two, printed outside the block: `_LINE` names the two
+    labels on purpose, since gate 23 showed that widening a label pattern only
+    moves its boundary, and inside the block the bullet comparison already
+    covers any label -- which is where a third discovery fact would be added.
+    And a duplicate, because this is a set; duplication inside the block is the
+    bullet comparison's job. In two of the four mixed cells the gate's mutant
+    prints a claim that duplicates the true one rather than contradicting it,
+    which no oracle can call wrong.
+    """
+
+    @pytest.mark.parametrize(
+        "name,robots,sitemap,expected_tail",
+        _STATES, ids=[c[0] for c in _STATES])
+    @pytest.mark.asyncio
+    async def test_no_other_claim_about_these_two_facts_appears(
+            self, name, robots, sitemap, expected_tail):
+        expected = {(b.split(": ", 1)[0], b.split(": ", 1)[1])
+                    for b in expected_tail}
+        assert await _lines(robots, sitemap) == expected
 
 
 class TestTheCoveredBlockHoldsExactlyTheseBullets:
-    """The oracle that is actually closed.
+    """Every bullet in the block, in every cell of the grid.
 
-    Not "every pair matching a phrase shape" but "every bullet in the
-    block", so a line under any label, with any punctuation, making any claim
-    shows up as an extra element -- in every combination of the values the two
-    facts can hold, because the cases below are the full grid and not a sample
-    of it.
+    Not "every pair matching a phrase shape" but the complete list, so a
+    bullet under any label, with any punctuation, making any claim in any
+    wording shows up as an extra element. The cells are generated from the
+    wrapper shapes rather than chosen, so there is no sample to have picked
+    badly.
 
-    Two limits, both deliberate. The window starts at the block heading, so a
-    claim printed OUTSIDE the block is invisible here; the whole-document
-    tests above are what cover that, which is why they are not redundant (the
-    QA gate measured two such probes against them). And `_VOLATILE` reduces
-    the `Crawl date` and `Scoring model` bullets to their labels, so those two
-    are the only bullets in the block whose VALUE nothing here checks.
+    Two limits, both deliberate, and neither is covered by this class. The
+    window starts at the block heading, so a bullet printed OUTSIDE the block
+    is invisible here -- `TestTheWholeDocumentCarriesOnlyTheseClaims` runs the
+    whole-document oracle over the same cells for exactly that reason, and its
+    docstring states what IT cannot see. And `_VOLATILE` reduces the `Crawl
+    date` and `Scoring model` bullets to their labels, so those two are the
+    only bullets in the block whose VALUE nothing here checks.
     """
 
     @pytest.mark.parametrize(

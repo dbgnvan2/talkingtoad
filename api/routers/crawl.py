@@ -2574,7 +2574,8 @@ async def _run_single_page_scan(
             # a site that published forty (P13 one rule / two implementations,
             # and P31 a truncated list presented as a count). `_preflight` has
             # never capped it; the fix was to stop differing.
-            # Spec: docs/pending/2026-12-01_rescan-robots-rule-cap.md
+            # Spec: docs/functional-specification.md section 4.49 (the
+            # pending snippet was folded in and deleted at the completion step).
     except Exception as e:
         logger.warning(f"scan_page_robots_check_failed: {e}")
         robots_found = None
