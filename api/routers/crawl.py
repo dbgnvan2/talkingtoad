@@ -2567,7 +2567,14 @@ async def _run_single_page_scan(
                 line = line.strip()
                 if line and not line.startswith("#"):
                     robots_rules.append(line)
-            robots_rules = robots_rules[:10]
+            # No cap. This list used to be sliced to ten, so a robots.txt with
+            # forty directives was shown in full after a crawl and as ten after
+            # a rescan -- and the panel's disclosure control prints
+            # `{rules.length} rules`, so the dashboard stated "10 rules" about
+            # a site that published forty (P13 one rule / two implementations,
+            # and P31 a truncated list presented as a count). `_preflight` has
+            # never capped it; the fix was to stop differing.
+            # Spec: docs/pending/2026-12-01_rescan-robots-rule-cap.md
     except Exception as e:
         logger.warning(f"scan_page_robots_check_failed: {e}")
         robots_found = None
