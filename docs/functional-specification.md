@@ -3985,12 +3985,14 @@ the third Phase 9 QA gate (R4). Each of the three now has a fixture line and,
 for the first two, a named test that says in its failure message what the
 reader would have lost.
 
-**Known divergence, not fixed here.** `api/routers/crawl.py` filters the same
-list again with its own implementation and truncates to ten directives, so a
-site with forty rules shows all forty after a crawl and ten after a rescan,
-with nothing saying thirty are missing. That is one rule with two
-implementations (P13) plus a silent drop (P2/P9), and the resolution — show all
-or say "10 of 40" — is a product decision carried in `TODO.md`.
+**The divergence this section recorded is closed.** `api/routers/crawl.py`
+filtered the same list again with its own implementation and truncated it to
+ten directives, so a site with forty rules showed all forty after a crawl and
+ten after a rescan. The product decision that paragraph was waiting on was
+taken on 2026-12-01 — show all — and the cap is gone. Section 4.49 records it,
+including the part this paragraph had not noticed: the panel labels the list
+with its own length, so the dashboard was not truncating a list, it was
+stating a false count.
 
 ### 4.46 A robots.txt with a UTF-8 BOM is obeyed, and a comment does not end a group (2026-11-30)
 
@@ -4239,7 +4241,13 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (17 tests). A claim about an earlier
+`tests/test_spec_test_counts_are_real.py` (18 tests). That file's own count is
+self-referential and rises by one with every count claim added to this
+document, because the check is parametrized over the claims it finds: adding a
+`(N tests)` anywhere here turns the count published for this file red too. That
+is a feature — a new claim cannot be added without the editor noticing this
+paragraph — but it is worth knowing before reading the failure as unrelated
+drift. A claim about an earlier
 revision must say "at that revision"; which claims may do so is recorded in the
 test by `(file, count)` pair, so the marker cannot be moved onto a live claim.
 The rule covers test counts in that form and nothing else: this document also
@@ -4614,6 +4622,83 @@ it would have undone §4.43. Seams C, D and E remain out of scope for the
 reason §4.44 gives — they carry mutable disclosure state across their
 boundaries, and the refactor's risk profile there is this programme's
 objective inverted.
+
+### 4.49 A rescan shows every robots.txt directive (2026-12-01)
+
+`robots_txt_rules` is the site's robots.txt as the dashboard shows it back to
+the reader: every non-blank, non-comment line of the file, in file order. It is
+built from that one rule by two independent implementations — `_preflight`
+(`api/crawler/engine.py`) on the full-crawl path, and an inline copy in the
+single-page scan endpoint (`api/routers/crawl.py`) on the rescan path. Both
+write `crawl_jobs.robots_txt_rules`; `get_summary` returns it as
+`summary["robots_txt"]["rules"]`; `CategoryPanel.jsx` renders it.
+
+The scan copy ended with `robots_rules = robots_rules[:10]`. `_preflight` has
+never capped it. So a robots.txt with forty directives was shown in full after
+a crawl and as ten after a rescan of a single page on the same site: one rule
+with two implementations (P13) and a cap on core input that did not announce
+what it dropped (P2/P9).
+
+**The cap was stating a false count, not truncating a list.** The panel's
+disclosure control reads `{rules.length} rules`. That string is a count of the
+site's directives, not a "first ten" marker, so after a rescan of a
+forty-directive file the dashboard read "10 rules" — a measurement the reader
+has no way to question, about a fact they would check nowhere else. That makes
+it P31, a truncated list presented as a measurement, and not only a silent
+drop. Section 4.45 carried this as a known divergence for a day and described
+it as thirty missing rules with nothing saying so; the count label is the part
+that reading the engine code could not reveal.
+
+**Resolution: show all.** The slice is deleted and nothing else changes. The
+alternative considered was keeping ten and labelling it "10 of 40", and it was
+rejected on cost rather than on principle:
+
+* The full-crawl path already stored and rendered every directive, uncapped, so
+  deleting the slice introduces no field, no storage shape and no UI change. It
+  makes the rescan do what the crawl already did.
+* The panel's `<pre>` is `max-h-48 overflow-y-auto` and always was, so a long
+  list has always been built to scroll. The cap bought nothing.
+* A labelled cap needs a total carried beside the list and set correctly at
+  **both** construction sites, plus the panel label and the PDF. `TODO.md`
+  already carries the finding that a result object of this shape has as many
+  disclosure bugs as it has construction sites, minus one; the labelled option
+  adds a disclosure field to exactly that shape.
+* Removing the cap makes the printed count true by construction, rather than
+  true as long as two writers both remember a second field.
+
+No numeric bound is added, so `docs/thresholds.md` is unchanged. The ten was
+never recorded there, which is part of the defect rather than incidental to it
+(the repo's rule 8, config not magic constants): a cap nobody wrote down is a
+cap nobody reviewed, and this one survived every gate that read the robots
+filter because it lived in the other implementation.
+
+**Tests.** `tests/test_rescan_shows_every_robots_directive.py` (8 tests) drives
+the real endpoint and reads the list back through `get_summary`, which is what
+the panel renders, rather than off the endpoint's return value. The fixture is
+forty directives, because the cap was ten and a fixture *of* ten passes with or
+without the slice; one test asserts that property of the fixture itself so a
+later edit cannot shrink it below what it exists to catch.
+
+Parity between the two implementations is asserted directly: the same
+robots.txt through `_preflight` and through `scan_single_page` must produce the
+same list, element for element. A second test measures each side against the
+file as well, because two implementations that agree can agree on the wrong
+answer — that one is the only test that fails if a cap is added to `_preflight`
+too, which was measured rather than assumed.
+
+Four mutations are recorded as caught, with the red set measured at this file's
+scope: restoring the cap on the rescan path (5 of 8), capping both
+implementations (4 of 8, and the parity test is green among them, which is why
+the second test exists), the filter keeping every line including comments (6 of
+8, including the vacuity guard), and the cap moved downstream into
+`get_summary` (5 of 8, which is the claim that reading through the summary
+rather than the response makes good).
+
+**Not fixed here.** The two implementations still exist, and after this change
+their agreement is held by a test rather than guaranteed by construction.
+Extracting the shared filter is the real close of P13 and is a refactor of the
+scan endpoint rather than the cap decision that was approved; it is carried in
+`TODO.md`.
 
 ## 5. Fix capabilities
 

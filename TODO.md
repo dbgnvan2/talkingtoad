@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (38)
+## Adjacent — found while fixing, deliberately not swept in (40)
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -444,6 +444,33 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   wrong-answer path — but the parse is version-coupled.
 
 
+
+<!-- Adjacent, found while taking the robots-rule cap decision (2026-12-01) -->
+
+- [ ] **The PDF reports robots.txt and the XML sitemap as found on every
+  audit.** `api/services/report_generator.py:952-957` does
+  `f"robots.txt: {'found' if robots else 'not found'}"` where `robots` is the
+  dict `{"found": ..., "rules": [...]}` that `get_summary` builds — always
+  truthy, so the `'not found'` branch is unreachable. Measured against a
+  summary whose `found` is `False` on both: the Scope, Method and Caveats
+  chapter prints "robots.txt: found" and "XML sitemap: found". The panel
+  renders "No robots.txt found" from the same summary, so the report
+  contradicts the dashboard about a fact about the reader's site, and an audit
+  from before the column existed (`found` is `None`) has "not measured"
+  reported as "found" (P31) — the `is not None` guard above it was reaching for
+  exactly that case and is defeated by the same error, because what it tests
+  for `None` is the wrapper and not the value. Spec written and awaiting
+  approval: `docs/pending/2026-12-01_report-discovery-truthiness.md`. Not
+  fixed in the cap commit: it is a different defect in a different file, found
+  while measuring the first, and the micro-spec waiver covers gate findings
+  only.
+
+- [ ] **The Excel export carries no discovery lines at all.** robots.txt and
+  sitemap status reach the PDF (wrongly, see above) and the panel, and are
+  absent from the workbook. Whether they belong there is a P25 question about
+  what the export should contain — every export surface showing what the job
+  measured — rather than a correction of a false statement, so it needs its own
+  decision and is not part of the truthiness fix.
 
 <!-- Adjacent, found while decomposing the report generators (item 9.3, 2026-12-01) -->
 
@@ -612,21 +639,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   own micro-spec; sweeping five of them into one diff is how a correctness fix
   becomes unreviewable.
 
-- [ ] **The robots.txt rule list has two implementations, and one of them
-  truncates silently.** `_preflight` (`api/crawler/engine.py`) keeps every
-  non-blank, non-comment line. The single-page scan path builds the same list
-  independently at `api/routers/crawl.py:2558-2564` and ends with
-  `robots_rules = robots_rules[:10]`. So a robots.txt with forty directives is
-  shown in full after a crawl and as ten after a rescan, with nothing on the
-  dashboard saying the other thirty exist — P13 (one rule, two
-  implementations) and P2/P9 (a cap on core input that does not announce what
-  it drops). Found while closing the gate's Q4 finding about the filter having
-  no test. The BOM half of this divergence was closed on 2026-11-30 (spec
-  §4.46): all three sites now strip a leading BOM before testing for `#`. What
-  remains is the truncation, which is the part that needs a decision rather
-  than a fix. Not fixed here because the user-visible question — show all, or show
-  ten and say "10 of 40" — is a product decision needing a micro-spec, not a
-  line in a test-gap commit.
+- [ ] **The robots.txt rule list still has two implementations.** The cap half
+  of this item was closed on 2026-12-01 (spec §4.49): the user chose "show
+  all", `robots_rules = robots_rules[:10]` is deleted, and a rescan now shows
+  every directive. What remains is the P13 half — `_preflight`
+  (`api/crawler/engine.py`) and the inline copy in the single-page scan
+  endpoint (`api/routers/crawl.py`) still build the same list from the same
+  rule, independently. Their agreement is now asserted by a test
+  (`tests/test_rescan_shows_every_robots_directive.py`, the parity case)
+  rather than guaranteed by construction, which is weaker: a test holds the
+  two in step, extracting the filter would make stepping out of line
+  impossible. Not done here because it is a refactor of the scan endpoint, and
+  the approved change was the cap decision.
 
 <!-- Adjacent, found while verifying the Phase 9 gate-finding fixes (2026-11-30) -->
 
