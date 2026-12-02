@@ -4813,13 +4813,15 @@ of it:
   two — an empty dict and the key missing — are not produced by `get_summary`;
   they are included because this function takes a plain dict from any caller,
   and the fixture of every other report test omits both keys. The **job**
-  shapes are "plain", with every optional branch of the caveats chapter off,
-  and "rich", with every one of them on: performance data, an image summary,
-  prevalence rows, off-site data, measured `web_vitals`, a present `wp_audit`
-  and a filter note. The rich shape removes the omissions block entirely,
-  swaps all three conditional "did not check" caveats for their measured
-  wording, and adds the Limits and Data sources blocks, so each has its own
-  pinned string.
+  shapes are "plain", the chapter a job with no optional data produces — the
+  `/scan-page` shape this section exists for — and "rich", which turns on every
+  conditional branch that data can switch: performance data, an image summary,
+  prevalence rows, off-site data, measured `web_vitals`, a present `wp_audit`,
+  a filter note, and the three coverage notes nested inside the Limits block
+  (orphan, sitemap and analysis), which gate 29 found rendered in neither
+  shape. The rich shape adds the Limits and Data sources blocks, swaps all
+  three conditional "did not check" caveats for their measured wording, and
+  removes the omissions block, so each shape has its own pinned string.
 
 Six named whole-document cases and one guard that the bullet extractor finds
 the block at all complete the 223. Each shape carries the bullet it should
@@ -4827,7 +4829,7 @@ produce as a literal typed in the test file, and a cell's expected list is
 those literals concatenated, so no oracle restates the rule under test. A wrong
 literal reddens on the unmutated code, which is how the table was checked.
 
-**Eight rounds of review rejected eight descriptions of this coverage, and no
+**Nine rounds of review rejected nine descriptions of this coverage, and no
 code.** The code has been correct since the one-expression fix. A round here is
 one rejected description, not one gate: one gate raised two of them, and other
 gates in the same sequence rejected figures rather than descriptions. The
@@ -4844,7 +4846,8 @@ immediately after closing the previous hole:
 | 5 | "the whole-document tests are what cover a claim outside the block" | those six render no mixed state, so a claim printed after the block when exactly one fact was measured passed all 17 tests |
 | 6 | the whole-document oracle "sees a false claim wherever in the document it is printed" | it is a pattern over two labels and two claim words, so "XML sitemap: present" and "robots.txt (checked): found" printed after the omissions block passed all 57 tests |
 | 7 | the two pinned blocks mean "an injected bullet anywhere else in the chapter is an extra element whatever it says" | a list of blocks reaches neither end of the chapter: four mutants printing a false claim above the covered heading, or below the "What the scores mean" list that was only a bound, passed all 115 tests |
-| 8 | the chapter pinned as one text is "the whole region, so an insertion anywhere in it changes the string" | one string is one rendering. Every cell rendered the same job, so the chapter's five optional blocks were absent in all 36 cells, and four mutants emitting a false claim under `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` passed all 115 tests |
+| 8 | the chapter pinned as one text is "the whole region, so an insertion anywhere in it changes the string" | one string is one rendering. Every cell rendered the same job, so every conditional branch of the chapter was in the same state in all 36 cells, and four mutants emitting a false claim under `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` passed all 115 tests |
+| 9 | the two job shapes mean "a claim conditional on any single branch is rendered in one of the two" | the conditions nest. Three coverage notes are each their own `if` INSIDE the Limits block, and a claim appended under one of them rendered in neither shape — three more mutants at 0 of 223. The same sentence also mis-stated the omissions block, which is rendered in "plain" and absent in "rich", the opposite way round from every other branch |
 
 Round 3's premise is worth keeping in view, because it is the product's shape
 and not a test artefact: `_run_single_page_scan` writes the robots.txt columns
@@ -4868,10 +4871,17 @@ list is meant to be complete:
   already makes truthfully, since that oracle is a set. Nothing emits discovery
   facts earlier in the document, and a third discovery fact would be added to
   the covered block;
-- a claim emitted only on a **combination** of caveats branches that neither
-  job shape realises. Each branch is on in "rich" and off in "plain", so a
-  claim conditional on any single branch is rendered in one of the two; one
-  conditional on a mix, `if performance and not offsite:`, need not be;
+- a claim emitted only on an **arm** of a condition that neither job shape
+  takes. Two shapes fix two values per condition, which covers every arm of a
+  plain `if` — including the omissions block, which is rendered in "plain" and
+  absent in "rich", the opposite way round from the rest — but not a third
+  state and not a combination across conditions. Four such arms are measured
+  at 0 of 223 and none is reachable from a correct implementation:
+  `if performance_failed:` (the tooling-failure wording of the first omission,
+  which needs performance absent *and* the flag set), the not-stale arm of Data
+  sources, the absent-`scoring_model_version` arm of the covered block, and
+  `if performance and not offsite:`. Closing them costs one more pinned string
+  per job shape added;
 - the values of the `Crawl date` and `Scoring model` bullets, which `_VOLATILE`
   reduces to their labels, and the page footers and run date inside the pinned
   region, which `_FOOTER` strips because an added line may move them;
@@ -4884,7 +4894,7 @@ to the defect: the caveats prose says "any page excluded by robots.txt" and the
 category table has a "Sitemap" row. A whole-document `not in` assertion over a
 common word tests the document rather than the claim.
 
-Twenty-five mutations are recorded as caught — every mutant any of the eight
+Twenty-eight mutations are recorded as caught — every mutant any of the nine
 rounds produced. Each figure was produced by running that mutant against this
 file in a `git archive HEAD` copy, at the file's present 223-test scope, in one
 pass:
@@ -4916,13 +4926,17 @@ pass:
 | a false claim on the measured-`web_vitals` branch | 66 of 223 |
 | a false claim on the `offsite` branch | 36 of 223 |
 | a false claim inside the Limits block (`if limits:`) | 36 of 223 |
+| a false claim under `if _orphan_note:` | 36 of 223 |
+| a false claim under `if _sitemap_note:` | 36 of 223 |
+| a false claim under `if _analysis_note:` | 36 of 223 |
 
-The last four rows are round 8's escape probes, one per optional block of the
-caveats chapter, and the four above them are round 7's. All eight were green
-across all 115 tests before the window and then the grid moved, and round 6's
-two were green across all 57 for the same reason one level further in. Every
-hole in this sequence has been in what the oracle was pointed at, never in how
-it compared.
+The last three rows are round 9's escape probes — the conditions nested inside
+the Limits block, each coverage note its own `if` — and the four above them are
+round 8's, one for each kind of block the job shape switches. The four before
+those are round 7's, green across all 115 before the window reached the
+chapter's ends, and round 6's two were green across all 57 one level further
+in. Every hole in this sequence has been in what the oracle was pointed at,
+never in how it compared.
 
 **Four rounds have now been rejected over these figures rather than over the
 oracle, and the four lessons are the whole of what a figure here means.**
@@ -4940,8 +4954,10 @@ not None`, which is green on exactly the literal-`None` wrapper the
 does not respond to a window the mutation was never visible to: round 7's
 commit message said four figures "moved with the wider window", and
 re-measuring those bodies at the previous commit gives the same numbers. What
-moves a figure is the cell count — the job axis roughly doubles every row — or
-a corrected body.
+moves a figure is the cell count — the job axis doubled every row that was
+already red, and turned four 0s into 36s and a 66 — or a corrected body. Nor
+does fixture data move one: round 9's enriched rich job closed three escapes
+and left all 25 earlier figures unchanged.
 
 **Adjacent, not in this change.** The Excel export carries no discovery lines
 at all. Whether robots.txt and sitemap status belongs on an export surface that

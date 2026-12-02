@@ -36,7 +36,7 @@ compares the rest of the caveats chapter -- the chapter title to the end of the
 document, with the covered block's own bullets replaced by a marker -- as a
 single pinned string.
 
-Eight rounds of external review rejected eight descriptions of that coverage,
+Nine rounds of external review rejected nine descriptions of that coverage,
 never the code, and the shape was identical every time: an oracle narrower than
 the sentence above it. A round here is one rejected description, not one gate:
 one gate raised two of them, and other gates in the sequence rejected figures
@@ -76,11 +76,17 @@ rather than descriptions.
    printing a false claim in those two regions were green across all 115 tests.
 8. The fix for that pinned the chapter as one text, title to end of document,
    and called it the whole region. One string is one RENDERING. Every cell
-   rendered the same job, so the chapter's five optional blocks -- Limits, the
-   omissions block, the three measured "did not check" caveats, Data sources --
-   were absent in all 36 cells, and four mutants emitting a false claim under
-   `if performance:`, a measured `web_vitals`, `offsite` or `if limits:` were
-   green across all 115.
+   rendered the same job, so every conditional branch of the chapter stood in
+   the same state in all 36 cells, and four mutants emitting a false claim
+   under `if performance:`, a measured `web_vitals`, `offsite` or `if limits:`
+   were green across all 115.
+9. The fix for that was the two job shapes, described as covering any claim
+   conditional on a single branch. The conditions NEST: the three coverage
+   notes are each their own `if` inside the Limits block, and a claim appended
+   under one of them rendered in neither shape -- three more mutants at 0 of
+   223. The same sentence also had the omissions block backwards; it is
+   rendered in "plain" and absent in "rich", the opposite way round from every
+   other branch.
 
 The lesson, which is the reason this docstring is long: a pattern-shaped oracle
 is a closed world one level up, an enumerating oracle is only as closed as its
@@ -90,11 +96,13 @@ narrowing was correct about the hole it had just closed and wrong about the one
 it opened. What moves it forward is never a better sentence but removing the
 choice: every oracle over the same generated grid, the chapter pinned as ONE
 text rather than as a list of blocks a later edit can leave a gap between, the
-job shape made part of the cell so every branch of the chapter is rendered
-somewhere, and the remaining limits stated as limits in the class docstrings.
+job shape made part of the cell, which renders one more level of the chapter's
+branch tree per axis value rather than all of it, and the arms neither shape
+reaches stated as limits in the class docstrings instead of described as
+covered.
 
 Measured at the file's 223 tests, in a `git archive HEAD` copy, in one pass.
-Every mutant any of the eight rounds produced is red, and every figure is the
+Every mutant any of the nine rounds produced is red, and every figure is the
 mutation its own line names: gate 26 rejected two figures for being attached to
 neighbouring mutants, gate 27 a third for naming a narrower body than the one
 measured, and gate 28 a fourth for a number that belonged to a neighbouring
@@ -128,19 +136,27 @@ row.
      66  a false claim on the measured-`web_vitals` branch
      36  a false claim on the `offsite` branch
      36  a false claim inside the Limits block (`if limits:`)
+     36  a false claim under `if _orphan_note:`
+     36  a false claim under `if _sitemap_note:`
+     36  a false claim under `if _analysis_note:`
 
-The last four rows are round 8's escape probes, one per optional block of the
-chapter, and the four above them round 7's; all eight were green at 115 before
-the window and then the grid moved. Round 6's two were green at 57 for the same
-reason one level in.
+The last three rows are round 9's probes -- the conditions nested inside the
+Limits block, each its own `if` -- and the four above them round 8's, one for
+each kind of block the job shape switches. The four before those are round 7's,
+and round 6's two were green at 57. All of them were green until the window and
+then the grid reached the state that renders them; none of the nine holes was
+in how an oracle compared.
 
-What a figure here does and does not respond to, since three rounds have now
-been rejected over these numbers. Widening the window does not move a figure
-for a mutation the window could not see: round 7's own commit message said four
+What a figure here does and does not respond to, since four rounds have been
+rejected over these numbers. Widening the window does not move a figure for a
+mutation the window could not see: round 7's own commit message said four
 figures "moved with the wider window", and re-measuring those four bodies at
-the previous commit gave the same numbers. What moves a figure is the cell
-count -- the job axis roughly doubles every row -- or a corrected mutant body.
-Publish a figure at the scope it was measured at, for the body the row names.
+the previous commit gave the same numbers. Adding fixture data does not move
+one either -- round 9's enriched rich job left all 25 earlier figures
+unchanged. What moves a figure is the cell count (the job axis doubled every
+row that was already red, and turned four 0s into 36s and a 66) or a corrected
+mutant body. Publish a figure at the scope it was measured at, for the body the
+row names.
 
 Spec: docs/functional-specification.md section 4.50
 """
@@ -168,16 +184,22 @@ _ABSENT = object()
 # render the same job: no performance data, no images, no prevalence, no
 # off-site data, no web vitals, no WordPress audit and no filter note. Each of
 # those switches a branch inside `_render_caveats_section`, so the pinned
-# chapter text only ever covered the branches that are OFF, and a false
-# discovery claim emitted under `if performance:` was invisible: the gate
-# measured `_para("- XML sitemap: present")` under that branch at 0 of 115
-# while a performance job's PDF printed it for an unmeasured sitemap.
+# chapter text only ever covered one rendering of it, and a false discovery
+# claim emitted under `if performance:` was invisible: the gate measured
+# `_para("- XML sitemap: present")` under that branch at 0 of 115 while a
+# performance job's PDF printed it for an unmeasured sitemap.
 #
-# So the job shape is part of the cell. "plain" has every optional branch off,
-# "rich" has every one of them on -- which also removes the omissions block
-# entirely, swaps all three conditional "did not check" caveats for their
-# measured wording, and adds the Limits and Data sources blocks. Each shape
-# carries its own pinned string, because one string cannot describe both.
+# So the job shape is part of the cell, and each shape carries its own pinned
+# string because one string cannot describe both. "plain" is the chapter a job
+# with no optional data produces -- the /scan-page shape this section exists
+# for. "rich" turns on every conditional branch that data can switch: the
+# Limits block and the three coverage notes nested inside it, the Data sources
+# block, and the measured wording of all three conditional "did not check"
+# caveats. It also removes the omissions block, whose polarity runs the other
+# way -- that block is rendered in "plain" and absent in "rich", so between the
+# two shapes it is covered in both states. Which arms neither shape renders is
+# stated in `TestNothingElseInTheChapterMakesADiscoveryClaim`'s docstring, in
+# full.
 # ---------------------------------------------------------------------------
 
 def _plain_job() -> CrawlJob:
@@ -187,13 +209,35 @@ def _plain_job() -> CrawlJob:
 
 
 def _rich_job() -> CrawlJob:
-    """Every job-side caveats branch on: images capped, vitals measured, WP read."""
+    """Every job-side caveats branch on, including the ones nested in a block.
+
+    The first four switch a block or swap a caveat's wording. The last three
+    are conditions nested INSIDE the Limits block -- each coverage note is its
+    own `if` -- which gate 29 measured as a hole: a claim appended under one of
+    them rendered in neither job shape. They cost no cells, only fixture data.
+    """
     return CrawlJob(job_id="discovery-job-rich", target_url=TARGET,
                     status="complete",
                     started_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
                     images_seen_total=40, images_collected=12,
                     web_vitals={"rows": [{"url": f"{TARGET}/"}], "requested": 5},
-                    wp_audit={"plugins_total": 7})
+                    wp_audit={"plugins_total": 7},
+                    orphan_detection={"status": "skipped_truncated",
+                                      "pages_analysed": 4,
+                                      "pages_out_of_scope": 11},
+                    sitemap_coverage={"declared": 10, "crawled": 4,
+                                      "not_crawled": 6,
+                                      "reasons": {"/a": "not_reached",
+                                                  "/b": "not_reached",
+                                                  "/c": "not_reached",
+                                                  "/d": "admin_path",
+                                                  "/e": "admin_path",
+                                                  "/f": "robots_blocked"}},
+                    analysis_coverage={"mode": "partial",
+                                       "categories_checked": ["metadata",
+                                                              "headings"],
+                                       "categories_unchecked": ["images",
+                                                                "links"]})
 
 
 _PREVALENCE = [Prevalence(code="TITLE_MISSING", human_description="Missing title",
@@ -443,34 +487,47 @@ _OUTSIDE_PLAIN = (
 _OUTSIDE_RICH = (
     "Scope, Method and Caveats What this audit covered <<COVERED "
     "BLOCK>> Limits reached during this crawl - Images: analysed 12 of "
-    "40 distinct images found. - This report shows the filtered list. "
-    "What this audit did not check - Third-party authority scores, full"
-    " backlink graphs and directory-listing consistency. Search "
-    "Console's own link data IS included (see Off-Site Authority); the "
-    "rest needs a commercial index TalkingToad does not license. - Core"
-    " Web Vitals were measured, but only for the top 5 pages of the "
-    "priority queue, and only where enough real-user data exists. The "
-    "rest of the site is unmeasured. - Server logs, hosting "
-    "configuration and CDN behaviour. - CMS configuration was read (see"
-    " WordPress Configuration), but only what the plugin, theme and "
-    "Site Health APIs expose. Plugin-internal state - whether a backup "
-    "has ever run, how a security plugin is configured - has no generic"
-    " API and was not inspected. - WCAG conformance. Several "
-    "accessibility signals are checked, but this is not an "
-    "accessibility audit and must not be presented as one. - Anything "
-    "behind a login, and any page excluded by robots.txt. Data sources "
-    "- Traffic figures: Search Console + GA4, covering 2026-10. These "
-    "are first-party measurements, not estimates. - That data is 45 "
-    "days old and describes a past period, not current traffic. What "
-    "the scores mean - Health Score: per-page quality, averaged across "
-    "the site. - Agent Health Score: how readable the site is to AI "
-    "assistants and answer engines. - Site Hygiene: breadth - how much "
-    "of the indexable estate is touched by widespread defects. A site "
-    "can score well on Health and poorly on Hygiene. - Citability "
-    "grade: how quotable a page is likely to be to an answer engine. - "
-    "All of these are prioritisation aids. None of them forecasts "
-    "rankings, traffic, enquiries or revenue. Disclaimer: TalkingToad "
-    "is an automated tool. Please verify critical findings manually."
+    "40 distinct images found. - Orphaned pages: NOT CHECKED - the "
+    "crawl stopped at its page limit, so the rest of the site was never"
+    " fetched (4 analysed, 11 not fetched). A page linked only from an "
+    "unfetched page cannot be told apart from an orphan, so no result "
+    "is reported rather than a misleading one. - Sitemap: 4 of 10 "
+    "declared URLs were fetched. 6 were not - 3 because the crawl did "
+    "not reach them; 2 because admin paths are never crawled; 1 because"
+    " robots.txt disallows them. Findings say nothing about the pages "
+    "that were not fetched. - Analyses: this was a PARTIAL scan. These "
+    "categories were not checked and report nothing: images, links. A "
+    "category that did not run shows no findings, which is not the same"
+    " as having none. The health score therefore covers 2 of 4 "
+    "categories and is not comparable with a full scan of the same "
+    "site. - This report shows the filtered list. What this audit did "
+    "not check - Third-party authority scores, full backlink graphs and"
+    " directory-listing consistency. Search Console's own link data IS "
+    "included (see Off-Site Authority); the rest needs a commercial "
+    "index TalkingToad does not license. - Core Web Vitals were "
+    "measured, but only for the top 5 pages of the priority queue, and "
+    "only where enough real-user data exists. The rest of the site is "
+    "unmeasured. - Server logs, hosting configuration and CDN "
+    "behaviour. - CMS configuration was read (see WordPress "
+    "Configuration), but only what the plugin, theme and Site Health "
+    "APIs expose. Plugin-internal state - whether a backup has ever "
+    "run, how a security plugin is configured - has no generic API and "
+    "was not inspected. - WCAG conformance. Several accessibility "
+    "signals are checked, but this is not an accessibility audit and "
+    "must not be presented as one. - Anything behind a login, and any "
+    "page excluded by robots.txt. Data sources - Traffic figures: "
+    "Search Console + GA4, covering 2026-10. These are first-party "
+    "measurements, not estimates. - That data is 45 days old and "
+    "describes a past period, not current traffic. What the scores mean"
+    " - Health Score: per-page quality, averaged across the site. - "
+    "Agent Health Score: how readable the site is to AI assistants and "
+    "answer engines. - Site Hygiene: breadth - how much of the "
+    "indexable estate is touched by widespread defects. A site can "
+    "score well on Health and poorly on Hygiene. - Citability grade: "
+    "how quotable a page is likely to be to an answer engine. - All of "
+    "these are prioritisation aids. None of them forecasts rankings, "
+    "traffic, enquiries or revenue. Disclaimer: TalkingToad is an "
+    "automated tool. Please verify critical findings manually."
 )
 _OUTSIDE = {"plain": _OUTSIDE_PLAIN, "rich": _OUTSIDE_RICH}
 
@@ -521,11 +578,13 @@ async def _bullets(shape, robots, sitemap) -> list[str]:
 # `False` or `None` -- and the literal `None` on a fault path, when the
 # discovery SELECT raises `aiosqlite.DatabaseError` and the wrapper is left at
 # the `None` it was initialised to while both keys are written anyway. The
-# remaining two, an empty dict and the key missing, `get_summary` does not
-# produce at all; they are here because this function takes a plain dict from
-# any caller and the fixture of every other report test omits both keys. The
-# claim is therefore about what the function can be CALLED with, not about what
-# one store happens to emit.
+# key missing it also produces, which gate 29 corrected: `get_summary` returns
+# the bare `{}` for a job id it cannot find (api/services/sqlite_store.py), and
+# in that summary both keys are absent. An empty dict in one key's place is the
+# one shape no store path emits; it is here because this function takes a plain
+# dict from any caller, and because the fixture of every other report test
+# omits both keys. So the claim covers what the store emits as well as what the
+# function can be CALLED with.
 #
 # Why this is not a copy of the implementation: each shape carries the bullet
 # it should produce as a literal string typed here, and a cell's expected list
@@ -630,10 +689,17 @@ class TestNothingElseInTheChapterMakesADiscoveryClaim:
       Nothing emits discovery facts earlier in the document, and a third
       discovery fact would be added to the covered block, where the bullet
       comparison covers any label;
-    - a claim emitted only on a COMBINATION of caveats branches that neither
-      job shape realises. Each branch is on in "rich" and off in "plain", so a
-      claim conditional on any single branch is rendered in one of the two; one
-      conditional on a mix (`if performance and not offsite:`) need not be;
+    - a claim emitted only on an ARM of a condition that neither shape takes.
+      Two shapes fix two values per condition, which is every arm of a plain
+      `if` and of the omissions block (rendered in "plain", absent in "rich"),
+      but not a third state and not a combination across conditions. Gate 29
+      measured four such arms at 0 of 223 and none is reachable from a correct
+      implementation: `if performance_failed:` (the tooling-failure wording of
+      the first omission, which needs performance absent AND the flag set), the
+      not-stale arm of Data sources, the absent-`scoring_model_version` arm of
+      the covered block, and `if performance and not offsite:`. Closing them
+      means one more pinned string per shape added, which is the trade this
+      file has already made twice;
     - the two values `_VOLATILE` reduces to labels, and the page footers and run
       date `_FOOTER` strips, since a cell may legitimately move those.
     """
