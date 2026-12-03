@@ -358,7 +358,19 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (45)
+## Adjacent — found while fixing, deliberately not swept in (43)
+
+*Swept in since: the panel's unmeasured-robots.txt false negative, which this
+section carried twice — as item 11, raised by gate 22 as note N2, and again as
+item 44, raised by gate 30 as note N3. Gate 34 found the duplicate still open
+and now false after item 44 was closed, so both are gone from the count. For `found: null` both discovery cards printed "No robots.txt found" /
+"No sitemap found" — the same false negative section 4.50 removed from the PDF,
+surviving on the frontend. Fixed 2026-12-03 in functional specification section
+4.51: one shared `DiscoveryState` component renders a third state, "Not
+recorded for this audit", for both cards. Raised by gate 30 as note N3 and
+restated by gate 32; the explicit GUI instruction CLAUDE.md requires was given
+on 2026-12-03. Recorded here rather than as an item, because this section
+counts what was NOT swept in.*
 
 Two are redundant imports with no behaviour attached. Flagged rather than
 fixed, because a cleanup diff inside a correctness fix hides the fix.
@@ -463,22 +475,6 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   (gate 25 N3). Neither file is in this batch's range and neither failure is
   caused by it, so not swept in.
 
-
-- [ ] **The panel has the same None-blindness as the PDF had, pointing the
-  other way.** `frontend/src/components/CategoryPanel.jsx` renders robots.txt
-  (363-390) and the sitemap (336-361) as `found ? ... : 'No robots.txt found'`,
-  with no branch for `found === null`. §4.50 fixed the PDF so an audit older
-  than the column says nothing about these two facts; the panel still prints
-  "No robots.txt found" and "No sitemap found" for that same job. So the two
-  surfaces still disagree in exactly the case §4.50 was written to protect —
-  now in the opposite direction, with the report silent and the dashboard
-  asserting a negative it never established. No frontend test covers either
-  branch. Found by the QA gate (gate 22 N2). Pre-existing and outside the
-  approved §4.50 scope, so not swept in: it is a GUI change, which this repo
-  requires explicit instruction for, and it needs a decision about what the
-  panel should show for an unrecorded fact — nothing, or a stated "not
-  recorded" — which is the same question §4.50 answered for the PDF and should
-  be answered the same way on both surfaces or deliberately not.
 
 - [ ] **P31's one-line definition is narrower than every use of it.** The
   `LEARNINGS.md` pattern index defines P31 as "an absence-proof computed over a
@@ -896,17 +892,6 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   enumeration added this round pins all 19 pages of the full fixture by their
   leading line, those three chapters included, and the golden snapshot pins the
   other five by text equality.
-- [ ] **The panel and the PDF disagree about an unmeasured robots.txt.** For
-  `robots_txt.found is None` — an audit predating the column, or a discovery
-  `SELECT` that raised — the PDF now correctly prints no discovery line at all
-  (section 4.50), while the results panel still renders "No robots.txt found"
-  from the same summary. That is the same false negative section 4.50 removed
-  from the report, surviving on the frontend. Not fixed in this batch: it is a
-  change to what an existing screen displays, which CLAUDE.md's GUI rule puts
-  behind an explicit instruction, and the fix also needs a decision about what
-  the panel should say instead ("not recorded", or nothing). Raised by gate 30
-  as a pre-existing note, outside the batch it reviewed.
-
 - [ ] **Gate 32's four wording notes, to apply at next touch of section 4.50.**
   The gate APPROVED the batch and classified all four as wording, not as a hole
   any oracle leaves open; they are recorded here rather than fixed because

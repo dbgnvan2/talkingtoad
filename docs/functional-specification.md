@@ -4981,6 +4981,93 @@ at all. Whether robots.txt and sitemap status belongs on an export surface that
 currently omits it is a P25 question about what the workbook should contain,
 not a correction of a false statement, and it is carried in `TODO.md`.
 
+### 4.51 The panel says what was recorded about robots.txt and the sitemap (2026-12-03)
+
+Section 4.50 removed a false negative from the PDF and left the same one on the
+panel. Gate 30 said so as note N3, gate 32 restated it, and it was carried as
+`TODO.md` adjacent 44 because changing an existing screen needs an explicit
+instruction. That instruction was given on 2026-12-03.
+
+**The defect.** `api/services/sqlite_store.py:898-906` keeps three states per
+discovery fact, deliberately:
+
+```python
+"found": bool(row[0]) if row[0] is not None else None,
+```
+
+`None` means the fact was never recorded, and four paths produce it. A row
+written before the discovery columns existed reads `NULL`, because the
+migration adds them as `INTEGER` with no default (`sqlite_store.py:197-201`) —
+the case section 4.50 names. `create_job` omits them, so a new job reads `NULL`
+until a crawl writes them. `/scan-page` writes only the robots pair, so
+`sitemap_found` stays `NULL` on a single-page rescan — a `/start` audit with
+`single_page` is not affected, since `_preflight` fetches the sitemap anyway
+and `crawl.py:937` writes a bool. And `api/routers/crawl.py:2581` sets
+`robots_found` to `None` when `/scan-page`'s own robots fetch raises. The API
+sends all four to the frontend as JSON `null`. `frontend/src/components/CategoryPanel.jsx` collapsed
+those three states into two, once per card:
+
+```jsx
+{data.summary.sitemap.found ? (/* "Sitemap found" */) : (/* "No sitemap found" */)}
+{data.summary.robots_txt.found ? (/* "robots.txt found" */) : (/* "No robots.txt found" */)}
+```
+
+`null` is falsy, so an unmeasured fact rendered as a measured negative. The
+reader was told their site has no sitemap, in the panel whose purpose is to
+tell them what to fix, on the basis of nothing. It is **not** P33, whose index
+row is a truth test on a container rather than on the field it holds: here the
+field itself was read. It is the same false claim as section 4.50's, one level
+in, because only two of the field's three states were handled. For `null` the
+two surfaces therefore disagreed — the PDF printed no
+line, the panel printed the negative — which is the contradiction between those
+same two surfaces that section 4.50 existed to remove.
+
+**The change.** A single `DiscoveryState` component renders both cards, with
+three states instead of two.
+
+| `found` | Indicator | Text |
+|---|---|---|
+| truthy | green `✓` | "Sitemap found" / "robots.txt found", with the detail lines as before |
+| exactly `false` | red `✗` / yellow `!` | "No sitemap found" / "No robots.txt found" |
+| `null`, absent, or any other falsy value | grey `–` | "Not recorded for this audit" |
+
+One component for both cards, because this repo has shipped the one-rule-two-
+implementations failure before (P13) and a later edit must not be able to fix
+one card and leave the other. Anything falsy that is not exactly `false` lands
+on "not recorded", so an unexpected value fails toward claiming nothing rather
+than toward a claim.
+
+**Why a third state and not silence.** The PDF omits the line entirely for
+`null`, and that is right there: its covered list is prose bullets, where a
+missing bullet is invisible and asserts nothing. The panel is a labelled card
+whose heading renders whenever the wrapper exists, so a heading with no body
+reads as a broken panel and hiding the card would tell the reader the check
+does not exist. The neutral state is the only option that neither asserts a
+negative nor looks like a fault, and it answers the question the reader would
+otherwise have to guess. The two surfaces now render differently and claim the
+same thing: nothing was recorded, so nothing is asserted.
+
+**Tests.** `frontend/src/components/__tests__/CategoryPanelDiscovery.test.jsx`
+covers both facts across four arrival shapes — `true`, `false`, `null`, and the
+key absent. The `null` and key-absent cases are the adversarial ones and fail
+on the pre-fix component; each asserts that the negative text is **absent**,
+not merely that the new text is present, because a component printing both
+would pass the weaker assertion. Further cases pin that the fix costs none of
+the `true` branch's detail: the sitemap URL and count still render, and the
+robots.txt disclosure still reports the true rule count — the count section
+4.49 stopped capping. No test count is published for this file,
+because `tests/test_spec_test_counts_are_real.py` checks published counts only
+for backend `tests/*.py` claims, so a test count here would be guarded by
+nothing.
+
+**Limits.** When the discovery `SELECT` raises, the store leaves the whole
+wrapper `None` and the card is already suppressed by its
+`data.summary?.sitemap &&` guard, so that path renders no claim and is
+unchanged. The Excel export still carries no discovery lines, which remains the
+separate P25 question recorded in `TODO.md`. `CategoryPanel.jsx` held exactly
+two two-way ternaries on a tri-state summary field, both of them these; the
+scan for others was run on 2026-12-03 and found none.
+
 ## 5. Fix capabilities
 
 Fixes are organised into routers; all WP-touching endpoints validate domain credentials.

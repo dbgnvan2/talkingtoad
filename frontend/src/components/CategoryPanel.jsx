@@ -15,6 +15,60 @@ import { IssueEvidence } from './IssueEvidence.jsx'
 import InfoDetailDisclosure from './InfoDetailDisclosure.jsx'
 export { IssueEvidence }
 
+/**
+ * A discovery fact has THREE states, not two. `found` is `null` when the fact
+ * was never recorded, and `api/services/sqlite_store.py` sends that through as
+ * JSON `null` on purpose. Four paths produce it: a row predating the
+ * discovery columns, which the migration adds as `INTEGER` with no default;
+ * `create_job`, which omits them; `/scan-page`, which writes only the robots
+ * pair, so `sitemap_found` stays NULL on a single-page rescan; and
+ * `crawl.py:2581`, which nulls `robots_found` when `/scan-page`'s own robots
+ * fetch raises. A raised discovery SELECT is NOT one of them: it leaves the
+ * whole wrapper `None`, which suppresses the card. Both cards used to test
+ * `found` with a two-way ternary, so `null` took the else branch and an unmeasured fact
+ * rendered as a measured negative: the reader was told their site has no
+ * sitemap on the basis of nothing.
+ *
+ * That is the defect functional-specification section 4.50 removed from the
+ * PDF, one level in: there the truth test was on the always-truthy wrapper
+ * dict, here the field was read correctly but only two of its three states
+ * were handled. Until this component the two surfaces disagreed for `null` --
+ * the PDF printed no line, the panel printed the negative.
+ *
+ * One component for both cards so a later edit cannot fix one and leave the
+ * other (P13). Anything falsy that is not exactly `false` also lands on "not
+ * recorded", which fails toward claiming nothing rather than toward a claim.
+ *
+ * Spec: docs/pending/2026-12-03_panel-discovery-not-recorded.md
+ */
+function DiscoveryState({ found, foundText, missingText, missingIcon, missingIconClass, children }) {
+  if (found) {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <span className="text-green-500 text-lg">✓</span>
+          <span className="text-sm text-gray-700">{foundText}</span>
+        </div>
+        {children}
+      </div>
+    )
+  }
+  if (found === false) {
+    return (
+      <div className="flex items-center gap-2">
+        <span className={missingIconClass}>{missingIcon}</span>
+        <span className="text-sm text-gray-700">{missingText}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-gray-400 text-lg">–</span>
+      <span className="text-sm text-gray-500">Not recorded for this audit</span>
+    </div>
+  )
+}
+
 export default function CategoryPanel({ jobId, category, domain, onPageClick, onShowHelp, onSummaryRefresh, focusIssueCode = null }) {
   const toast = useToast()
   const [data, setData] = useState(null)
@@ -336,56 +390,46 @@ export default function CategoryPanel({ jobId, category, domain, onPageClick, on
       {category.key === 'sitemap' && data.summary?.sitemap && (
         <div className="p-4 bg-white rounded-2xl border border-gray-200 mb-4">
           <h3 className="text-sm font-bold text-gray-700 mb-3">Sitemap</h3>
-          {data.summary.sitemap.found ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-green-500 text-lg">✓</span>
-                <span className="text-sm text-gray-700">Sitemap found</span>
-              </div>
-              {data.summary.sitemap.url && (
-                <p className="text-xs text-gray-500 ml-7">
-                  URL: <a href={data.summary.sitemap.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-mono">{data.summary.sitemap.url}</a>
-                </p>
-              )}
+          <DiscoveryState
+            found={data.summary.sitemap.found}
+            foundText="Sitemap found"
+            missingText="No sitemap found"
+            missingIcon="✗"
+            missingIconClass="text-red-500 text-lg"
+          >
+            {data.summary.sitemap.url && (
               <p className="text-xs text-gray-500 ml-7">
-                {data.summary.sitemap.url_count} URLs in sitemap
+                URL: <a href={data.summary.sitemap.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-mono">{data.summary.sitemap.url}</a>
               </p>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-red-500 text-lg">✗</span>
-              <span className="text-sm text-gray-700">No sitemap found</span>
-            </div>
-          )}
+            )}
+            <p className="text-xs text-gray-500 ml-7">
+              {data.summary.sitemap.url_count} URLs in sitemap
+            </p>
+          </DiscoveryState>
         </div>
       )}
 
       {category.key === 'crawlability' && data.summary?.robots_txt && (
         <div className="p-4 bg-white rounded-2xl border border-gray-200 mb-4">
           <h3 className="text-sm font-bold text-gray-700 mb-3">robots.txt</h3>
-          {data.summary.robots_txt.found ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-green-500 text-lg">✓</span>
-                <span className="text-sm text-gray-700">robots.txt found</span>
-              </div>
-              {data.summary.robots_txt.rules?.length > 0 && (
-                <details className="ml-7">
-                  <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-700">
-                    {data.summary.robots_txt.rules.length} rules
-                  </summary>
-                  <pre className="mt-2 p-3 bg-gray-50 rounded-lg text-xs text-gray-600 font-mono overflow-x-auto max-h-48 overflow-y-auto">
-                    {data.summary.robots_txt.rules.join('\n')}
-                  </pre>
-                </details>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-yellow-500 text-lg">!</span>
-              <span className="text-sm text-gray-700">No robots.txt found</span>
-            </div>
-          )}
+          <DiscoveryState
+            found={data.summary.robots_txt.found}
+            foundText="robots.txt found"
+            missingText="No robots.txt found"
+            missingIcon="!"
+            missingIconClass="text-yellow-500 text-lg"
+          >
+            {data.summary.robots_txt.rules?.length > 0 && (
+              <details className="ml-7">
+                <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-700">
+                  {data.summary.robots_txt.rules.length} rules
+                </summary>
+                <pre className="mt-2 p-3 bg-gray-50 rounded-lg text-xs text-gray-600 font-mono overflow-x-auto max-h-48 overflow-y-auto">
+                  {data.summary.robots_txt.rules.join('\n')}
+                </pre>
+              </details>
+            )}
+          </DiscoveryState>
         </div>
       )}
 
