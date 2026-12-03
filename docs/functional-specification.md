@@ -4997,7 +4997,8 @@ discovery fact, deliberately:
 
 `None` means the fact was never recorded, and four paths produce it. A row
 written before the discovery columns existed reads `NULL`, because the
-migration adds them as `INTEGER` with no default (`sqlite_store.py:197-201`) —
+migration adds the two `found` columns as `INTEGER` with no default
+(`sqlite_store.py:197` and `:199`) —
 the case section 4.50 names. `create_job` omits them, so a new job reads `NULL`
 until a crawl writes them. `/scan-page` writes only the robots pair, so
 `sitemap_found` stays `NULL` on a single-page rescan — a `/start` audit with

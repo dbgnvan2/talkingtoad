@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (43)
+## Adjacent — found while fixing, deliberately not swept in (44)
 
 *Swept in since: the panel's unmeasured-robots.txt false negative, which this
 section carried twice — as item 11, raised by gate 22 as note N2, and again as
@@ -909,6 +909,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   that exact wording — the panel says "No sitemap found" and the PDF is now
   silent — so the quote describes the defect's shape rather than a rendered
   line. Carried forward from gate 31 as its O1 and unchanged by this round.
+
+- [ ] **The key-absent discovery cases do not assert the positive text absent.**
+  In `CategoryPanelDiscovery.test.jsx` the two `found: null` cases assert that
+  both the negative AND the positive text are missing, while the two
+  key-absent cases assert only the negative. A component that printed "Not
+  recorded for this audit" *and* "Sitemap found" for `undefined` would pass
+  those two cases. The shipped component is correct — the neutral arm returns
+  before any positive can render — so this is test strength, not a defect, and
+  it is the same asymmetry the file's own docstring warns about one case over.
+  One line per case to close. Raised as W8 by the fourth gate on section 4.51
+  (`docs/cycles/2026-12-03_panel-discovery-gate4-qa-gate.md`) after it had
+  already approved the batch, so not swept into the approved artifact.
 
 ## Parked — needs a decision, not a fix (9)
 
