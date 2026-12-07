@@ -49,6 +49,7 @@ impossible.
 | Delay between checks to the **same** host | 0.25 s | `engine.py` `_EXT_PER_HOST_DELAY_S` | `TT_EXT_PER_HOST_DELAY_S` |
 | `Retry-After` honoured, capped at | 5 s | `fetcher.py` `_RETRY_AFTER_MAX_S` | `CRAWL_RETRY_AFTER_MAX_S` |
 | Query variant cap per path | 50 | `api/crawler/normaliser.py` (variant limit) | — |
+| robots.txt statuses that mean "does not exist" | 404, 410 | `api/crawler/robots.py` `_ABSENT_STATUSES` (§4.52). Every other non-200 stores `found=None` — "not established" — rather than a negative finding. Deliberately no env override: this is protocol semantics, not tuning. | — |
 | Image HEAD-fetch timeout | 3 seconds | `api/crawler/engine.py:900` | — |
 | Content-discovery REST timeout | 6 seconds | `api/crawler/content_discovery.py` `_REST_TIMEOUT` | — |
 | Scope resolution URL cap per type/category | 5000 (50 pages × 100/page) | `api/crawler/content_discovery.py` `_MAX_REST_PAGES` × `_REST_PER_PAGE` | — |

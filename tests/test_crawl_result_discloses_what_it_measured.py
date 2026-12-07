@@ -344,8 +344,13 @@ class TestNoDisclosureFieldIsLeftAtItsDefault:
             "images_seen_total",   # image_targets_seen, filled in the page loop
             "analysis_coverage",   # derived from settings alone
             "scope_skipped",       # scope_skipped_urls, filled in the page loop
-            "robots_txt_found",    # the preflight ran
-            "sitemap_found",       # the preflight ran
+            # §4.52 widened both to `bool | None` and made None the default,
+            # so "not at the default" now means "not None". `_mock_site` serves
+            # robots.txt and sitemap.xml as 200, so the preflight establishes
+            # both as True and this still holds -- for a stricter reason than
+            # before, when any value including a flattened False counted.
+            "robots_txt_found",    # the preflight ran and reached both
+            "sitemap_found",       # the preflight ran and reached both
         ]
         left_at_default = [
             name for name in known

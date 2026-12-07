@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (44)
+## Adjacent — found while fixing, deliberately not swept in (48)
 
 *Swept in since: the panel's unmeasured-robots.txt false negative, which this
 section carried twice — as item 11, raised by gate 22 as note N2, and again as
@@ -750,6 +750,19 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   file that this batch had no other reason to touch, and the honest record of
   a flake is worth more than a quiet retune. The suite is otherwise green at
   6,506 passed across three consecutive runs.
+  **2026-12-07 (§4.52):** it fired again, on the seventh, ninth and tenth
+  full-suite runs of that session, with the sizes coming back
+  `[None, None, None]`. It appears only in a full-suite run: 15 isolated runs,
+  20 under CPU contention, and 8 ordered directly after that batch's new test
+  file were all green, so it is neither order-dependent on that file nor a
+  plain contention failure. The file was byte-identical to `origin/main`
+  throughout and the budget comes from the autouse fixture in it, so nothing in
+  the §4.52 diff could reach it; gates 7 to 10 on that batch each said so
+  independently. A micro-spec for the fix is proposed in
+  `docs/pending/2026-12-07_image-head-healthy-run-budget.md` and awaits
+  approval: give only the healthy-run class a larger budget and leave the
+  cancellation classes on the tight one, so the control case stops being a test
+  of the thing it controls for.
 
 - [ ] **`check_asset` runs on HTML rescans and silently does nothing**
   (`api/crawler/checkers/images.py`). Every branch is gated on an image or PDF
@@ -921,6 +934,51 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   One line per case to close. Raised as W8 by the fourth gate on section 4.51
   (`docs/cycles/2026-12-03_panel-discovery-gate4-qa-gate.md`) after it had
   already approved the batch, so not swept into the approved artifact.
+
+- [ ] **An SSRF refusal on a sitemap candidate is still reported as a finding.**
+  Section 4.52 gates `SITEMAP_MISSING` and `sitemap_found` on
+  `SitemapResult.reachable`, but `_fetch_and_resolve` returns `reached=True` for
+  a refusal — deliberately, and its comment says why: `reachable` was built to
+  answer "should we retry?", where a refusal is terminal because retrying
+  refuses again. Section 4.52 uses it to answer "what may we report?", where a
+  refusal established nothing. The two questions agree on every other branch.
+  Closing it means a second, reporting-oriented field on `SitemapResult`;
+  changing `reachable` itself would break the retryability consumer at
+  `api/crawler/content_discovery.py:377`
+  (`definitive_none = rest_outcome == "absent" and sitemap.reachable`), the
+  only read of the field outside this change. (This cited
+  `api/routers/crawl.py:1187` until the first gate on §4.52 pointed out that
+  line is a docstring and reads nothing.) Found while implementing 4.52, which is why it is
+  here and not in it: it was not the defect the spec named.
+
+- [ ] **`check_ai_bot_access` is handed `None` and the crash is swallowed.**
+  With `respect_robots=False`, `robots_data` is `None`, the function
+  dereferences `.raw_text`, and the `AttributeError` is caught by the bare
+  `except Exception` wrapped around the call in `api/crawler/engine.py`. So
+  every AI-bot check silently disappears from the audit instead of declaring
+  itself not run — the same class as section 4.52, one analysis over, and
+  invisible because the except-arm logs at warning level and moves on. P9: a
+  check that did not run must say so, not vanish.
+
+- [ ] **`fetch_robots` logs `robots_txt_not_found` for a 503.** Section 4.52
+  stopped this status reaching the dashboard as a negative, and added
+  `definitely_absent` to the log line's `extra`, but the event *name* is still
+  the same small lie one layer down. Nothing reads the name, so this is log
+  hygiene rather than a product defect; renaming it was outside the approved
+  spec.
+
+- [ ] **Section 4.44's seam figures are keyed to absolute `engine.py` line
+  numbers.** The published cut (991–1159), the region-sensitivity table, the
+  `SEAMS` tuple in `tests/tools/measure_seams.py`, and the hardcoded low bound
+  in `tests/test_seam_figures_match_the_spec.py` all name line offsets, so a
+  change above the cut reddens up to three of those tests depending on where it
+  lands and whether it adds lines — this batch's insertion reddened three, a
+  single line six lines above the cut reddens two, the same line at the
+  boundary one, and an in-place edit that adds none reddens none — and every
+  one of them has to be
+  re-anchored by hand — while every fact they state is unchanged. Section 4.52 is the second batch
+  to do this (the batch between it and the first changed no `engine.py`). The apparatus should key off markers in the
+  source (a comment sentinel, or the enclosing statement) rather than integers.
 
 ## Parked — needs a decision, not a fix (9)
 

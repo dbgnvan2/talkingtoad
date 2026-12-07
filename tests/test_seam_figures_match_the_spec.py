@@ -225,10 +225,10 @@ def test_the_region_check_would_notice_a_changed_range():
     )
 
 
-# `| 959–1115 | 28 | both |` — the sensitivity table added when gate 4 (F3)
+# `| 991–1147 | 28 | both |` — the sensitivity table added when gate 4 (F3)
 # corrected the claim that `images_measured` is "bound below this cut".
 _SENSITIVITY = re.compile(
-    r"^\|\s*959\s*[–-]\s*(?P<hi>\d+)[^|]*\|"
+    r"^\|\s*991\s*[–-]\s*(?P<hi>\d+)[^|]*\|"
     r"\s*(?P<crossing>\d+)\s*\|"
     r"\s*(?P<which>[^|]*?)\s*\|",
     re.M,
@@ -257,10 +257,10 @@ def test_the_region_sensitivity_table_matches_the_script():
     """
     src = _source("tree", "api/crawler/engine.py")
     for hi, crossing, which in _sensitivity_rows():
-        r = measure(src, 959, hi)
+        r = measure(src, 991, hi)
         assert len(r["crossing"]) == crossing, (
             f"section 4.44 publishes {crossing} crossing names for region "
-            f"959-{hi}; the script measures {len(r['crossing'])}"
+            f"991-{hi}; the script measures {len(r['crossing'])}"
         )
         present = {n for n in r["crossing"] if n.startswith("images_measur")}
         if which == "both":
@@ -270,7 +270,7 @@ def test_the_region_sensitivity_table_matches_the_script():
         else:
             expected = {which.strip("`")}
         assert present == expected, (
-            f"region 959-{hi}: the table says {which!r} crosses, the script "
+            f"region 991-{hi}: the table says {which!r} crosses, the script "
             f"says {sorted(present) or 'neither'}"
         )
 

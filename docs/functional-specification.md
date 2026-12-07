@@ -3790,7 +3790,7 @@ move, and that test is the reminder to re-measure.
 | Seam | Region | Crossing | Read by `_finish` | Written below | Handover-safe |
 |---|---|---|---|---|---|
 | A — preflight and discovery | 631–831, pre-extraction file | 14 | 8 | 4 | **10** |
-| B — queue and budget setup | 959–1127, `engine.py` as it stands | 26 | 10 | 23 | **3** |
+| B — queue and budget setup | 991–1159, `engine.py` as it stands | 26 | 10 | 23 | **3** |
 
 **The rule these numbers come from**, because without it they are not
 reproducible:
@@ -3828,22 +3828,30 @@ was wrong and is withdrawn.
 
 The fourth gate (F3) corrected the explanation that followed it. An earlier
 revision said `images_measured` and `images_measurable` are "bound below this
-cut", which is wrong in both directions: they are bound at 1073–1074 and read
-at 1116–1117, so both the binding and the read sit *inside* the published
-959–1127 region and neither name crosses it at all. Measured with the script,
+cut", which is wrong in both directions: they are bound at 1105–1106 and read
+at 1148–1149, so both the binding and the read sit *inside* the published
+991–1159 region and neither name crosses it at all. Measured with the script,
 varying only the region's end:
 
 | Region | Crossing | of which `images_measur*` |
 |---|---|---|
-| 959–1073 | 24 | `images_measured` |
-| 959–1074 | 25 | both |
-| 959–1115 | 28 | both |
-| 959–1116 | 27 | `images_measurable` |
-| 959–1127 (published) | 26 | neither |
+| 991–1105 | 24 | `images_measured` |
+| 991–1106 | 25 | both |
+| 991–1147 | 28 | both |
+| 991–1148 | 27 | `images_measurable` |
+| 991–1159 (published) | 26 | neither |
 
-So the pair crosses only for a region ending between 1074 and 1115, and that
+So the pair crosses only for a region ending between 1106 and 1147, and that
 band is where the historical "28 crossing" figure came from. The published cut
 is past the read, which is why the count settles at 26.
+
+Every line number in seam B's row and in the table above is an offset into
+`engine.py` as it stands, so a change ABOVE the cut moves all of them without
+changing a single fact they state. §4.52 added 32 lines above it and did exactly
+that; the figures were re-measured, not recomputed by arithmetic, and came back
+identical. That this is the second batch to re-anchor them is
+recorded in `TODO.md` as adjacent: the apparatus should key off markers in the
+source rather than absolute lines.
 
 **The handover-safe column is what actually decided it, and it is not close.**
 Of seam A's 14 crossing values, 10 are never written below the cut, so a record
@@ -4250,7 +4258,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (19 tests). That file's own count is
+`tests/test_spec_test_counts_are_real.py` (20 tests). That file's own count is
 self-referential and rises by one with every count claim added to this
 document, because the check is parametrized over the claims it finds: adding a
 `(N tests)` anywhere here turns the count published for this file red too. That
@@ -5003,7 +5011,11 @@ the case section 4.50 names. `create_job` omits them, so a new job reads `NULL`
 until a crawl writes them. `/scan-page` writes only the robots pair, so
 `sitemap_found` stays `NULL` on a single-page rescan — a `/start` audit with
 `single_page` is not affected, since `_preflight` fetches the sitemap anyway
-and `crawl.py:937` writes a bool. And `api/routers/crawl.py:2581` sets
+and `crawl.py:937` writes whatever the preflight established. (That was "a
+bool" when this section was written; §4.52 widened it, so the same line can now
+write `None` when the sitemap could not be reached — which is the correct value
+and which this card already renders. Corrected after the first gate on §4.52
+flagged the stale sentence.) And `api/routers/crawl.py:2581` sets
 `robots_found` to `None` when `/scan-page`'s own robots fetch raises. The API
 sends all four to the frontend as JSON `null`. `frontend/src/components/CategoryPanel.jsx` collapsed
 those three states into two, once per card:
@@ -5068,6 +5080,158 @@ unchanged. The Excel export still carries no discovery lines, which remains the
 separate P25 question recorded in `TODO.md`. `CategoryPanel.jsx` held exactly
 two two-way ternaries on a tri-state summary field, both of them these; the
 scan for others was run on 2026-12-03 and found none.
+
+### 4.52 The crawl stores what it established about robots.txt and the sitemap (2026-12-05)
+
+Sections 4.50 and 4.51 taught the two renderers that a discovery fact can be
+`None`: the PDF stopped printing "robots.txt: not found" for a fact the store
+never recorded, and both discovery cards stopped printing "No sitemap found" for
+one. Both are read-side repairs. Neither reaches the write side, where
+`api/crawler/engine.py` flattened every outcome of discovery into a two-valued
+bool before the store saw it. The renderers were handed `False` and printed a
+finding, faithfully.
+
+`api/crawler/engine.py` said so itself, in `_nothing_measured`:
+
+> Not "checked and absent": never looked at. There is no third value for a bool,
+> so the honest signal a caller has is `pages_crawled == 0`.
+
+There was a third value throughout. `api/models/job.py` types both fields
+`bool | None`, the two SQLite columns are `INTEGER` with no default
+(`api/services/sqlite_store.py:197`, `:199`), the read path preserves all three
+states (`:2250-2255`), and `/scan-page` already wrote `None` on a robots fetch
+failure (`api/routers/crawl.py:2581`). The single-page path got this right. The
+full crawl never adopted it.
+
+**robots.txt.** `_robots_found` was `robots_data is not None and
+robots_data.raw_text is not None` — a crawl-permission question ("have we rules
+to apply?") standing in for a reporting question ("does this site have a
+robots.txt?"). Four of six outcomes answered the second one wrongly.
+
+| What happened | Stored before | Stored now |
+|---|---|---|
+| 200, parsed | `True` | `True` |
+| 404 / 410 (`_ABSENT_STATUSES`) | `False` | `False` — a real finding |
+| `respect_robots=False`, never fetched | `False` | `None` |
+| SSRF refusal | `False` | `None` |
+| Transport error — timeout, DNS, connection refused | `False` | `None` |
+| Any other non-200 — 5xx, 429, 403, 401 | `False` | `None` |
+
+`RobotsData` now carries `found: bool | None`, set at each return site of
+`fetch_robots`, and the engine reads it rather than re-deriving the rule. The
+absence rule is deliberately narrow: only a status that asserts the file does
+not exist counts as absence. A 403 means we were refused, which is not the same
+claim. `raw_text` keeps its old meaning, so `check_ai_bot_access` and
+`_effective_delay` are untouched.
+
+**The sitemap, where the defect reached the issue list.** `SitemapResult` has
+carried `reachable` since SD2.3 — `False` when every candidate raised a network
+error or a retryable 5xx — and `_sitemap_found = sitemap_result.found` discarded
+it. So `found=False` covered both "reached the site, it has no sitemap" and
+"could not reach the site at all", and the second one also emitted
+`SITEMAP_MISSING`, scored at `(2, 2)`. An unreachable site did not merely get a
+wrong line on a card: it got a fabricated finding in the list the user works
+from. Where the start URL is itself among the crawled pages, it lost
+health-score points for a sitemap nobody looked at: `compute_impact_health`
+averages over `page_norm_urls` and the `SITEMAP_MISSING` row is written against
+`normalised_start`, so the deduction lands only when those two meet. A crawl
+that reached no pages scores the same before and after, since that function
+returns early on an empty page list. The issue is a claim about the site,
+so it now needs the same evidence the card does:
+`if sitemap_result.missing_issue and sitemap_result.reachable`.
+
+**Why `None` is the dataclass default.** `CrawlResult.robots_txt_found` and
+`sitemap_found` default to `None`, not `False`: a field nobody assigned has
+established nothing. `_nothing_measured` passes `None` explicitly, which is the
+third value its own comment asked for.
+
+**Two call sites deliberately unchanged.** The robots rules filter and
+`_sitemap_url_found` are truthiness tests whose else-arms are already correct
+for `None` — no rules, no source URL. Widening the input cannot reach a wrong
+branch there. Both are pinned by test, because "it happens to be falsy" is the
+kind of safety that lasts until someone inverts a condition.
+
+**Tests.** `tests/test_discovery_writes_what_it_measured.py` (27 tests) — at least one case per row
+of the table above, plus the sitemap's three states, `_nothing_measured`, the
+dataclass defaults, a literal pin on `_ABSENT_STATUSES`'s membership, and an
+AST check that every `RobotsData(...)` under `api/` names `found` (test helpers that only exercise parsing legitimately omit it, so
+the rule is scoped to `api/`). The adversarial pair is `SITEMAP_MISSING`:
+unreachable must emit nothing, and reached-and-absent must still emit, because a
+fix that suppressed the issue unconditionally would delete a real finding from
+every site that genuinely has no sitemap and still pass a test that checked only
+the first half. Against the pre-fix tree — `origin/main` with
+`_ABSENT_STATUSES` declared, without which the module will not import — the
+file fails **21 of its 27 cases and passes 6**. Five of the six are the
+true-positive guards that must pass in both directions: a parsed 200, a 404, a
+410, a parsed sitemap, and reached-and-absent still emitting `SITEMAP_MISSING`.
+The sixth is the membership pin, which passes only because the probe has to
+declare the constant to make the import work, so it says nothing about pre-fix
+behaviour. The 27 cases are 14 robots outcomes, 4 sitemap, 6 cross-layer
+agreement, 2 for the crawl that never started, and the AST construction-site
+check.
+
+The SSRF-refusal row shipped to the first gate on §4.52 with no case at all,
+while this paragraph claimed every row was covered: `tests/test_ssrf_guard_class.py`
+exercises that branch but asserts only `raw_text` and `sitemap_urls`, so
+flipping that return site to `found=False` left both suites green — on one of
+the four outcomes this section exists to fix. Two cases now pin it, at
+`fetch_robots` and through `CrawlResult`, and the mutation was run to confirm
+both fail on it.
+
+The 27-test count is published as a backticked test-file path followed by the
+count and the word "tests" — the form `tests/test_spec_test_counts_are_real.py`
+parses — so that test re-measures it and it cannot drift. The probe figures — 21 failed, 6 passed — are guarded by nothing: that
+test reads published *test counts* only, and its docstring names the three
+forms it does not read: "N cases", "N red", and line ranges. An earlier
+version of this paragraph claimed the probe figure was guarded, on the
+reasoning that a file name and a number appeared together; it was written as
+"27 cases", which the pattern does
+not match, and the guard's parametrised count did not move when the sentence
+was added. Stated plainly here because the second gate on this section found
+exactly that shape: a probe figure measured on a 24-case version of this file,
+still published after the file had grown to 27.
+
+The remaining gap — a probe measurement nothing re-runs — is carried in
+TODO.md under "The functional specification's other published integers are
+unchecked", which names the three forms nothing reads: "N cases", "N red", and
+line ranges. The fifth gate on this section reported that entry missing, having
+looked only among the §4.52 adjacents; it is a general entry, not a per-section
+one, and the third gate verified it. It is cited by title because this batch
+keeps adding adjacents above it: four line numbers were published for it, each
+measured correctly and each false at the revision that carried it.
+
+**Limits.**
+
+- **An SSRF refusal on a sitemap candidate still reports a finding.**
+  `_fetch_and_resolve` returns `reached=True` for a refusal, deliberately:
+  `reachable` was built to answer "should we retry?", where a refusal is
+  terminal. This section uses it to answer "what may we report?", where a
+  refusal established nothing. The two questions agree on every branch except
+  that one. Correcting it means a second field on `SitemapResult`, because
+  changing `reachable` would break the retryability consumer that reads it;
+  recorded in `TODO.md`, not swept in here.
+- `fetch_robots` still logs the event name `robots_txt_not_found` for a 503. The
+  log line now carries `definitely_absent`, but the name is the same small lie
+  one layer down. Out of scope; recorded.
+- `check_ai_bot_access` receives `None` when `respect_robots=False`, and the
+  resulting `AttributeError` is swallowed by a bare `except Exception`, so the
+  AI-bot checks vanish without declaring themselves not run. Pre-existing and
+  adjacent; recorded.
+- The Excel export still carries no discovery lines (P25), as in 4.51, and it
+  does not read either field: `api/services/excel_generator.py` mentions neither
+  `robots_txt_found` nor `sitemap_found`, and its only sitemap text is
+  `sitemap_coverage_note(job)` over `job.sitemap_coverage`. So it inherits
+  nothing from this change, correct or otherwise — stated that way after the
+  first gate on §4.52 found the earlier claim that it "inherits the corrected
+  value" to be false, and contradicted by the clause in front of it.
+- The one consumer of `SitemapResult.reachable` outside this change is
+  `api/crawler/content_discovery.py:377`.
+- **Suppressing `SITEMAP_MISSING` also removes it from the job's prevalence
+  table and its Site Hygiene figure.** That follows from deleting a finding
+  rather than from anything specific to this change — a fabricated issue
+  counted toward both — but it means an unreachable site's hygiene figure moves
+  when this fix lands, and the move is correct. Stated so the next reader does
+  not go looking for a second cause.
 
 ## 5. Fix capabilities
 

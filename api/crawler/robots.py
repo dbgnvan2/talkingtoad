@@ -21,6 +21,13 @@ CRAWLER_AGENT = "NonprofitCrawler"
 # Timeout for fetching robots.txt (seconds)
 _FETCH_TIMEOUT = 5.0
 
+# The only statuses that mean "this file does not exist". Every other non-200 --
+# 403, 401, 429, 5xx -- means we did not get to read it, which is not the same
+# finding and must not be reported as one (P1: transient is not terminal).
+# Promoted to a named constant rather than written inline so the rule is one
+# thing with one name, not a comparison repeated at each reader (rule 8).
+_ABSENT_STATUSES = frozenset({404, 410})
+
 
 class RobotsData:
     """Parsed result of a robots.txt fetch.
@@ -32,6 +39,17 @@ class RobotsData:
         raw_text (str | None): The robots.txt body with any leading UTF-8 BOM
             removed. Guaranteed by ``__init__``, so no consumer needs to strip
             one, and a new consumer cannot forget to -- see the note there.
+        found (bool | None): What the fetch established about robots.txt itself.
+            ``True`` it was fetched and parsed; ``False`` the server said it
+            does not exist (404/410, ``_ABSENT_STATUSES``); ``None`` we did not
+            find out -- refused, unreachable, or any other non-200.
+
+            This is NOT ``raw_text is not None`` with a different name, and the
+            difference is the whole point of the field. ``raw_text`` answers
+            "do we have rules to apply", so every failure collapses into
+            ``None`` and a permissive crawl -- correct for crawling, and a lie
+            when reported. ``found`` answers "what may we tell the user about
+            their site", where a 404 and a timeout are opposite answers. §4.52.
     """
 
     def __init__(
@@ -40,8 +58,16 @@ class RobotsData:
         crawl_delay: float | None,
         sitemap_urls: list[str],
         raw_text: str | None,
+        *,
+        found: bool | None = None,
     ) -> None:
         self._parser = parser
+        # Keyword-only, and every construction site under `api/` must name it --
+        # `tests/test_discovery_writes_what_it_measured.py` fails otherwise. The
+        # default is the honest one for a caller who has not thought about it
+        # (test helpers that only exercise parsing): "nothing established". A
+        # default of False would hand a forgetful caller a finding.
+        self.found = found
         self.crawl_delay = crawl_delay
         self.sitemap_urls: list[str] = sitemap_urls
         # Strip a leading UTF-8 BOM here, at the one place a RobotsData is
@@ -89,7 +115,10 @@ async def fetch_robots(base_url: str, client: httpx.AsyncClient) -> RobotsData:
     Returns:
         A :class:`RobotsData` instance. If robots.txt is unreachable or
         returns a non-200 status, a permissive instance is returned and a
-        warning is logged.
+        warning is logged -- permissive for crawling, and carrying
+        ``found=False`` only for a 404/410. Every other failure carries
+        ``found=None``, so a caller that reports to the user can tell "this
+        site has no robots.txt" from "we never found out". §4.52.
     """
     parsed = urlparse(base_url)
     robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
@@ -105,7 +134,10 @@ async def fetch_robots(base_url: str, client: httpx.AsyncClient) -> RobotsData:
         logger.warning("robots_txt_ssrf_blocked", extra={"robots_url": robots_url})
         # Degrade exactly as an unreachable robots.txt already does: permissive,
         # recording nothing. A refusal must not read as "robots.txt said this".
-        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[], raw_text=None)
+        # `found=None` is the second half of that sentence: it must not read as
+        # "robots.txt is not there" either.
+        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=None, found=None)
 
     try:
         response = await client.get(robots_url, timeout=_FETCH_TIMEOUT, follow_redirects=True)
@@ -114,14 +146,26 @@ async def fetch_robots(base_url: str, client: httpx.AsyncClient) -> RobotsData:
             "robots_txt_fetch_failed",
             extra={"robots_url": robots_url, "error": str(exc)},
         )
-        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[], raw_text=None)
+        # Timeout, DNS failure, connection refused: a fact about the network,
+        # not about the site's robots.txt.
+        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=None, found=None)
 
     if response.status_code != 200:
+        # The one place in this function where the answer is a finding rather
+        # than a failure -- and only for the two statuses that assert absence.
+        definitely_absent = response.status_code in _ABSENT_STATUSES
         logger.warning(
             "robots_txt_not_found",
-            extra={"robots_url": robots_url, "status_code": response.status_code},
+            extra={
+                "robots_url": robots_url,
+                "status_code": response.status_code,
+                "definitely_absent": definitely_absent,
+            },
         )
-        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[], raw_text=None)
+        return RobotsData(parser=None, crawl_delay=None, sitemap_urls=[],
+                          raw_text=None,
+                          found=False if definitely_absent else None)
 
     raw_text = response.text
     parser, crawl_delay, sitemap_urls = _parse_robots(robots_url, raw_text)
@@ -140,6 +184,7 @@ async def fetch_robots(base_url: str, client: httpx.AsyncClient) -> RobotsData:
         crawl_delay=crawl_delay,
         sitemap_urls=sitemap_urls,
         raw_text=raw_text,
+        found=True,
     )
 
 

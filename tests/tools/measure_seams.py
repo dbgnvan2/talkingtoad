@@ -38,7 +38,7 @@ MUTATORS = {"append", "extend", "add", "update", "setdefault", "pop", "clear"}
 # (label, source, region). Regions are the cut points section 4.44 names.
 SEAMS = [
     ("A - preflight and discovery", ("git", "0136348^:api/crawler/engine.py"), 631, 831),
-    ("B - queue and budget setup", ("tree", "api/crawler/engine.py"), 959, 1127),
+    ("B - queue and budget setup", ("tree", "api/crawler/engine.py"), 991, 1159),
 ]
 
 # Seam A's input is a commit that will never change again, so its figures are

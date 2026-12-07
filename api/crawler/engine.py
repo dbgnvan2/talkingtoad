@@ -450,10 +450,15 @@ class CrawlResult:
     broken_link_sources: list[BrokenLinkRef] = field(default_factory=list)
     # v1.9image: Analyzed images with scores and issues
     images: list[ImageInfo] = field(default_factory=list)
-    # Crawl discovery info for display
-    robots_txt_found: bool = False
+    # Crawl discovery info for display. Both `found` fields are tri-state:
+    # True/False are findings, None is "this audit did not establish it".
+    # The default is None, not False, because a field that is never assigned
+    # has established nothing -- see `_nothing_measured`, which used to pass
+    # False here under a comment saying it wished it could pass a third value.
+    # §4.52. Consumers: the PDF (§4.50) and the discovery cards (§4.51).
+    robots_txt_found: bool | None = None
     robots_txt_rules: list[str] = field(default_factory=list)
-    sitemap_found: bool = False
+    sitemap_found: bool | None = None
     sitemap_url_found: str | None = None
     sitemap_url_count: int = 0
     # Number of distinct URLs skipped because they fell outside the selected
@@ -559,9 +564,11 @@ class Preflight:
     crawl_delay_s: float
     sitemap_url_set: set[str]
     pages_total: int | None
-    robots_found: bool
+    # Tri-state, as on `CrawlResult`: None means the preflight ran but did not
+    # establish the fact (refused, unreachable, or robots never fetched).
+    robots_found: bool | None
     robots_rules: list[str]
-    sitemap_found: bool
+    sitemap_found: bool | None
     sitemap_url_found: str | None
     sitemap_url_count: int
     issues: list[Issue]
@@ -612,7 +619,14 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
     pages_total: int | None = len(sitemap_url_set) if sitemap_url_set else None
 
     # Collect discovery info for display
-    _robots_found = robots_data is not None and robots_data.raw_text is not None
+    # §4.52. This was `robots_data is not None and robots_data.raw_text is not
+    # None`, which is a crawl-permission question ("have we rules to apply?")
+    # answering a reporting question ("does this site have a robots.txt?").
+    # Four outcomes answered the second one wrongly: robots never fetched
+    # (`respect_robots=False`), an SSRF refusal, a transport error, and any
+    # non-200 that is not a 404/410. `RobotsData.found` draws the line where
+    # the reporting question needs it; None means we did not find out.
+    _robots_found = robots_data.found if robots_data is not None else None
     _robots_rules: list[str] = []
     if _robots_found and robots_data and robots_data.raw_text:
         # No BOM strip here. `RobotsData.raw_text` is guaranteed BOM-free by
@@ -628,7 +642,20 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
             stripped = line.strip()
             if stripped and not stripped.startswith("#"):
                 _robots_rules.append(stripped)
-    _sitemap_found = sitemap_result.found
+    # §4.52. `SitemapResult` has carried the distinction since SD2.3 and this
+    # line discarded it: `found=False` covers both "reached the site, it has no
+    # sitemap" (a finding) and "could not reach the site at all" (nothing
+    # established). `reachable` separates them.
+    if sitemap_result.found:
+        _sitemap_found: bool | None = True
+    elif sitemap_result.reachable:
+        _sitemap_found = False
+    else:
+        _sitemap_found = None
+    # Unchanged, and deliberately so: this is a truthiness test whose else-arm
+    # is already right for None -- nothing established means no source URL to
+    # show. Pinned by test_discovery_writes_what_it_measured so that "it
+    # happens to be falsy" does not quietly become wrong if the test inverts.
     _sitemap_url_found = sitemap_result.source_url if _sitemap_found else None
     _sitemap_url_count = len(sitemap_url_set)
 
@@ -792,7 +819,11 @@ async def _preflight(normalised_start: str, settings: "CrawlSettings",
     # module's own wording is kept in `extra` so nothing is lost.
     # Spec: §4.28 of docs/functional-specification.md
     # Tests: tests/test_issue_construction_contract.py
-    if sitemap_result.missing_issue:
+    # §4.52: `and sitemap_result.reachable`. Without it, a site we could not
+    # reach got a SITEMAP_MISSING finding -- scored at (2, 2) -- in the list the
+    # user works from, for a sitemap nobody looked at. The issue is a claim
+    # about the site, so it needs the same evidence the card does.
+    if sitemap_result.missing_issue and sitemap_result.reachable:
         issues.append(make_issue(
             "SITEMAP_MISSING", normalised_start,
             extra={"detail": sitemap_result.missing_issue["message"]}))
@@ -873,11 +904,12 @@ def _nothing_measured(job_id: str, settings: "CrawlSettings") -> CrawlResult:
         cancelled=False,
         broken_link_sources=[],
         images=[],
-        # Not "checked and absent": never looked at. There is no third value
-        # for a bool, so the honest signal a caller has is pages_crawled == 0.
-        robots_txt_found=False,
+        # Not "checked and absent": never looked at. §4.52 gave both fields the
+        # third value this comment asked for, so the honest signal is now the
+        # field itself rather than pages_crawled == 0.
+        robots_txt_found=None,
         robots_txt_rules=[],
-        sitemap_found=False,
+        sitemap_found=None,
         sitemap_url_found=None,
         sitemap_url_count=0,
         scope_skipped=0,
