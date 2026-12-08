@@ -1,0 +1,143 @@
+# Measured figures for functional-specification §4.53.
+#
+# Why this file exists: §4.54. The short version is that §4.53's figures were
+# written out in prose in five documents, 33 copies of nine figures, and three
+# QA gates in a row rejected the batch over a copy that disagreed with its
+# siblings. A figure declared here is stated once in its canonical section and
+# carries its key (`M:<key>`) anywhere else, so a stale copy is a red test
+# rather than something a reviewer has to notice.
+#
+# `how` is part of the record, not decoration: a figure whose `how` cannot be
+# re-run is an unreproducible figure and should read as one.
+
+item: "4.53"
+machine: "Mac Mini1, darwin 27.0.0, ./venv (CPython 3.14)"
+
+# The one home. A declared figure must be stated here, and needs no marker here.
+canonical:
+  path: docs/functional-specification.md
+  start: "### 4.53 The image-HEAD tests no longer race their own budget"
+  end: "### 4.54 A measured figure has one home"
+
+# The regions that may restate a figure, each copy carrying `M:<key>`. These are
+# not an arbitrary list: they are the documents that describe an item in this
+# repo -- its test file, its fix-log entry, and its V4 explainer row. Bounding
+# each region by literal anchors keeps the checks off the rest of a long file,
+# where a bare "10 s" belongs to something else entirely.
+copies:
+  - path: tests/test_image_head_pass_keeps_its_partials.py
+  - path: LEARNINGS.md
+    start: "2026-12-07 \u2014 one wall-clock number"
+    end: "\n- **2026-12-05 \u2014 the crawl invented a missing sitemap"
+  - path: PLAN-V4.0.md
+    start: "The image-HEAD tests stopped racing their own budget"
+    end: "\u2705 (\u00a74.53"
+
+# Paths whose copies are deliberately NOT governed. Each is a record of what
+# someone said at a point in time, and correcting it would falsify the record.
+exempt:
+  - docs/cycles/          # external QA gate reports, quoted verbatim
+  - docs/pending/         # proposals, superseded by the fold at completion
+  - docs/legacy_changelog.md
+  - docs/measurements/    # this file states the values; it is the source
+
+figures:
+
+  image-head/fastest-pass-ms:
+    value: 3.5
+    spelling: "3.5 ms"
+    unit: ms
+    how: "instrumented the asyncio.wait in the HEAD pass, full suite run"
+    measured: 2026-12-07
+
+  image-head/slowest-pass-ms:
+    value: 33
+    spelling: "33 ms"
+    unit: ms
+    how: "same run; the 150-image case"
+    measured: 2026-12-07
+
+  image-head/budget-s:
+    value: 2.0
+    spelling: "2.0 s"
+    unit: s
+    how: "the constant itself"
+    code: "tests.test_image_head_pass_keeps_its_partials._HEAD_BUDGET_S"
+    measured: 2026-12-07
+
+  image-head/hang-s:
+    value: 30
+    spelling: "30 s"
+    unit: s
+    how: "the constant itself"
+    code: "tests.test_image_head_pass_keeps_its_partials._HANG_S"
+    measured: 2026-12-07
+
+  image-head/production-default-s:
+    value: 10
+    spelling: "10 s"
+    unit: s
+    how: "api.crawler.engine's env default, captured at import"
+    code: "tests.test_image_head_pass_keeps_its_partials._PRODUCTION_DEFAULT_S"
+    measured: 2026-12-07
+
+  image-head/dependent-tests:
+    value: 8
+    spelling: "eight"
+    unit: tests
+    how: "mutation: HEAD contributes no metadata at all; 8 failed / 7 passed"
+    measured: 2026-12-07
+    superseded:
+      - "six tests here depend"
+      - "six tests in this file depend"
+
+  image-head/reddened-at-120ms:
+    value: 7
+    spelling: "seven"
+    unit: tests
+    how: "120 ms delay injected into the three FAST HEAD mocks, on an origin/main archive copy; 7 failed / 4 passed"
+    measured: 2026-12-07
+    superseded:
+      - "reddened six of them"
+      - "reddened six tests"
+      - "which reddened six tests before"
+
+  # Distinct from reddened-at-120ms, and spelled the same word. Two figures
+  # sharing a spelling is exactly why the marker carries the identity: without
+  # one, a check that hunts the word "seven" cannot tell which measurement it
+  # has found.
+  image-head/reddened-at-2500ms:
+    value: 7
+    spelling: "seven"
+    unit: tests
+    how: "2.5 s delay injected into the three FAST HEAD mocks, past the budget; 7 failed / 8 passed"
+    measured: 2026-12-07
+
+  image-head/runtime-s:
+    value: 10.7
+    spelling: "10.7 s"
+    unit: s
+    how: "pytest on the file alone at the 2.0 s budget"
+    measured: 2026-12-07
+
+  image-head/runtime-before-s:
+    value: 3.1
+    spelling: "3.1 s"
+    unit: s
+    how: "same, on an origin/main archive copy"
+    measured: 2026-12-07
+
+  image-head/runtime-at-production-s:
+    value: 42.8
+    spelling: "42.8 s"
+    unit: s
+    how: "same, with the budget mutated to the production 10 s; two guards fail there"
+    measured: 2026-12-07
+    superseded:
+      - "22.7 s"
+      - "22.8 s"
+
+# Deliberately not declared here: the file's test count (15). It is already
+# enforced live by tests/test_spec_test_counts_are_real.py, which re-collects
+# the file rather than trusting a declaration. Two owners for one number is the
+# defect this file exists to prevent.

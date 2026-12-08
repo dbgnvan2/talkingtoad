@@ -25,6 +25,7 @@ Complete documentation for TalkingToad — an SEO crawler with WordPress integra
 | [ai-readiness.md](ai-readiness.md) | Confidence label scheme and citation ingestion contract |
 | [security-model.md](security-model.md) | OAuth token storage, SSRF protection, auth model |
 | [ai-routing.md](ai-routing.md) | Task-to-model routing, pricing, provider notes |
+| [measurements/](measurements/) | One YAML declaration per item whose documents quote a measured figure (wall-clock timing, mutation red count, quoted code constant). The declaration is the figure's single home; `tests/test_measured_figures_have_one_home.py` holds every copy to it (§4.54) |
 
 ## Specifications
 

@@ -90,19 +90,24 @@ def _no_backoff(monkeypatch):
 
 #: The image-HEAD wall-clock budget every test in this file runs on.
 #:
-#: Measured rather than chosen. Instrumenting the `asyncio.wait` in the HEAD
-#: pass across a full suite run recorded every completing pass between 3.5 ms
-#: and 33 ms, the 33 ms being the 150-image case. The old value, 0.1 s, left a
+#: Measured rather than chosen, and every figure below is declared in
+#: `docs/measurements/4.53-image-head-budget.yml` (see spec §4.54), which is
+#: why each carries a key. Instrumenting the `asyncio.wait` in the HEAD pass
+#: across a full suite run recorded every completing pass between 3.5 ms
+#: [M:image-head/fastest-pass-ms] and 33 ms [M:image-head/slowest-pass-ms], the
+#: 33 ms being the 150-image case. The old value, 0.1 s, left a
 #: 3x margin over that, so an event-loop stall of about 70 ms was enough to
-#: cancel requests that eight tests in this file depend on finishing; a measured
-#: 120 ms stall on the pre-change file reddened seven of them (the eighth,
+#: cancel requests that eight [M:image-head/dependent-tests] tests in this file
+#: depend on finishing; a measured 120 ms stall on the pre-change file reddened
+#: seven [M:image-head/reddened-at-120ms] of them (the eighth,
 #: `test_the_small_fourth_image_is_not_flagged`, reads a size from the one HEAD
 #: that stall does not delay). That is what the flake was: recorded in
 #: TODO.md on 2026-11-30 at one failure in four full-suite runs, and three in ten
 #: during the §4.52 batch.
 #:
-#: 2.0 s is 60x the slowest measured pass and a fifth of the production default
-#: (`TT_IMAGE_HEAD_BUDGET_S`, 10 s), so a pass that genuinely stops completing
+#: 2.0 s [M:image-head/budget-s] is 60x the slowest measured pass and a fifth
+#: of the production default (`TT_IMAGE_HEAD_BUDGET_S`, 10 s
+#: [M:image-head/production-default-s]), so a pass that genuinely stops completing
 #: still fails these tests rather than finishing late.
 #:
 #: Not larger, because the four cases that assert a partial result each wait the
@@ -114,7 +119,8 @@ _HEAD_BUDGET_S = 2.0
 _HANG_S = 30
 
 #: The shipped budget this one must stay under, READ from the engine rather than
-#: copied: `docs/thresholds.md` owns that number (10 s, `TT_IMAGE_HEAD_BUDGET_S`)
+#: copied: `docs/thresholds.md` owns that number (10 s
+#: [M:image-head/production-default-s], `TT_IMAGE_HEAD_BUDGET_S`)
 #: and this file must not hold a second copy of it. Captured at import, before
 #: the autouse fixture below patches the attribute.
 _PRODUCTION_DEFAULT_S = _engine._IMAGE_HEAD_BUDGET_S
@@ -126,8 +132,9 @@ def _head_budget(monkeypatch):
 
     An earlier version of this fix gave only the two observed-failing tests a
     larger budget and left the module default at 0.1 s. The gate on §4.53
-    showed why that was wrong: eight tests here depend on the mocked HEADs
-    finishing, not two, and with all eight moved there is nothing left that needs
+    showed why that was wrong: eight [M:image-head/dependent-tests] tests here
+    depend on the mocked HEADs finishing, not two, and with all eight moved
+    there is nothing left that needs
     the small value -- the expiry cases expire on `_HANG_S` exceeding the
     budget, not on the budget being tiny.
     """
@@ -341,20 +348,24 @@ class TestTheBudgetIsNeitherRacedNorInert:
         assert _engine._IMAGE_HEAD_BUDGET_S == _HEAD_BUDGET_S
 
     def test_the_budget_is_far_above_the_work_it_times(self):
-        """The slowest HEAD pass measured across a full suite run was 33 ms.
-        Below about 1 s the margin stops absorbing an event-loop stall, and the
-        eight tests that need the mocked HEADs to finish go back to failing
-        intermittently in full-suite runs while passing in isolation -- seven of
-        them under the 120 ms stall measured on the pre-change file."""
+        """The slowest HEAD pass measured across a full suite run was 33 ms
+        [M:image-head/slowest-pass-ms]. Below about 1 s the margin stops
+        absorbing an event-loop stall, and the eight
+        [M:image-head/dependent-tests] tests that need the mocked HEADs to
+        finish go back to failing intermittently in full-suite runs while
+        passing in isolation -- seven [M:image-head/reddened-at-120ms] of them
+        under the 120 ms stall measured on the pre-change file."""
         assert _HEAD_BUDGET_S >= 1.0
 
     def test_the_budget_still_expires_before_the_slow_host_answers(self):
         """Raise the budget far enough and the four partial-result cases stop
         testing cancellation: the host answers first and there is nothing to
-        cancel. Measured at the other extreme -- with the budget at the
-        production 10 s this file takes 42.8 s against 3.1 s, each of those
-        four cases waiting the budget out. This assertion and the one below it
-        are what makes that a red run rather than merely a slow one."""
+        cancel. Measured at the other extreme -- with the budget raised to the
+        production default this file takes 42.8 s
+        [M:image-head/runtime-at-production-s], each of those four cases waiting
+        the budget out; §4.53 states that against the file's normal runtime.
+        This assertion and the one below it are what makes that a red run
+        rather than merely a slow one."""
         assert _HANG_S > _HEAD_BUDGET_S * 5
 
     def test_the_budget_stays_below_the_production_default(self):

@@ -4258,7 +4258,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (21 tests). That file's own count is
+`tests/test_spec_test_counts_are_real.py` (22 tests). That file's own count is
 self-referential and rises by one with every count claim added to this
 document, because the check is parametrized over the claims it finds: adding a
 `(N tests)` anywhere here turns the count published for this file red too. That
@@ -5329,6 +5329,111 @@ batch could not reach it.
 **Tests.** `tests/test_image_head_pass_keeps_its_partials.py` (15 tests), up
 from 11: three bounds on the budget plus a pin that the fixture applies it, and
 the fixture simplified to one value.
+
+### 4.54 A measured figure has one home, and a copy of one carries its key (2026-12-08)
+
+**Scope: documentation mechanism and its test.** No crawl behaviour, issue code
+or production threshold changes.
+
+**The defect.** A figure that was *measured* — a timing, a mutation's red count,
+the size of a dependency set — was written out in prose in every document that
+described the change it belonged to. Counted for §4.53 at commit `7b5568c`
+across the four surfaces that describe it — its section here, its test file, its
+`LEARNINGS.md` entry and its `PLAN-V4.0.md` row — 11 figures were restated
+outside their canonical section, stated 33 times between them in 55 occurrences,
+and 3 of the 11 appeared on all four surfaces at once. Nothing read any of them,
+so a copy that disagreed with its siblings was found only by a human reading all
+four side by side. The method is in
+`docs/measurements/4.54-measured-figures-one-home.yml`, which also records that
+the first draft of this paragraph published three of those four numbers wrongly:
+it was written from memory of the counting rather than from a re-run of it, which
+is the same failure one paragraph up, committed by the section describing it.
+
+That is what happened. Three QA gates in a row rejected the §4.53 batch, none of
+them finding a defect in its code:
+
+| Gate | Finding | Copies carrying the wrong value |
+|---|---|---|
+| 2 | a runtime figure from an earlier draft's budget published as the figure for the production one | 3 |
+| 2 | "four bounds on the number" where one of the four was a fixture-wiring pin | 4 |
+| 3 | a dependency-set count that belonged to a superseded draft | 4 |
+
+The values were corrected each time. The reason four documents could disagree
+was not.
+
+**Why the existing check did not cover it.**
+`tests/test_spec_test_counts_are_real.py` already enforces the right rule for
+one claim form — a published test count is either measured by a test or it is
+not published — and scopes itself out of the rest: *"It does not extend to the
+document's other integers — 'N cases', 'N red', line ranges — which nothing
+here reads."* `TODO.md` carried the gap and named the blocker: extending it
+*"needs a decision per claim form about what the authoritative measurement
+is"*. This item is that decision, and the answer differs by class:
+
+| Class | Decision |
+|---|---|
+| A test count | Re-collected live by the existing check. Unchanged, and deliberately not declared twice. |
+| A constant in code | Declared with a `code:` path and compared against the imported value. |
+| A wall-clock timing | Declared, not re-measured. Asserting on the clock is the flake generator §4.53 exists to remove. |
+| A mutation's red count | Declared, not re-measured. Re-running mutations in CI costs minutes per claim. |
+
+**The mechanism.** `docs/measurements/<item>.yml` declares each figure with its
+value, the spelling it takes in prose, how it was measured, when, and on what
+machine. One region is the figure's canonical home — the spec section — and the
+declaration also names the regions that may restate it: the test file, the
+fix-log entry, the V4 explainer row. A restated figure carries its key,
+`M:<key>`, within a paragraph of the number.
+
+The marker carries the identity rather than the spelling, and that is the point.
+A check that hunts figure-shaped strings and compares what it captures is the
+shape of `_CLAIM` in the older check, whose docstring records the cost: *"A
+parity check that reads one of two spellings reports a clean class it never
+looked at."* Here a rephrasing cannot hide a copy — it can only remove one,
+which the presence check catches. It also settles the case of two figures
+sharing a spelling: §4.53 has two red counts that are both "seven", and an
+occurrence is satisfied by a marker for any figure spelled that way, with the
+marker saying which.
+
+**The regions are bounded, and that is not a loophole.** The documents that
+describe an item here are a known, small set, so the marker checks run inside
+declared regions; scanning a 6,000-line specification for a bare `10 s` would
+report a figure belonging to some other item's timeout. The one check that runs
+repo-wide is the superseded-value scan, whose strings are specific enough to
+mean one thing, and which is how an *unmarked* stale copy is caught.
+
+**Exemptions, each a record rather than a claim.** `docs/cycles/` holds external
+gate reports quoted verbatim; `docs/pending/` holds proposals that the fold
+supersedes; `docs/legacy_changelog.md` is history; `docs/measurements/` states
+the values. Correcting any of those would falsify the record. A pushed commit
+message is in the same class and cannot be edited at all, so a figure in one is
+a snapshot, not a current claim.
+
+**Mutations.** Each on a copy outside the repo, each caught by the guard written
+for it:
+
+| Mutation | Fails |
+|---|---|
+| a superseded value reinstated in a governed file | `test_no_governed_file_states_a_superseded_value` |
+| a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` |
+| the code constant changed under its declaration | `test_a_declared_code_figure_matches_the_code` |
+| a figure stated nowhere in its canonical section | `test_a_declared_figure_appears_in_its_canonical_section` |
+| a region anchor broken | 13 of this file's tests, the anchor assertion first |
+| the declaration emptied | `test_the_declaration_parses` |
+
+The control run is green, and it was not at first: the check governs the file
+that implements it, so quoting a superseded value in that file's own docstring
+reddened the unmutated probe. The quotes came out and the docstring says why.
+
+**What this does not cover,** stated so a green run is not read for more than it
+says: a false *description*. Gate 2's second finding was a sentence that
+described a wiring pin as a bound on a number. Nothing here reads prose for
+meaning, and a declaration cannot make a sentence true.
+
+**Scope held deliberately narrow.** §4.53 is retrofitted as the worked example.
+The specification's older sections come under the rule when they are next
+edited; `TODO.md` records that rather than claiming the class closed.
+
+**Tests.** `tests/test_measured_figures_have_one_home.py` (28 tests). Two of its checks are parametrized — one case per declared figure, one per superseded value — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

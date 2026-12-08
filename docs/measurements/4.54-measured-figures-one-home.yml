@@ -1,0 +1,89 @@
+# Measured figures for functional-specification §4.54.
+#
+# §4.54 is the item that gave measured figures one home. Its own figures are
+# declared here for the same reason as every other item's: the section states a
+# count of how badly §4.53's figures were duplicated, and a count with no
+# declaration behind it is exactly the thing the item was written to stop.
+#
+# The duplication figures below were re-measured on 2026-12-08, after §4.54 was
+# drafted, and the draft was wrong: it said "9 figures in 33 copies, 7 of the 9
+# appearing in four or five places". The 33 was right for a count of
+# figure-surface pairs; the 9 and the 7 were not reproducible. Recorded here
+# because the first draft of this very section having an unmeasured figure in it
+# is the strongest evidence that the rule is needed.
+#
+# `how` is part of the record, not decoration: a figure whose `how` cannot be
+# re-run is an unreproducible figure and should read as one.
+
+item: "4.54"
+machine: "Mac Mini1, darwin 27.0.0, ./venv (CPython 3.14)"
+
+canonical:
+  path: docs/functional-specification.md
+  start: "### 4.54 A measured figure has one home"
+  end: "\n## 5. Fix capabilities"
+
+copies:
+  - path: PLAN-V4.0.md
+    start: "A measured figure given one home"
+    end: "✅ (§4.54"
+
+exempt:
+  - docs/cycles/          # external QA gate reports, quoted verbatim
+  - docs/pending/         # proposals, superseded by the fold at completion
+  - docs/legacy_changelog.md
+  - docs/measurements/    # this file states the values; it is the source
+
+# The duplication measurement. Method, re-runnable as stated: take the eleven
+# figures declared in 4.53-image-head-budget.yml; take the four surfaces that
+# describe §4.53 at commit 7b5568c (its spec section, bounded as that file's
+# `canonical` region; tests/test_image_head_pass_keeps_its_partials.py whole;
+# its LEARNINGS.md entry and its PLAN-V4.0.md row, bounded as that file's
+# `copies` regions); count, for each figure, the surfaces whose text contains
+# its current spelling or any of its superseded spellings, with word boundaries
+# where the spelling starts or ends alphanumeric.
+figures:
+  one-home/duplicated-figures:
+    value: 11
+    spelling: "11 figures"
+    how: "the method above; every one of the eleven appeared on at least two of the four surfaces"
+    measured: 2026-12-08
+
+  one-home/figure-surface-pairs:
+    value: 33
+    spelling: "stated 33 times"
+    how: "the method above, summed over the eleven figures"
+    superseded: ["9 figures in 33 copies"]
+    measured: 2026-12-08
+
+  one-home/figures-on-all-four:
+    value: 3
+    spelling: "3 of the 11"
+    how: >-
+      the method above; slowest-pass-ms, dependent-tests and runtime-before-s
+      appeared on all four surfaces
+    superseded: ["7 of the 9 appearing in four or five places"]
+    measured: 2026-12-08
+
+  one-home/raw-occurrences:
+    value: 55
+    spelling: "55 occurrences"
+    how: >-
+      the method above, counting every match rather than the surfaces holding
+      one. Declared because the gap between 33 and 55 is the point: a figure
+      restated three times inside one document is three chances to disagree, and
+      a surface count hides two of them.
+    measured: 2026-12-08
+
+  one-home/anchor-break-red:
+    value: 13
+    spelling: "13 of this file's tests"
+    how: >-
+      mutation M4 of the six below -- broke the `start` anchor of §4.53's
+      canonical region in the declaration and ran
+      tests/test_measured_figures_have_one_home.py
+    measured: 2026-12-08
+
+# Deliberately NOT declared here: this file's own test count. See the same note
+# in 4.53-image-head-budget.yml -- tests/test_spec_test_counts_are_real.py
+# re-collects it live, and two owners for one number is the defect this prevents.

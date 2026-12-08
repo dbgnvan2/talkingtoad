@@ -577,15 +577,21 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
 
-- [ ] **The functional specification's other published integers are unchecked.**
-  `tests/test_spec_test_counts_are_real.py` measures claims of the form
-  `` `tests/<file>.py` ... N tests ``. The same document also publishes "N
-  cases", "N red" mutation counts, and line ranges, none of which any test
-  reads. Three test counts were already wrong when the first check was run, so
-  the base rate for this class of claim is not low. Not swept because
-  extending the check needs a decision per claim form about what the
-  authoritative measurement is — a "N cases" figure has no `--collect-only`
-  equivalent — and that is a task, not a line.
+- [ ] **The functional specification's older published integers are still unchecked.**
+  Two checks now cover part of this class. `tests/test_spec_test_counts_are_real.py`
+  measures claims of the form `` `tests/<file>.py` ... N tests ``, and
+  `tests/test_measured_figures_have_one_home.py` (§4.54, 2026-12-08) covers
+  wall-clock timings, mutation red counts, and quoted code constants — but only
+  for the items that have a `docs/measurements/*.yml` declaration, which today
+  is §4.53 alone. Every earlier section's "N cases", "N red", and line-range
+  figures remain unread by any test, and three test counts were already wrong
+  when the first check was run, so the base rate for this class is not low. The
+  remaining scope is deliberately pull-based: an older section comes under the
+  rule when it is next edited, because a retrofit sweep would mean re-measuring
+  figures whose machines and code no longer exist, and an undeclared figure is
+  honestly undeclared rather than wrongly pinned to a value nobody can
+  reproduce. Line ranges stay outside both checks — they move with every edit
+  and nothing authoritative measures them.
 
 <!-- Adjacent, found while fixing Phase 8 item 2 (2026-11-29) -->
 
