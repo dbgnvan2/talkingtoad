@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (48)
+## Adjacent — found while fixing, deliberately not swept in (47)
 
 *Swept in since: the panel's unmeasured-robots.txt false negative, which this
 section carried twice — as item 11, raised by gate 22 as note N2, and again as
@@ -735,34 +735,6 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   were live pointers rather than provenance — a test failure message and a
   test docstring telling a developer where to read the rationale — were
   repointed at section 4.46 instead.
-
-- [ ] **`test_three_oversized_images_are_measured_and_flagged` is flaky on a
-  loaded machine** (`tests/test_image_head_pass_keeps_its_partials.py:186`).
-  It failed once in four full-suite runs on 2026-11-30 and passed in the other
-  three, in the file alone, and in the `a-i` subset. Mechanism: the module's
-  fixture sets `_IMAGE_HEAD_BUDGET_S` to `0.1` (line 93) and this test then
-  asserts the *complete* result — all three images measured, three flagged.
-  The budget cancels the pending tasks left by `asyncio.wait` on expiry, so if three mocked HEAD
-  requests take longer than 100 ms of wall clock the control test loses an
-  image and fails. It is the control case for the budget tests around it, not
-  a test of the budget itself, so it does not need the tightened value. Not
-  changed here: raising the budget for these two tests is a change to a test
-  file that this batch had no other reason to touch, and the honest record of
-  a flake is worth more than a quiet retune. The suite is otherwise green at
-  6,506 passed across three consecutive runs.
-  **2026-12-07 (§4.52):** it fired again, on the seventh, ninth and tenth
-  full-suite runs of that session, with the sizes coming back
-  `[None, None, None]`. It appears only in a full-suite run: 15 isolated runs,
-  20 under CPU contention, and 8 ordered directly after that batch's new test
-  file were all green, so it is neither order-dependent on that file nor a
-  plain contention failure. The file was byte-identical to `origin/main`
-  throughout and the budget comes from the autouse fixture in it, so nothing in
-  the §4.52 diff could reach it; gates 7 to 10 on that batch each said so
-  independently. A micro-spec for the fix is proposed in
-  `docs/pending/2026-12-07_image-head-healthy-run-budget.md` and awaits
-  approval: give only the healthy-run class a larger budget and leave the
-  cancellation classes on the tight one, so the control case stops being a test
-  of the thing it controls for.
 
 - [ ] **`check_asset` runs on HTML rescans and silently does nothing**
   (`api/crawler/checkers/images.py`). Every branch is gated on an image or PDF

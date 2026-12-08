@@ -4258,7 +4258,7 @@ section:
 **Published test counts are measured.** Every claim in this document of the
 form `` `tests/<file>.py` ... N tests `` — parenthesised or after a dash — is
 checked against `pytest --collect-only` by
-`tests/test_spec_test_counts_are_real.py` (20 tests). That file's own count is
+`tests/test_spec_test_counts_are_real.py` (21 tests). That file's own count is
 self-referential and rises by one with every count claim added to this
 document, because the check is parametrized over the claims it finds: adding a
 `(N tests)` anywhere here turns the count published for this file red too. That
@@ -5232,6 +5232,103 @@ measured correctly and each false at the revision that carried it.
   counted toward both — but it means an unreachable site's hygiene figure moves
   when this fix lands, and the move is correct. Stated so the next reader does
   not go looking for a second cause.
+
+### 4.53 The image-HEAD tests no longer race their own budget (2026-12-07)
+
+**Scope: test precondition only.** No crawl behaviour, issue code or production
+threshold changes. The production budget stays `TT_IMAGE_HEAD_BUDGET_S`, 10 s
+(`docs/thresholds.md`).
+
+**The defect.** `tests/test_image_head_pass_keeps_its_partials.py` patched the
+image-HEAD wall-clock budget to `0.1` for the whole module, with an autouse
+fixture whose docstring said "the behaviour under test is what happens when the
+budget expires, not how long it is". That reading was wrong about the file.
+`_IMAGE_HEAD_BUDGET_S` is a real `asyncio.wait` timeout, so on expiry the
+pending HEADs are cancelled and their sizes come back `None` — and **eight** of
+the file's tests depend on that metadata arriving: four assert the three
+well-behaved sizes directly, one the oversized count derived from them, one the
+fourth image's own size, and two the pass's own `answered`/`sized` counts. One
+of the eight, `test_the_pass_reports_what_it_attempted_and_answered`, asserts
+both halves at once — the slow host's HEAD is cancelled while the other three
+survive, which is the behaviour the file exists to pin. So the same number had
+to be small enough to expire and large enough for the good requests to finish,
+and 0.1 s was not reliably the second. It failed once
+in four full-suite runs on 2026-11-30 and three times in ten during the §4.52
+batch, always `[None, None, None]`, and never in 43 targeted runs.
+
+**Measured, not chosen.** Instrumenting the `asyncio.wait` call over a full
+suite run recorded every completing HEAD pass between **3.5 ms and 33 ms**, the
+33 ms being the 150-image case, and the expiring passes at the budget exactly.
+The old value left a 3× margin over the real work, so an event-loop stall of
+about 70 ms was enough to cancel it. The budget is now **2.0 s**: 60× the
+slowest measured pass, a fifth of the production default, and `_HANG_S` (the
+unanswering host's sleep, 30 s) stays far above it so expiry still happens.
+
+**One budget, not two.** The first version of this fix gave only the two
+tests that had been *observed* failing a larger budget and left the module
+default at 0.1 s. The gate rejected it: six other tests depended on the same
+racing value, including
+`TestTheShortfallIsRecorded::test_a_healthy_pass_reports_a_full_house`, which
+asserts `attempted == answered == 4` and `timed_out == 0`. With all of them
+moved there was nothing left that needed the small value, since the expiry
+cases expire on `_HANG_S` exceeding the budget rather than on the budget being
+tiny — so the per-class mechanism was removed along with it.
+
+**The budget is tolerant up to itself and strict past it**, measured by
+delaying the mocked responses:
+
+| Delay on the three good HEADs | Result |
+|---|---|
+| 120 ms (the disturbance that reddened seven tests before this change) | 15 passed |
+| 1.5 s | 15 passed |
+| 2.5 s (past the budget) | 7 failed |
+
+**Three bounds on the number, and one pin that it reaches the engine.** The
+first draft of the guard asserted `engine._IMAGE_HEAD_BUDGET_S ==
+_HEAD_BUDGET_S` **and nothing else**, which stays true whatever the constant
+becomes; a mutation raising it left the file green and merely slow.
+`TestTheBudgetIsNeitherRacedNorInert` now bounds the number three ways — a
+floor, a ceiling, and the margin against `_HANG_S` — and keeps that equality as
+what it actually is: not a bound, but the only assertion that fails when the
+fixture stops reaching the engine. The ceiling reads the shipped default off
+`api.crawler.engine` rather than repeating `10.0`, so `docs/thresholds.md`
+keeps owning that number. Each mutation is caught by exactly the guard written
+for it:
+
+| Mutation | Fails |
+|---|---|
+| budget back to 0.1 s | `test_the_budget_is_far_above_the_work_it_times` |
+| budget raised to the production 10 s | `test_the_budget_still_expires_before_the_slow_host_answers`, `test_the_budget_stays_below_the_production_default` |
+| the engine's shipped default lowered to 1 s | `test_the_budget_stays_below_the_production_default` |
+| fixture applies nothing | `test_the_fixture_applies_the_module_budget` |
+
+**Behavioural sensitivity is unchanged.** Restoring the all-or-nothing
+`wait_for(gather(...))` shape reddens the same three cases as before —
+`test_a_hanging_host_leaves_the_other_sizes_intact`,
+`test_a_hanging_host_does_not_hide_three_oversized_images`,
+`test_the_pass_reports_what_it_attempted_and_answered`. Making the HEAD pass
+contribute no metadata at all reddens all eight completion-dependent cases, so
+they still detect a pass that stops completing. The narrower mutation that
+keeps the cache entry and nulls only `file_size` reddens seven of the eight:
+`test_a_healthy_pass_reports_a_full_house` asserts the attempted and answered
+counts rather than a size.
+
+**The cost, stated.** The four partial-result cases each wait the budget out, so
+the file runs in 10.7 s against 3.1 s before. That is the price of the margin,
+and it is why the budget is 2.0 s and not the production 10 s: measured on a
+copy with the budget at 10 s, the file takes **42.8 s**, and two of the guards
+above fail there, so that extreme is a red run and not merely a slow one.
+
+**Why a test's precondition is worth a spec section.** "The suite is green" is
+the precondition for every push and the first line of every QA gate report. A
+case that fails on a quarter of full-suite runs makes that statement
+unverifiable: a green run stops being evidence and a red one costs a cycle to
+diagnose. It cost one on §4.52, where four gates independently confirmed the
+batch could not reach it.
+
+**Tests.** `tests/test_image_head_pass_keeps_its_partials.py` (15 tests), up
+from 11: three bounds on the budget plus a pin that the fixture applies it, and
+the fixture simplified to one value.
 
 ## 5. Fix capabilities
 

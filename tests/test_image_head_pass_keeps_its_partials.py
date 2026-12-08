@@ -29,6 +29,8 @@ import httpx
 import pytest
 import respx
 
+import api.crawler.engine as _engine
+
 from api.crawler.engine import CrawlSettings, run_crawl
 
 BASE = "https://example.com/"
@@ -86,11 +88,50 @@ def _no_backoff(monkeypatch):
     monkeypatch.setattr("api.crawler.fetcher._RETRY_BACKOFF_S", 0)
 
 
+#: The image-HEAD wall-clock budget every test in this file runs on.
+#:
+#: Measured rather than chosen. Instrumenting the `asyncio.wait` in the HEAD
+#: pass across a full suite run recorded every completing pass between 3.5 ms
+#: and 33 ms, the 33 ms being the 150-image case. The old value, 0.1 s, left a
+#: 3x margin over that, so an event-loop stall of about 70 ms was enough to
+#: cancel requests that eight tests in this file depend on finishing; a measured
+#: 120 ms stall on the pre-change file reddened seven of them (the eighth,
+#: `test_the_small_fourth_image_is_not_flagged`, reads a size from the one HEAD
+#: that stall does not delay). That is what the flake was: recorded in
+#: TODO.md on 2026-11-30 at one failure in four full-suite runs, and three in ten
+#: during the §4.52 batch.
+#:
+#: 2.0 s is 60x the slowest measured pass and a fifth of the production default
+#: (`TT_IMAGE_HEAD_BUDGET_S`, 10 s), so a pass that genuinely stops completing
+#: still fails these tests rather than finishing late.
+#:
+#: Not larger, because the four cases that assert a partial result each wait the
+#: budget out: raising it is paid four times over on every run of this file.
+_HEAD_BUDGET_S = 2.0
+
+#: How long the unanswering host sleeps. Must stay well clear of the budget, or
+#: the cases asserting a partial result have nothing left to cancel.
+_HANG_S = 30
+
+#: The shipped budget this one must stay under, READ from the engine rather than
+#: copied: `docs/thresholds.md` owns that number (10 s, `TT_IMAGE_HEAD_BUDGET_S`)
+#: and this file must not hold a second copy of it. Captured at import, before
+#: the autouse fixture below patches the attribute.
+_PRODUCTION_DEFAULT_S = _engine._IMAGE_HEAD_BUDGET_S
+
+
 @pytest.fixture(autouse=True)
-def _short_budget(monkeypatch):
-    """A tenth of a second instead of ten. The behaviour under test is what
-    happens when the budget expires, not how long it is."""
-    monkeypatch.setattr("api.crawler.engine._IMAGE_HEAD_BUDGET_S", 0.1)
+def _head_budget(monkeypatch):
+    """One budget for the whole module.
+
+    An earlier version of this fix gave only the two observed-failing tests a
+    larger budget and left the module default at 0.1 s. The gate on §4.53
+    showed why that was wrong: eight tests here depend on the mocked HEADs
+    finishing, not two, and with all eight moved there is nothing left that needs
+    the small value -- the expiry cases expire on `_HANG_S` exceeding the
+    budget, not on the budget being tiny.
+    """
+    monkeypatch.setattr("api.crawler.engine._IMAGE_HEAD_BUDGET_S", _HEAD_BUDGET_S)
 
 
 @pytest.fixture(autouse=True)
@@ -155,7 +196,7 @@ async def _crawl(job_id: str, slow_outcome) -> object:
         route = mock.head(SLOW)
         if slow_outcome == "hang":
             async def never(_request):
-                await asyncio.sleep(30)
+                await asyncio.sleep(_HANG_S)
                 return httpx.Response(200)
             route.mock(side_effect=never)
         elif isinstance(slow_outcome, BaseException):
@@ -279,13 +320,54 @@ class TestTheShortfallIsRecorded:
         assert record.timed_out == 0 and record.errored == 0
 
 
+class TestTheBudgetIsNeitherRacedNorInert:
+    """Adversarial: the budget has to satisfy three relations at once, and a
+    green run of the rest of this file checks none of them.
+
+    Three of the four assertions below are bounds on the number -- a floor, a
+    ceiling, and the margin against `_HANG_S` -- each one a relation the
+    constant can fail. The fourth is NOT a bound and is not described as one:
+    `engine._IMAGE_HEAD_BUDGET_S == _HEAD_BUDGET_S` stays true whatever
+    `_HEAD_BUDGET_S` becomes, because the fixture sets the one from the other.
+    It is here for the single failure the bounds cannot see -- the fixture no
+    longer reaching the engine -- and it is the only assertion that catches
+    that. The first draft of this guard had that comparison and nothing else,
+    and a mutation raising the constant left the file green and merely slow.
+    """
+
+    def test_the_fixture_applies_the_module_budget(self):
+        """A wiring pin, not a bound: it fails when the fixture stops being
+        applied, and cannot fail from a change to the budget itself."""
+        assert _engine._IMAGE_HEAD_BUDGET_S == _HEAD_BUDGET_S
+
+    def test_the_budget_is_far_above_the_work_it_times(self):
+        """The slowest HEAD pass measured across a full suite run was 33 ms.
+        Below about 1 s the margin stops absorbing an event-loop stall, and the
+        eight tests that need the mocked HEADs to finish go back to failing
+        intermittently in full-suite runs while passing in isolation -- seven of
+        them under the 120 ms stall measured on the pre-change file."""
+        assert _HEAD_BUDGET_S >= 1.0
+
+    def test_the_budget_still_expires_before_the_slow_host_answers(self):
+        """Raise the budget far enough and the four partial-result cases stop
+        testing cancellation: the host answers first and there is nothing to
+        cancel. Measured at the other extreme -- with the budget at the
+        production 10 s this file takes 42.8 s against 3.1 s, each of those
+        four cases waiting the budget out. This assertion and the one below it
+        are what makes that a red run rather than merely a slow one."""
+        assert _HANG_S > _HEAD_BUDGET_S * 5
+
+    def test_the_budget_stays_below_the_production_default(self):
+        """Or a HEAD pass that has genuinely stopped completing still has time
+        to finish, and the healthy-run cases stop detecting it."""
+        assert _HEAD_BUDGET_S < _PRODUCTION_DEFAULT_S
+
+
 class TestTheBoundsAreConfigurable:
     def test_the_budget_and_concurrency_are_not_magic_constants(self):
         """The budget was a bare 10.0 inline. Promoted (P4) so a slow site can
         be given more time without a code change, and so the numbers appear in
         docs/thresholds.md where the rest of them live."""
-        import os
-
         import api.crawler.engine as engine
         assert isinstance(engine._IMAGE_HEAD_BUDGET_S, float)
         assert isinstance(engine._IMAGE_HEAD_CONCURRENCY, int)
@@ -293,4 +375,3 @@ class TestTheBoundsAreConfigurable:
         src = __import__("inspect").getsource(engine)
         assert 'os.getenv("TT_IMAGE_HEAD_BUDGET_S"' in src
         assert 'os.getenv("TT_IMAGE_HEAD_CONCURRENCY"' in src
-        assert "TT_IMAGE_HEAD_BUDGET_S" not in os.environ or True
