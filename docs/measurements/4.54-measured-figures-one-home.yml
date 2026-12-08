@@ -51,10 +51,13 @@ figures:
       test file, its LEARNINGS.md entry, its PLAN-V4.0.md row. Declared because
       the first draft of §4.54 and both declaration headers said five, counting
       the exempt docs/pending/ proposal that the completion workflow deletes.
-    # "five documents" was tried here and dropped: it matches an unrelated
-    # sentence in docs/review/OLD/, which is exactly the over-broad spelling
-    # the specificity rule below is meant to keep out of this list.
-    superseded: ["five surfaces", "all five side by side"]
+    # Two spellings were tried here and narrowed or dropped. "five documents"
+    # matches an unrelated sentence in docs/review/OLD/. Bare "five surfaces"
+    # matches TODO.md's P5.2 line "Five surfaces, not two" once the scan folds
+    # case, which it must. Both are the over-broad spelling the specificity
+    # rule is meant to keep out of this list, and narrowing is the price of
+    # case folding.
+    superseded: ["across five surfaces", "all five side by side"]
     measured: 2026-12-08
 
   one-home/duplicated-figures:

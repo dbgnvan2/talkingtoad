@@ -5338,13 +5338,22 @@ or production threshold changes.
 **Provenance.** Proposed in `docs/pending/2026-12-08_measured-figures-one-home.md`
 (option A, one home per figure, with the marker-plus-parity-test mechanism as the
 narrow escape hatch), approved 2026-12-08, folded here, and the pending file
-deleted — step 1 of the per-item completion workflow in `CLAUDE.md`. Recorded
-because the gate on this commit read the empty `docs/pending/` and the first
-appearance of this section in one commit as a skipped approval gate, which is
-the only conclusion those two artefacts support: the workflow's own completion
-step destroys the evidence that a proposal was written and approved. Noted as an
-adjacent finding in `TODO.md` rather than fixed here, because changing the
-workflow is not this item's scope.
+deleted — step 1 of the per-item completion workflow in `CLAUDE.md`. The gate
+on `2d1f6ed` read the empty `docs/pending/` and this section's first appearance
+in one commit as a skipped approval gate, and withdrew that on the second pass
+as an inference the artefacts do not settle either way.
+
+What they do settle is narrower, and it is mine: this proposal was never
+committed. Of 102 pending files in this repo's history, 75 have been deleted,
+and each was added in one commit and removed in a later one — so the fold step
+removes a proposal from the branch and never from history, and the usual record
+exists for every completed item but this one. The first version of this
+paragraph asserted the opposite, that the completion step destroys the
+evidence, and the same claim went into `TODO.md` as an adjacent finding about
+the workflow. Both were wrong about a mechanism `git log` answers in one
+command, which is the measurement-shaped mistake this whole section is about,
+made about the section itself for the second time. `TODO.md` now records the
+real gap: nothing requires a proposal to be committed before it is folded.
 
 **The defect.** A figure that was *measured* — a timing, a mutation's red count,
 the size of a dependency set — was written out in prose in every document that
@@ -5424,9 +5433,13 @@ a snapshot, not a current claim.
 
 **Mutations.** Each on a copy of the tree that keeps `.git`, each caught by the
 guard written for it. The copy must keep it: the repo-wide scan reads
-`git ls-files`, so in a `git archive` copy five of this file's own tests fail at
+`git ls-files`, so in a `git archive` copy this file's repo-wide tests fail at
 the control with "not a git repository" — a loud failure rather than a silent
-pass, but not a usable control.
+pass, but not a usable control. How many fail is deliberately not published:
+the count is one case per figure carrying a superseded spelling, so it moves
+whenever a declaration gains or loses one, and the first version of this
+paragraph had already carried a count across the change that invalidated it —
+the same defect as §4.53's, committed inside the section fixing it.
 
 | Mutation | Fails |
 |---|---|
@@ -5440,16 +5453,27 @@ pass, but not a usable control.
 | a declaration file deleted | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
 | a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` |
 | the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` |
+| a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` |
+| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case |
+| a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
 
-The last four are the gate's, not mine. It rejected the first version of this
-item for three demonstrated vacuities: the repo-wide scan was a literal match
-over raw text, so an ordinary Markdown line wrap evaded it; deleting a
-declaration file or a copy region left the suite green, because the only floor
-was a total across all files that a second declaration had already lifted; and
-the check's own test file and one declaration header still carried the figure
-this section retracts, in a word form the scan was not looking for. Every scan
-now runs over whitespace-collapsed text, `_REGISTERED` pins each declaration
-with its size, and the word forms are registered as superseded.
+The last seven are the gate's, not mine, and two gates were needed. The first
+rejected this item for three demonstrated vacuities: the repo-wide scan was a
+literal match over raw text, so an ordinary Markdown line wrap evaded it;
+deleting a declaration file or a copy region left the suite green, because the
+only floor was a total across all files that a second declaration had already
+lifted; and the check's own test file and one declaration header still carried
+the figure this section retracts, in a word form the scan was not looking for.
+The second rejected the repair: the scan was still case-sensitive, so
+capitalising a stale phrase's first word walked past it; `_REGISTERED` pinned
+floors rather than sizes, so a figure could still be added unregistered or
+deleted green; and this paragraph's own account of the `.git` requirement had
+carried a red count across the change that invalidated it. Every scan now runs
+over whitespace-collapsed, case-folded text — the region anchors excepted, and
+they fail loudly rather than silently — and `_REGISTERED` holds exact sizes.
+
+Both gates' findings were in the mechanism and its prose, not in the figures:
+each gate re-measured every declared value independently and every one held.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so quoting a superseded value in that file's own docstring
@@ -5467,6 +5491,11 @@ inside declared regions only, so a figure restated in some fourth document is
 unchecked unless the value it states is one a declaration has registered as
 superseded, which the repo-wide scan does catch. `_REGISTERED` keeps a region
 from being *removed* silently; it cannot know about a document nobody declared.
+`tests/test_measured_figures_have_one_home.py` is itself such a file — tracked,
+so the superseded scan reads it, but named by no declaration, so a figure's
+current spelling can sit in its docstring unmarked. Two did, and a QA gate found
+them, not the suite. Its docstring now states the rule it keeps by hand: no
+figures quoted in that file at all.
 
 Whether a figure is *true*: wall-clock figures and mutation red counts are
 declared, not re-measured. The check guards agreement between copies and
@@ -5477,7 +5506,7 @@ consistently copied, passes.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (32 tests). Three of its checks are parametrized — one case per declared figure, one per superseded value, one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (32 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

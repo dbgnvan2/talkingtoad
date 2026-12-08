@@ -577,19 +577,18 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
 
 <!-- Adjacent, found while fixing item §4.54 (2026-12-08) -->
 
-- [ ] **The completion workflow deletes the evidence that a proposal was ever
-  approved.** `CLAUDE.md`'s per-item completion step 1 folds
-  `docs/pending/<feature>.md` into the functional specification and deletes the
-  pending file. The pending file is never committed, so after a completed item
-  the repo holds the spec section and nothing else: no record that a proposal
-  was written, when it was approved, or what it said before the fold. Two
-  consecutive QA gates have now raised "no micro-spec" as a blocking finding on
-  batches that had one — the §4.53 batch under the 2026-11-30 waiver, and §4.54
-  with a user-approved proposal — because the absent file and the single commit
-  are all an external reviewer can see. Not fixed here: the candidates (commit
-  the pending file in the fold commit and delete it in a later one, or keep an
-  approvals ledger) each change the workflow `CLAUDE.md` defines, which is a
-  decision about the process rather than a defect in it.
+- [ ] **Nothing requires a proposal to be committed before it is folded.**
+  `CLAUDE.md`'s specification-change rules say to save the micro-spec in
+  `docs/pending/` and stop for approval, and the per-item completion step says
+  to fold it and delete the file. Neither says to commit it. In practice it is
+  always committed — 102 pending files in this repo's history, 75 since
+  deleted, each added in one commit and removed in a later one, so the fold
+  removes a proposal from the branch and never from history. §4.54 is the
+  exception: its proposal was written and approved but never committed, so that
+  item has no proposal in history and a QA gate read the gap as a skipped
+  approval gate. Not fixed here, because the candidates (require the commit in
+  `CLAUDE.md`, or have a test assert a folded section has a proposal commit
+  behind it) are decisions about the workflow rather than defects in it.
 
 <!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
 

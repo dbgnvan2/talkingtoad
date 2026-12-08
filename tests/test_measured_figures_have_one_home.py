@@ -13,16 +13,18 @@ of them found a defect in its code: one copy carried a runtime figure from an
 earlier draft's budget into a claim about the production one, and several copies
 carried a test count that belonged to a superseded draft.
 
-No figure and no stale spelling is quoted anywhere in this file. It is itself
-governed by the check below, as every tracked `.py` and `.md` outside the
-declared exemptions is, so writing one into this docstring would make the check
-fail on its own documentation. Two mutation runs found exactly that: the first
-control went red until a superseded timing came out of the docstring, and a QA
-gate then found the retracted duplication figure still here in word form, where
-the scan could not see it. Hence the stricter rule now stated -- no figures
-here, not merely no stale ones. Where a stale value does have to be written
-down -- the declaration's `superseded:` list, a QA gate report -- the path is
-exempt and says why.
+No figure and no stale spelling is quoted anywhere in this file, and that is a
+rule held by hand, not by a test. Half of it is enforced: this file is tracked,
+and the repo-wide scan below reads every tracked `.py` and `.md` outside the
+declared exemptions, so a *superseded* spelling written into this docstring
+reddens the suite -- a mutation run found exactly that, the control going red
+until a stale timing came out of the text. The other half is not enforced at
+all: no declaration names this file as a copy region, so a figure's *current*
+spelling can sit here unmarked and unread, and two did until a QA gate found
+them. Hence the rule is stated as "no figures", which is checkable by reading,
+rather than "no stale figures", which was true and useless. Where a stale value
+does have to be written down -- the declaration's `superseded:` list, a QA gate
+report -- the path is exempt and says why.
 
 Why the check is built this way:
 
@@ -38,7 +40,7 @@ Why the check is built this way:
 * **The regions are bounded, and that is not a loophole.** The documents that
   describe an item in this repo are a known, small set: the spec section, the
   test file, the fix-log entry, the V4 explainer row. Scanning a 6,000-line
-  specification for a bare ``10 s`` would report the figure belonging to some
+  specification for a bare timing would report the figure belonging to some
   other item's timeout. So the marker checks run inside declared regions, and
   the one check that *does* run repo-wide is the superseded-value scan, whose
   strings are specific enough to mean only one thing.
@@ -75,13 +77,16 @@ _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 
-#: Which declarations must exist, and the floor for each one's size. Pinned
+#: Which declarations must exist, and the exact size of each. Pinned
 #: because coverage that can be deleted silently is not coverage: a QA gate
 #: deleted one of the two declaration files, and separately removed a copy
 #: region from the other, and the suite stayed green both times -- the only
 #: floor was a total across all files, which a second declaration had already
 #: lifted above the first's size. Registering an item is a deliberate edit
-#: here, and retiring one has to be deliberate too.
+#: here, and retiring one has to be deliberate too. The counts are exact, not
+#: floors: a floor drifts upward, and a gate showed what that costs -- adding
+#: two figures and then deleting a third left the suite green while §4.54 still
+#: published a red count measured before the deletion.
 _REGISTERED = {
     "4.53-image-head-budget.yml": {"figures": 11, "copies": 3},
     "4.54-measured-figures-one-home.yml": {"figures": 6, "copies": 1},
@@ -142,13 +147,23 @@ def _region(spec: dict, label: str) -> str:
 
 
 def _occurrences(text: str, spelling: str) -> list[int]:
-    """Offsets of a spelling in already-squashed text."""
+    """Offsets of a spelling in already-squashed text, case folded.
+
+    A copy at the start of a sentence is still a copy. A QA gate showed the
+    same hole as the line wrap: capitalising the first word of a stale phrase
+    walked past a scan looking for the lower-case form. Folding case narrows
+    what a spelling may be -- one of the §4.54 declaration's stale phrases had
+    to be lengthened, because folded it matched an unrelated P5.2 line in
+    `TODO.md`. That is the cost of folding, and the declaration records it
+    where the phrase is; `test_a_declared_spelling_is_specific_enough...` is
+    the rule it is paid against.
+    """
     pattern = re.escape(_squash(spelling))
     if spelling[:1].isalnum():
         pattern = r"\b" + pattern
     if spelling[-1:].isalnum():
         pattern = pattern + r"\b"
-    return [m.start() for m in re.finditer(pattern, text)]
+    return [m.start() for m in re.finditer(pattern, text, re.IGNORECASE)]
 
 
 def _governed_files(exempt: list[str]) -> list[Path]:
@@ -178,12 +193,11 @@ def test_the_declaration_parses():
         f"this file is vacuous without one"
     )
     figures = _figures()
-    floor = sum(v["figures"] for v in _REGISTERED.values())
-    assert len(figures) >= floor, (
-        f"parsed only {len(figures)} declared figures against a registered "
-        f"floor of {floor}. A drop means a declaration stopped parsing rather "
-        f"than a figure having been retired; retiring one means editing "
-        f"_REGISTERED."
+    expected = sum(v["figures"] for v in _REGISTERED.values())
+    assert len(figures) == expected, (
+        f"parsed {len(figures)} declared figures against a registered "
+        f"{expected}. A drop means a declaration stopped parsing rather than a "
+        f"figure having been retired; either way it is an edit to _REGISTERED."
     )
     for name, key, body in figures:
         for field in ("value", "spelling", "how", "measured"):
@@ -220,17 +234,18 @@ def test_every_declaration_is_registered_at_its_size():
         f"size, or -- if one was deliberately retired -- remove it there in "
         f"the same change."
     )
-    for name, floors in _REGISTERED.items():
+    for name, sizes in _REGISTERED.items():
         data = found[name]
         figures = len(data.get("figures") or {})
         copies = len(data.get("copies") or [])
-        assert figures >= floors["figures"], (
+        assert figures == sizes["figures"], (
             f"{name} declares {figures} figures, registered at "
-            f"{floors['figures']}"
+            f"{sizes['figures']}. Adding or retiring a figure is a deliberate "
+            f"edit to _REGISTERED, in the same change."
         )
-        assert copies >= floors["copies"], (
+        assert copies == sizes["copies"], (
             f"{name} declares {copies} copy regions, registered at "
-            f"{floors['copies']}. A region removed here is a document whose "
+            f"{sizes['copies']}. A region removed here is a document whose "
             f"copies stop being checked, with nothing to show it."
         )
 
@@ -249,10 +264,10 @@ def test_a_declared_figure_appears_in_its_canonical_section(name, key, body):
 
 
 def test_a_copy_outside_the_canonical_section_carries_its_key():
-    """Two figures may share a spelling -- §4.53 has two red counts that are
-    both "seven" -- so an occurrence is satisfied by a marker for ANY figure
-    spelled that way, not by all of them. Which one it is, is the marker's job
-    to say; that it is one of them is what this asserts."""
+    """Two figures may share a spelling -- §4.53 has two mutation red counts
+    that are spelled identically -- so an occurrence is satisfied by a marker
+    for ANY figure spelled that way, not by all of them. Which one it is, is
+    the marker's job to say; that it is one of them is what this asserts."""
     problems = []
     for path, data in _declarations():
         by_spelling: dict[str, list[str]] = {}
@@ -304,9 +319,9 @@ def test_no_governed_file_states_a_superseded_value(name, key, body):
     superseded = body["superseded"]
     data = next(d for p, d in _declarations() if p.name == name)
     hits = []
-    wanted = [(sup, _squash(sup)) for sup in superseded]
+    wanted = [(sup, _squash(sup).casefold()) for sup in superseded]
     for path in _governed_files(data.get("exempt") or []):
-        text = _squash(path.read_text(encoding="utf-8", errors="replace"))
+        text = _squash(path.read_text(encoding="utf-8", errors="replace")).casefold()
         for sup, needle in wanted:
             if needle in text:
                 hits.append(f"{path.relative_to(ROOT)}: {sup!r}")
