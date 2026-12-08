@@ -5,21 +5,24 @@ Data: docs/measurements/*.yml
 
 A figure that was *measured* -- a timing, a mutation's red count, the size of a
 dependency set -- used to be written out in prose in every document that
-described the change it belonged to. For item §4.53 that was nine figures in 33
-copies across five surfaces, and nothing read any of them, so a copy that
-disagreed with its siblings was found only by a human reading all five side by
-side. Three QA gates in a row rejected that batch on exactly that, and none of
-them found a defect in its code: one copy carried a runtime figure from an
-earlier draft's budget into a claim about the production one, and four copies
+described the change it belonged to. The size of that duplication for item
+§4.53 is measured in `docs/measurements/4.54-measured-figures-one-home.yml` and
+stated in §4.54; it is not restated here, and neither is any figure this file
+governs. Three QA gates in a row rejected that batch over those copies, and none
+of them found a defect in its code: one copy carried a runtime figure from an
+earlier draft's budget into a claim about the production one, and several copies
 carried a test count that belonged to a superseded draft.
 
-Those stale spellings are deliberately not quoted anywhere in this file. It is
-itself governed by the check below, as every tracked `.py` and `.md` outside the
+No figure and no stale spelling is quoted anywhere in this file. It is itself
+governed by the check below, as every tracked `.py` and `.md` outside the
 declared exemptions is, so writing one into this docstring would make the check
-fail on its own documentation. A mutation run found exactly that: the unmutated
-control went red until the quotes came out. Where a stale value does have to be
-written down -- the declaration's `superseded:` list, a QA gate report -- the
-path is exempt and says why.
+fail on its own documentation. Two mutation runs found exactly that: the first
+control went red until a superseded timing came out of the docstring, and a QA
+gate then found the retracted duplication figure still here in word form, where
+the scan could not see it. Hence the stricter rule now stated -- no figures
+here, not merely no stale ones. Where a stale value does have to be written
+down -- the declaration's `superseded:` list, a QA gate report -- the path is
+exempt and says why.
 
 Why the check is built this way:
 
@@ -72,6 +75,18 @@ _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 
+#: Which declarations must exist, and the floor for each one's size. Pinned
+#: because coverage that can be deleted silently is not coverage: a QA gate
+#: deleted one of the two declaration files, and separately removed a copy
+#: region from the other, and the suite stayed green both times -- the only
+#: floor was a total across all files, which a second declaration had already
+#: lifted above the first's size. Registering an item is a deliberate edit
+#: here, and retiring one has to be deliberate too.
+_REGISTERED = {
+    "4.53-image-head-budget.yml": {"figures": 11, "copies": 3},
+    "4.54-measured-figures-one-home.yml": {"figures": 6, "copies": 1},
+}
+
 
 def _declarations() -> list[tuple[Path, dict]]:
     out = []
@@ -89,11 +104,29 @@ def _figures() -> list[tuple[str, str, dict]]:
     ]
 
 
+def _squash(text: str) -> str:
+    """Whitespace collapsed to single spaces.
+
+    Every scan in this file runs over squashed text. Markdown and Python both
+    wrap prose at roughly 80 characters, so a phrase in a document is as likely
+    to be broken by a newline as not, and a literal substring match over raw
+    text misses it. A QA gate demonstrated the hole: inserting a superseded
+    value into a governed file with a newline in the middle of it left the
+    suite green. Markers survive the collapse, so windows and offsets are
+    computed in squashed text throughout.
+    """
+    return re.sub(r"\s+", " ", text)
+
+
 def _region(spec: dict, label: str) -> str:
-    """The text a region covers, with both anchors required to resolve."""
+    """The region's text, squashed, with both anchors required to resolve.
+
+    The anchors are matched in the raw text, which is where they were written;
+    only the returned region is squashed.
+    """
     text = (ROOT / spec["path"]).read_text(encoding="utf-8")
     if "start" not in spec:
-        return text
+        return _squash(text)
     i = text.find(spec["start"])
     assert i >= 0, (
         f"{label}: the start anchor is not in {spec['path']}:\n  {spec['start']!r}\n"
@@ -105,11 +138,12 @@ def _region(spec: dict, label: str) -> str:
         f"{label}: the end anchor is not in {spec['path']} after the start:\n"
         f"  {spec['end']!r}"
     )
-    return text[i:j]
+    return _squash(text[i:j])
 
 
 def _occurrences(text: str, spelling: str) -> list[int]:
-    pattern = re.escape(spelling)
+    """Offsets of a spelling in already-squashed text."""
+    pattern = re.escape(_squash(spelling))
     if spelling[:1].isalnum():
         pattern = r"\b" + pattern
     if spelling[-1:].isalnum():
@@ -144,10 +178,12 @@ def test_the_declaration_parses():
         f"this file is vacuous without one"
     )
     figures = _figures()
-    assert len(figures) >= 10, (
-        f"parsed only {len(figures)} declared figures. The floor is the §4.53 "
-        f"set this file was written against -- if it drops, a declaration has "
-        f"stopped parsing rather than a figure having been retired."
+    floor = sum(v["figures"] for v in _REGISTERED.values())
+    assert len(figures) >= floor, (
+        f"parsed only {len(figures)} declared figures against a registered "
+        f"floor of {floor}. A drop means a declaration stopped parsing rather "
+        f"than a figure having been retired; retiring one means editing "
+        f"_REGISTERED."
     )
     for name, key, body in figures:
         for field in ("value", "spelling", "how", "measured"):
@@ -171,6 +207,32 @@ def test_a_declared_spelling_is_specific_enough_to_mean_one_thing():
                 f"{name}: {key}'s superseded spelling {sup!r} is short enough to "
                 f"match something unrelated in a repo-wide scan"
             )
+
+
+def test_every_declaration_is_registered_at_its_size():
+    """A declaration file, or a copy region inside one, must not be removable
+    without a test going red. Deleting either is how a reader of a green run
+    gets told that figures are governed when they are not."""
+    found = {path.name: data for path, data in _declarations()}
+    assert set(found) == set(_REGISTERED), (
+        f"the declarations on disk are {sorted(found)} but _REGISTERED holds "
+        f"{sorted(_REGISTERED)}. Add a new declaration to _REGISTERED with its "
+        f"size, or -- if one was deliberately retired -- remove it there in "
+        f"the same change."
+    )
+    for name, floors in _REGISTERED.items():
+        data = found[name]
+        figures = len(data.get("figures") or {})
+        copies = len(data.get("copies") or [])
+        assert figures >= floors["figures"], (
+            f"{name} declares {figures} figures, registered at "
+            f"{floors['figures']}"
+        )
+        assert copies >= floors["copies"], (
+            f"{name} declares {copies} copy regions, registered at "
+            f"{floors['copies']}. A region removed here is a document whose "
+            f"copies stop being checked, with nothing to show it."
+        )
 
 
 @pytest.mark.parametrize("name,key,body", _figures(),
@@ -202,12 +264,11 @@ def test_a_copy_outside_the_canonical_section_carries_its_key():
                 for at in _occurrences(text, spelling):
                     window = text[max(0, at - _WINDOW): at + _WINDOW]
                     if not any(f"M:{k}" in window for k in keys):
-                        line = text.count("\n", 0, at) + 1
+                        quote = text[max(0, at - 40): at + 40]
                         problems.append(
-                            f"{copy['path']} (line {line} of the region): "
-                            f"{spelling!r} with none of "
+                            f"{copy['path']}: {spelling!r} with none of "
                             f"{', '.join('M:' + k for k in keys)} within "
-                            f"{_WINDOW} characters"
+                            f"{_WINDOW} characters -- ...{quote}..."
                         )
     assert not problems, (
         "a measured figure is restated outside its canonical section without "
@@ -243,10 +304,11 @@ def test_no_governed_file_states_a_superseded_value(name, key, body):
     superseded = body["superseded"]
     data = next(d for p, d in _declarations() if p.name == name)
     hits = []
+    wanted = [(sup, _squash(sup)) for sup in superseded]
     for path in _governed_files(data.get("exempt") or []):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for sup in superseded:
-            if sup in text:
+        text = _squash(path.read_text(encoding="utf-8", errors="replace"))
+        for sup, needle in wanted:
+            if needle in text:
                 hits.append(f"{path.relative_to(ROOT)}: {sup!r}")
     assert not hits, (
         f"{key} was re-measured to {body['value']} {body.get('unit', '')}, and "

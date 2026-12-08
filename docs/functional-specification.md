@@ -5335,13 +5335,27 @@ the fixture simplified to one value.
 **Scope: documentation mechanism and its test.** No crawl behaviour, issue code
 or production threshold changes.
 
+**Provenance.** Proposed in `docs/pending/2026-12-08_measured-figures-one-home.md`
+(option A, one home per figure, with the marker-plus-parity-test mechanism as the
+narrow escape hatch), approved 2026-12-08, folded here, and the pending file
+deleted — step 1 of the per-item completion workflow in `CLAUDE.md`. Recorded
+because the gate on this commit read the empty `docs/pending/` and the first
+appearance of this section in one commit as a skipped approval gate, which is
+the only conclusion those two artefacts support: the workflow's own completion
+step destroys the evidence that a proposal was written and approved. Noted as an
+adjacent finding in `TODO.md` rather than fixed here, because changing the
+workflow is not this item's scope.
+
 **The defect.** A figure that was *measured* — a timing, a mutation's red count,
 the size of a dependency set — was written out in prose in every document that
 described the change it belonged to. Counted for §4.53 at commit `7b5568c`
 across the four surfaces that describe it — its section here, its test file, its
-`LEARNINGS.md` entry and its `PLAN-V4.0.md` row — 11 figures were restated
-outside their canonical section, stated 33 times between them in 55 occurrences,
-and 3 of the 11 appeared on all four surfaces at once. Nothing read any of them,
+`LEARNINGS.md` entry and its `PLAN-V4.0.md` row — every one of 11 figures was
+restated outside the section that owns it. Across all four surfaces, the
+canonical one included, they were stated 33 times in 55 occurrences, and
+3 of the 11 appeared on all four surfaces at once. (The two counts differ
+because a document may state the same figure more than once; the gap is the part
+a surface count hides.) Nothing read any of them,
 so a copy that disagreed with its siblings was found only by a human reading all
 four side by side. The method is in
 `docs/measurements/4.54-measured-figures-one-home.yml`, which also records that
@@ -5356,7 +5370,7 @@ them finding a defect in its code:
 |---|---|---|
 | 2 | a runtime figure from an earlier draft's budget published as the figure for the production one | 3 |
 | 2 | "four bounds on the number" where one of the four was a fixture-wiring pin | 4 |
-| 3 | a dependency-set count that belonged to a superseded draft | 4 |
+| 3 | a dependency-set count that belonged to a superseded draft | 5 |
 
 The values were corrected each time. The reason four documents could disagree
 was not.
@@ -5408,8 +5422,11 @@ the values. Correcting any of those would falsify the record. A pushed commit
 message is in the same class and cannot be edited at all, so a figure in one is
 a snapshot, not a current claim.
 
-**Mutations.** Each on a copy outside the repo, each caught by the guard written
-for it:
+**Mutations.** Each on a copy of the tree that keeps `.git`, each caught by the
+guard written for it. The copy must keep it: the repo-wide scan reads
+`git ls-files`, so in a `git archive` copy five of this file's own tests fail at
+the control with "not a git repository" — a loud failure rather than a silent
+pass, but not a usable control.
 
 | Mutation | Fails |
 |---|---|
@@ -5419,21 +5436,48 @@ for it:
 | a figure stated nowhere in its canonical section | `test_a_declared_figure_appears_in_its_canonical_section` |
 | a region anchor broken | 13 of this file's tests, the anchor assertion first |
 | the declaration emptied | `test_the_declaration_parses` |
+| a superseded value wrapped across a line | `test_no_governed_file_states_a_superseded_value` |
+| a declaration file deleted | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
+| a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` |
+| the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` |
+
+The last four are the gate's, not mine. It rejected the first version of this
+item for three demonstrated vacuities: the repo-wide scan was a literal match
+over raw text, so an ordinary Markdown line wrap evaded it; deleting a
+declaration file or a copy region left the suite green, because the only floor
+was a total across all files that a second declaration had already lifted; and
+the check's own test file and one declaration header still carried the figure
+this section retracts, in a word form the scan was not looking for. Every scan
+now runs over whitespace-collapsed text, `_REGISTERED` pins each declaration
+with its size, and the word forms are registered as superseded.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so quoting a superseded value in that file's own docstring
 reddened the unmutated probe. The quotes came out and the docstring says why.
 
 **What this does not cover,** stated so a green run is not read for more than it
-says: a false *description*. Gate 2's second finding was a sentence that
-described a wiring pin as a bound on a number. Nothing here reads prose for
-meaning, and a declaration cannot make a sentence true.
+says. Three things, each of which a green run says nothing about.
+
+A false *description*: gate 2's second finding was a sentence that described a
+wiring pin as a bound on a number. Nothing here reads prose for meaning, and a
+declaration cannot make a sentence true.
+
+A copy in a file no declaration names as a copy region: the marker checks run
+inside declared regions only, so a figure restated in some fourth document is
+unchecked unless the value it states is one a declaration has registered as
+superseded, which the repo-wide scan does catch. `_REGISTERED` keeps a region
+from being *removed* silently; it cannot know about a document nobody declared.
+
+Whether a figure is *true*: wall-clock figures and mutation red counts are
+declared, not re-measured. The check guards agreement between copies and
+agreement between a declaration and the code it names. A wrong measurement,
+consistently copied, passes.
 
 **Scope held deliberately narrow.** §4.53 is retrofitted as the worked example.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (28 tests). Two of its checks are parametrized — one case per declared figure, one per superseded value — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (32 tests). Three of its checks are parametrized — one case per declared figure, one per superseded value, one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

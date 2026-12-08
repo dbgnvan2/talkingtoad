@@ -43,10 +43,25 @@ exempt:
 # its current spelling or any of its superseded spellings, with word boundaries
 # where the spelling starts or ends alphanumeric.
 figures:
+  one-home/surfaces:
+    value: 4
+    spelling: "four surfaces"
+    how: >-
+      the documents that describe an item in this repo: its spec section, its
+      test file, its LEARNINGS.md entry, its PLAN-V4.0.md row. Declared because
+      the first draft of §4.54 and both declaration headers said five, counting
+      the exempt docs/pending/ proposal that the completion workflow deletes.
+    # "five documents" was tried here and dropped: it matches an unrelated
+    # sentence in docs/review/OLD/, which is exactly the over-broad spelling
+    # the specificity rule below is meant to keep out of this list.
+    superseded: ["five surfaces", "all five side by side"]
+    measured: 2026-12-08
+
   one-home/duplicated-figures:
     value: 11
     spelling: "11 figures"
     how: "the method above; every one of the eleven appeared on at least two of the four surfaces"
+    superseded: ["nine figures", "9 figures in 33 copies"]
     measured: 2026-12-08
 
   one-home/figure-surface-pairs:
@@ -62,7 +77,10 @@ figures:
     how: >-
       the method above; slowest-pass-ms, dependent-tests and runtime-before-s
       appeared on all four surfaces
-    superseded: ["7 of the 9 appearing in four or five places"]
+    superseded:
+      - "7 of the 9 appearing in four or five places"
+      - "four or five places"
+      - "seven of the nine"
     measured: 2026-12-08
 
   one-home/raw-occurrences:

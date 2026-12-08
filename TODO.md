@@ -358,7 +358,7 @@ Real, worth doing, and nothing breaks tomorrow if they wait.
     provider of PyYAML in the tree is extras-gated — it arrived only through
     `uvicorn[standard]`. Now declared, for the reason the file already gives for pydantic.
 
-## Adjacent — found while fixing, deliberately not swept in (47)
+## Adjacent — found while fixing, deliberately not swept in (48)
 
 *Swept in since: the panel's unmeasured-robots.txt false negative, which this
 section carried twice — as item 11, raised by gate 22 as note N2, and again as
@@ -575,6 +575,22 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   `48bb563`'s commit message and the gate-13 report both say ten.
 
 
+<!-- Adjacent, found while fixing item §4.54 (2026-12-08) -->
+
+- [ ] **The completion workflow deletes the evidence that a proposal was ever
+  approved.** `CLAUDE.md`'s per-item completion step 1 folds
+  `docs/pending/<feature>.md` into the functional specification and deletes the
+  pending file. The pending file is never committed, so after a completed item
+  the repo holds the spec section and nothing else: no record that a proposal
+  was written, when it was approved, or what it said before the fold. Two
+  consecutive QA gates have now raised "no micro-spec" as a blocking finding on
+  batches that had one — the §4.53 batch under the 2026-11-30 waiver, and §4.54
+  with a user-approved proposal — because the absent file and the single commit
+  are all an external reviewer can see. Not fixed here: the candidates (commit
+  the pending file in the fold commit and delete it in a later one, or keep an
+  approvals ledger) each change the workflow `CLAUDE.md` defines, which is a
+  decision about the process rather than a defect in it.
+
 <!-- Adjacent, found while fixing Phase 9 gate 5 (2026-11-30) -->
 
 - [ ] **The functional specification's older published integers are still unchecked.**
@@ -583,7 +599,7 @@ fixed, because a cleanup diff inside a correctness fix hides the fix.
   `tests/test_measured_figures_have_one_home.py` (§4.54, 2026-12-08) covers
   wall-clock timings, mutation red counts, and quoted code constants — but only
   for the items that have a `docs/measurements/*.yml` declaration, which today
-  is §4.53 alone. Every earlier section's "N cases", "N red", and line-range
+  means §4.53 and §4.54. Every earlier section's "N cases", "N red", and line-range
   figures remain unread by any test, and three test counts were already wrong
   when the first check was run, so the base rate for this class is not low. The
   remaining scope is deliberately pull-based: an older section comes under the
