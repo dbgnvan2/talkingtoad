@@ -3198,7 +3198,8 @@ one. The dimension pass sixty lines below already did this correctly, and its
 own comment named this anti-pattern as removed *there* — one rule with two
 implementations and only one of them fixed (P13). The pass now matches it:
 bounded concurrency (`TT_IMAGE_HEAD_CONCURRENCY`, 10), a wall-clock budget
-(`TT_IMAGE_HEAD_BUDGET_S`, 10 s — previously a bare `10.0` inline, P4),
+(`TT_IMAGE_HEAD_BUDGET_S`, 10 s <!-- M:image-head/production-default-s --> —
+previously a bare `10.0` inline, P4),
 everything that finished KEPT, and the shortfall counted and logged
 (`attempted`, `answered`, `sized`, `timed_out`, `errored`) rather than inferred
 from an empty cache.
@@ -5368,9 +5369,11 @@ a surface count hides.) Nothing read any of them,
 so a copy that disagreed with its siblings was found only by a human reading all
 four side by side. The method is in
 `docs/measurements/4.54-measured-figures-one-home.yml`, which also records that
-the first draft of this paragraph published three of those four numbers wrongly:
-it was written from memory of the counting rather than from a re-run of it, which
-is the same failure one paragraph up, committed by the section describing it.
+the first draft of this paragraph had the figure count, the of-which count and
+the surface count all wrong, published no occurrence count at all, and got only
+the 33 right. It was written from memory of the counting rather than from a
+re-run of it, which is the same failure one paragraph up, committed by the
+section describing it.
 
 That is what happened. Three QA gates in a row rejected the §4.53 batch, none of
 them finding a defect in its code:
@@ -5441,7 +5444,7 @@ whenever a declaration gains or loses one, and the first version of this
 paragraph had already carried a count across the change that invalidated it —
 the same defect as §4.53's, committed inside the section fixing it.
 
-| Mutation | Fails |
+| Mutation | Guard that catches it on its own |
 |---|---|
 | a superseded value reinstated in a governed file | `test_no_governed_file_states_a_superseded_value` |
 | a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` |
@@ -5456,14 +5459,32 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` |
 | a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case |
 | a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
+| the key removed from the `docs/thresholds.md` row | `test_a_copy_outside_the_canonical_section_carries_its_key` |
+| the key removed from the §4.37 copy | `test_a_copy_outside_the_canonical_section_carries_its_key` |
+| a figure quoted in the check's own file | `test_a_copy_outside_the_canonical_section_carries_its_key` |
+| a declaration registered at zero figures | `test_every_declaration_is_registered_at_its_size` |
+
+The last four came out of gate 3, and the first three of them are the ones that
+matter most: before it, the two live copies of the production budget and the
+check's own file were outside every declared region, so none of those three
+mutations was detectable at all. They are now.
+
+The column names the guard written for each mutation, not the whole red set:
+cases parametrized over a declaration redden or disappear with it, so several of
+these mutations fail more than the named test. The red counts are deliberately
+not published for the reason given above — they move with every declaration
+edit.
 
 The last seven are the gate's, not mine, and two gates were needed. The first
 rejected this item for three demonstrated vacuities: the repo-wide scan was a
 literal match over raw text, so an ordinary Markdown line wrap evaded it;
 deleting a declaration file or a copy region left the suite green, because the
 only floor was a total across all files that a second declaration had already
-lifted; and the check's own test file and one declaration header still carried
-the figure this section retracts, in a word form the scan was not looking for.
+lifted; and the check's own test file and §4.53's declaration header still
+carried the figure this section retracts, in a word form the scan was not
+looking for. §4.53's header is the only one that restated it as fact; §4.54's
+quotes the rejected draft's figures as the record of what was retracted, which
+is what `docs/measurements/` being exempt is for.
 The second rejected the repair: the scan was still case-sensitive, so
 capitalising a stale phrase's first word walked past it; `_REGISTERED` pinned
 floors rather than sizes, so a figure could still be added unregistered or
@@ -5473,7 +5494,14 @@ over whitespace-collapsed, case-folded text — the region anchors excepted, and
 they fail loudly rather than silently — and `_REGISTERED` holds exact sizes.
 
 Both gates' findings were in the mechanism and its prose, not in the figures:
-each gate re-measured every declared value independently and every one held.
+each gate independently re-measured the duplication counts, the code constants
+and the mutation red counts, and every one of those held. No gate re-measured a
+wall-clock timing, and none was asked to: that is the class this section says
+below is declared rather than re-measured, and a reader pricing a green run
+should price it that way. The first version of this sentence claimed all three
+gates had re-measured everything, which gate 3 refuted from gate 1's own
+report — the fourth figure in this section to be published without a
+measurement behind it, and the reason the paragraph above is phrased as it is.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so quoting a superseded value in that file's own docstring
@@ -5491,11 +5519,22 @@ inside declared regions only, so a figure restated in some fourth document is
 unchecked unless the value it states is one a declaration has registered as
 superseded, which the repo-wide scan does catch. `_REGISTERED` keeps a region
 from being *removed* silently; it cannot know about a document nobody declared.
-`tests/test_measured_figures_have_one_home.py` is itself such a file — tracked,
-so the superseded scan reads it, but named by no declaration, so a figure's
-current spelling can sit in its docstring unmarked. Two did, and a QA gate found
-them, not the suite. Its docstring now states the rule it keeps by hand: no
-figures quoted in that file at all.
+Two such copies were live when this item was first written, and the rule in
+`CLAUDE.md` claimed they could not be: the production image-HEAD budget is
+stated in `docs/thresholds.md`'s row for it and again in §4.37, both outside
+every declared region, with the suite green. A QA gate produced them as a
+counterexample to the rule the batch was shipping. Both are now declared copy
+regions and carry the key, the rule says what the test actually reads, and
+`docs/thresholds.md` keeps ownership of the threshold itself — the marker ties
+its row to the declaration that is compared against the code, it does not move
+the number's home.
+
+`tests/test_measured_figures_have_one_home.py` was the third such file: tracked,
+so the superseded scan read it, but named by no declaration, so a figure's
+current spelling could sit in its docstring unmarked. Two did, and a gate found
+them twice, not the suite. Documenting that was the first answer; declaring the
+file a copy region of both declarations is the fix, and it is what is in place.
+It quotes no figure today, and that is now a test rather than a resolution.
 
 Whether a figure is *true*: wall-clock figures and mutation red counts are
 declared, not re-measured. The check guards agreement between copies and

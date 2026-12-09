@@ -27,6 +27,10 @@ copies:
   - path: PLAN-V4.0.md
     start: "A measured figure given one home"
     end: "✅ (§4.54"
+  # Same reason as the entry in 4.53-image-head-budget.yml: the file that
+  # implements the check is the one most likely to restate a figure while
+  # describing it, and twice did.
+  - path: tests/test_measured_figures_have_one_home.py
 
 exempt:
   - docs/cycles/          # external QA gate reports, quoted verbatim
@@ -36,8 +40,11 @@ exempt:
 
 # The duplication measurement. Method, re-runnable as stated: take the eleven
 # figures declared in 4.53-image-head-budget.yml; take the four surfaces that
-# describe §4.53 at commit 7b5568c (its spec section, bounded as that file's
-# `canonical` region; tests/test_image_head_pass_keeps_its_partials.py whole;
+# describe §4.53 at commit 7b5568c (its spec section -- bounded by its own
+# heading and `## 5. Fix capabilities`, NOT by this item's `canonical.end`
+# anchor, which names a §4.54 heading that did not exist at 7b5568c and makes
+# the region unresolvable there; a QA gate ran the method verbatim and hit
+# exactly that; tests/test_image_head_pass_keeps_its_partials.py whole;
 # its LEARNINGS.md entry and its PLAN-V4.0.md row, bounded as that file's
 # `copies` regions); count, for each figure, the surfaces whose text contains
 # its current spelling or any of its superseded spellings, with word boundaries
@@ -49,14 +56,22 @@ figures:
     how: >-
       the documents that describe an item in this repo: its spec section, its
       test file, its LEARNINGS.md entry, its PLAN-V4.0.md row. Declared because
-      the first draft of §4.54 and both declaration headers said five, counting
+      the first draft of §4.54 and 4.53's declaration header said five, counting
       the exempt docs/pending/ proposal that the completion workflow deletes.
+      This file's header says five only inside a quotation of that retracted
+      draft, which is what the docs/measurements/ exemption is for.
     # Two spellings were tried here and narrowed or dropped. "five documents"
     # matches an unrelated sentence in docs/review/OLD/. Bare "five surfaces"
     # matches TODO.md's P5.2 line "Five surfaces, not two" once the scan folds
     # case, which it must. Both are the over-broad spelling the specificity
     # rule is meant to keep out of this list, and narrowing is the price of
     # case folding.
+    #
+    # The gap this leaves, stated rather than papered over: a bare "five
+    # surfaces" with no "across" in front of it would now pass the scan. It was
+    # never a published spelling -- the two that were are the ones listed -- so
+    # this is a hypothetical escape, not a live one, and the alternative was to
+    # reword an unrelated completed TODO item to free the phrase up.
     superseded: ["across five surfaces", "all five side by side"]
     measured: 2026-12-08
 

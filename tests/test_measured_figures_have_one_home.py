@@ -15,7 +15,8 @@ carried a test count that belonged to a superseded draft.
 
 No figure and no stale spelling is quoted anywhere in this file, and that is a
 rule held by hand, not by a test. Half of it is enforced: this file is tracked,
-and the repo-wide scan below reads every tracked `.py` and `.md` outside the
+and the repo-wide scan below reads every tracked `.md`, `.py`, `.yml` and
+`.yaml` outside the
 declared exemptions, so a *superseded* spelling written into this docstring
 reddens the suite -- a mutation run found exactly that, the control going red
 until a stale timing came out of the text. The other half is not enforced at
@@ -88,8 +89,8 @@ _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 #: two figures and then deleting a third left the suite green while §4.54 still
 #: published a red count measured before the deletion.
 _REGISTERED = {
-    "4.53-image-head-budget.yml": {"figures": 11, "copies": 3},
-    "4.54-measured-figures-one-home.yml": {"figures": 6, "copies": 1},
+    "4.53-image-head-budget.yml": {"figures": 11, "copies": 6},
+    "4.54-measured-figures-one-home.yml": {"figures": 6, "copies": 2},
 }
 
 
@@ -211,8 +212,18 @@ def test_the_declaration_parses():
             _region(copy, f"{path.name} copy {copy['path']}")
 
 
-def test_a_declared_spelling_is_specific_enough_to_mean_one_thing():
-    """A one-character spelling would make the repo-wide scans nonsense."""
+def test_a_declared_spelling_is_long_enough_to_be_worth_scanning_for():
+    """A length floor, which is NOT a breadth test, and the name says so after
+    a gate pointed out that the old one promised more than it delivers.
+
+    A one-character spelling would make the repo-wide scans nonsense, so the
+    floor is worth having. What it cannot do is tell a specific phrase from a
+    common one: a six-character spelling passes here and may still match
+    unrelated prose in dozens of files. Breadth is caught the other way round
+    -- by the scan going red on a file nobody meant, loudly, the first time the
+    spelling is declared. Two spellings in `4.54-...yml` were dropped or
+    lengthened exactly that way, and the comment beside them records it.
+    """
     for name, key, body in _figures():
         spelling = str(body["spelling"])
         assert len(spelling) >= 2, f"{name}: {key}'s spelling is too short"
@@ -238,6 +249,11 @@ def test_every_declaration_is_registered_at_its_size():
         data = found[name]
         figures = len(data.get("figures") or {})
         copies = len(data.get("copies") or [])
+        assert sizes["figures"] >= 1, (
+            f"{name} is registered at zero figures, which every check over it "
+            f"would then satisfy vacuously. A declaration with no figures "
+            f"should be deleted, not registered."
+        )
         assert figures == sizes["figures"], (
             f"{name} declares {figures} figures, registered at "
             f"{sizes['figures']}. Adding or retiring a figure is a deliberate "

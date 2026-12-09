@@ -37,6 +37,26 @@ copies:
     start: "The image-HEAD tests stopped racing their own budget"
     end: "\u2705 (\u00a74.53"
 
+  # Not documents that describe the item: documents that state one of its
+  # figures as a live value. A QA gate found both of these unkeyed while the
+  # rule in CLAUDE.md claimed every copy carried its key, so the rule was
+  # narrowed to what the check reads AND these two were brought inside it.
+  # docs/thresholds.md owns the production threshold by the repo's own rule;
+  # the marker ties its row to the declaration that is compared against the
+  # code, it does not move ownership here.
+  - path: docs/thresholds.md
+    start: "| Image HEAD metadata pass \u2014 overall time budget"
+    end: "| Image HEAD metadata pass \u2014 concurrent requests"
+  - path: docs/functional-specification.md
+    start: "bounded concurrency (`TT_IMAGE_HEAD_CONCURRENCY`, 10), a wall-clock budget"
+    end: "from an empty cache."
+
+  # The check's own file. It quotes no figure today, and this is what keeps it
+  # that way: without a region here, its docstring was free to restate one, and
+  # twice did. Documenting that gap was the previous answer; a gate said
+  # declaring it was the fix, and it is.
+  - path: tests/test_measured_figures_have_one_home.py
+
 # Paths whose copies are deliberately NOT governed. Each is a record of what
 # someone said at a point in time, and correcting it would falsify the record.
 exempt:

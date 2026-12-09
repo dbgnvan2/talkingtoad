@@ -286,10 +286,15 @@ as an instruction nobody could follow.)
 - **CI guards:** endpoint-coverage test, issue-codes.md generator-sync test, dead-code allowlist. Do not bypass; fix the underlying drift.
 - **Measured figures — one home:** a figure produced by a measurement (a wall-clock timing, a
   mutation red count, the value of a code constant a document quotes) is declared once in
-  `docs/measurements/<item>-<slug>.yml`, stated once in its canonical section of
-  `docs/functional-specification.md`, and anywhere else carries its key as `M:<key>` next to the
-  value. `tests/test_measured_figures_have_one_home.py` enforces this and fails on any governed
-  file that still states a superseded value. Published test counts are exempt —
+  `docs/measurements/<item>-<slug>.yml` and stated once in its canonical section of
+  `docs/functional-specification.md`. Every other place that states it must be listed as a
+  `copies:` region in the declaration and carry the key `M:<key>` next to the value.
+  `tests/test_measured_figures_have_one_home.py` enforces the marker **inside those declared
+  regions only**; repo-wide it enforces only that no governed file states a *superseded* value.
+  So a copy in a document no declaration lists is unchecked — adding the region is part of
+  adding the copy, not an optional extra. Where a figure is also a production threshold,
+  `docs/thresholds.md` still owns the number; the declaration mirrors it and is what gets
+  compared against the code. Published test counts are exempt —
   `tests/test_spec_test_counts_are_real.py` already re-collects those live, and two owners for
   one number is the defect this rule prevents. See `docs/functional-specification.md` §4.54.
 - **CI runs the pinned set on two interpreters** (`.github/workflows/tests.yml`): **3.11**, the `Dockerfile` pin — what ships — and **3.14**, what development runs. Both must pass. It installs `requirements.txt` and nothing else, so a dependency the code needs but does not declare fails there.
