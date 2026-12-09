@@ -5470,7 +5470,7 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` | gate 1 |
 | the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` | gate 1 |
 | a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` | gate 2 |
-| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case | gate 2 |
+| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case | gate 3 |
 | a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` | gate 2 |
 | the key removed from the `docs/thresholds.md` row | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
 | the key removed from the §4.37 copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
@@ -5489,44 +5489,36 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a copy's number word prefixed, so the declared word is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 | the same prefix written with any dash character, doubled, or non-breaking | `test_a_marker_sits_beside_the_value_it_names` | gates 7, 8 |
 
-The right-hand column records which round prompted each mutation, and is the
-only place in this section that names a round: the tally this paragraph used to carry disagreed
-with the column in three of its four numbers, which is the item's own subject
-turned on the item. What the column shows is that successive review rounds each
-found the check narrower than this section claimed, and that the rows marked to
-them are what closed the gap — the latest of them by widening a row rather than
-adding one. The middle column names the guard written for each
-mutation, not the whole red set — cases parametrized over a declaration redden
-with it, so several of these fail more than the named test, and those counts are
-not published because they move with every declaration edit.
+The right-hand column records which round of review prompted each mutation. The
+middle column names the guard written for it, not the whole red set — cases
+parametrized over a declaration redden with it, so several of these fail more
+than the named test, and those counts are not published because they move with
+every declaration edit.
 
-The reports in `docs/cycles/` are the account of the review rounds, and are
-where they are counted if anyone needs to; what belongs here is the pattern. The findings came in two kinds, and both
-were real. Holes in the mechanism, each closed by changing the code: a literal
-scan a line wrap evaded, a registry of floors that let a deletion pass, a
-case-sensitive scan, a marker check that never read a value, then a window that
-read the wrong one, then a match with no left boundary, so a copy stating a
-multiple of its declared figure read as correct, then a duplicate-key guard
-blind to a duplicate inside one file, then that boundary closed for three dash
-characters where Unicode has a category of them. A dash is read as joining two
-words only when it is written closed, as a compound is; spaced, it is a clause
-dash, and the stricter rule reddened a correct copy. Nothing the crawler ships
-was involved in any of them. Most rows of the table carry a gate because most of these were
-found by one; a finding and the mutation answering it sometimes landed a round
-apart, which is why the column says prompted.
+The reports in `docs/cycles/` are the account of the review; what belongs here
+is the pattern, and the pattern is two kinds of finding.
 
-The sentences were the harder half. The rounds that re-measured the duplication
-counts and the code constants found them right — not every round re-measured
-them, and the claim that all of them had was itself one of the findings — but a
-published mutation red count
-did not hold — this section stated how many of its tests fail in a `.git`-less
-copy, and by the time it was read, two `superseded:` entries of my own had
-raised the real number. That is the whole failure in one line: a figure written
-from memory of a measurement, inside the section forbidding exactly that, four
-repeatedly. No red count is published here now. A wall-clock timing was
-re-measured once, by the gate that found a runtime figure here belonged to an
-earlier draft's budget; otherwise the timings are declared rather than
-re-measured, and a reader pricing a green run should price them that way.
+Holes in the mechanism, each closed by changing the code: a literal scan a line
+wrap evaded, a registry of floors that let a deletion pass, a case-sensitive
+scan, a marker check that never read a value, then a window that read the wrong
+one, then a match with no left boundary, so a copy stating a multiple of its
+declared figure read as correct, then a duplicate-key guard blind to a duplicate
+inside one file, then that boundary closed for three dash characters where
+Unicode has a category of them, then a range accepted as the point value at the
+top of it, then a widening of the separator set that no test held in place, and
+a check over that set parametrized from the set itself, so removing a character
+removed its own case. Nothing the crawler ships was involved in any of them.
+
+False sentences about the mechanism, which outnumbered the code holes and
+outlasted them. Figures written from memory of a measurement rather than a
+re-run of it. Counts of the review itself, which go stale by the next round and
+were copied into four files before anyone noticed. Claims of completeness —
+"no count is left anywhere" — asserted without running the search that would
+have settled them. Each correction was written the way the thing it corrected
+had been written, and the next round found it false; that is this item's own
+subject turned on the item, and it is the reason this section now states the
+rule, the mechanism and the table, and makes no claim about its own history
+that a reader cannot check from what is in front of them.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so a figure quoted in that file's own docstring reddens the
@@ -5579,7 +5571,7 @@ amount of agreement can catch.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (46 tests). Four of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant, and one per form a document may put between a value and its marker — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (70 tests). Four of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant, and one per form that may stand between a value and its marker — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

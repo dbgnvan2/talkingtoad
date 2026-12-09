@@ -127,9 +127,12 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     direction a closed clause dash (`reddens—three`) reads as a compound and
     reddens: that is the false red, it fails loudly, and a space clears it.
 
-    A dash before a *digit*-initial spelling is left alone throughout, because
-    that is how an interval is written and the interval's own figure is what its
-    marker keys.
+    A declared spelling that is itself an interval is matched whole, so the rule
+    needs no exception for digits: the dash inside `1.1-4.2 fs` falls within the
+    spelling, not before it. An earlier version did exempt digit-initial
+    spellings, and a gate showed what that bought -- a copy stating a range
+    passed as the declared point value at the top of it. (Invented figures, as
+    everywhere in this file: it is a declared copy region.)
 
     (The examples are invented for the same reason as the ones above: a real
     spelling written here would need a marker, this file being a declared copy
@@ -139,7 +142,7 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
         return True
     if prefix[-1].isalnum():
         return False
-    if spelling[:1].isalpha() and _is_dash(prefix[-1]):
+    if _is_dash(prefix[-1]):
         stem = prefix
         while stem and _is_dash(stem[-1]):
             stem = stem[:-1]
@@ -148,12 +151,14 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     return True
 
 
-# What may stand between a value and the marker that keys it: whitespace, and
-# the comment and markup syntax the three file types wrap a marker in -- `<!--`
-# in Markdown, `#` and this repo's `#:` block in Python, the brackets and
-# backticks either uses, and the line wrap that can put a marker on the line
-# after its value. Not digits, not letters, not sentence punctuation: a marker
-# that follows any of those follows a different value than the one it names.
+# The non-dash half of what may stand between a value and the marker that keys
+# it: whitespace, and the comment and markup syntax the three file types wrap a
+# marker in -- `<!--` in Markdown, `#` and this repo's `#:` block in Python, the
+# brackets and backticks either uses, and the line wrap that can put a marker on
+# the line after its value. Dashes are the other half and come from `_is_dash`.
+# `_strip_separators` is the whole of it and the only place it is defined; a
+# marker following a digit, a letter or sentence punctuation follows a different
+# value than the one it names.
 _SEPARATORS = " \t\n`*_|()[]{}<>!#:"
 
 
@@ -483,18 +488,16 @@ def test_a_marker_sits_beside_the_value_it_names():
     characters, and a gate showed what that buys: a wrong value beside the
     marker with a correct one in the same paragraph passed, and so did a marker
     moved to the far end of the paragraph. What separates a marker from its
-    value here is whitespace and the comment or markup syntax the marker itself
-    is written in -- `<!--` in Markdown, `[` or `#: [` in Python -- and
-    `_strip_separators` is exactly that set, dashes included.
+    value is whatever `_strip_separators` removes, and that function is where
+    the set is defined rather than described.
 
     The match needs a left boundary as well as a right one. A declared `5 s` is
     a suffix of `15 s`, and a declared `three` is a suffix of `twenty-three`,
     so without one a copy stating a figure ten times its declared size reads as
     correct. A gate found both forms in this check's first version. The
-    character before the spelling must not be alphanumeric, and where the
-    spelling begins with a letter it must not be a dash written closed against
-    the previous word, since that is how the number words ending in another
-    number word are written. `_bounded_left` owns that rule and states what it
+    character before the spelling must not be alphanumeric, and must not be a
+    dash written closed against an alphanumeric, since that is how both a
+    compound number word and a range around a point value are written. `_bounded_left` owns that rule and states what it
     does and does not read as closed. (The examples here are
     invented: this file is a declared copy region, so quoting a real figure to
     illustrate the bug reddens the suite -- which is how the first draft of this
@@ -587,20 +590,41 @@ def test_a_declared_code_figure_matches_the_code(name, key, body):
     )
 
 
+_SEPARATOR_PIN = " \t\n`*_|()[]{}<>!#:"
+_DASH_FORMS = ["-", "--", "—", "‑", "−", "–"]
+
+
+def test_the_separator_set_is_pinned():
+    """Dropping a character from `_SEPARATORS` has to redden something.
+
+    A gate dropped the tab, the backtick, the asterisk and the underscore one
+    at a time and got a green suite each time, because the only test over the
+    set was parametrized from the set itself. This pin is the fixed copy the
+    cases below are generated from, so a character removed from either fails
+    here and in its own case.
+    """
+    assert _SEPARATORS == _SEPARATOR_PIN
+
+
 @pytest.mark.parametrize(
     "gap",
-    ["", " ", "  ", "\n", " ", " <!-- ", " [", " #: [", " | ", " -- ", " — ", "‑"],
+    [""]
+    + [c for c in _SEPARATOR_PIN]
+    + ["<!-- ", " [", " #: [", "\n#: ["]
+    + [f" {d} " for d in _DASH_FORMS]
+    + _DASH_FORMS,
 )
 def test_nothing_between_a_value_and_its_marker_is_read_as_part_of_the_value(gap):
     """`_strip_separators` is pinned, dashes included.
 
-    The dash forms here are the point. Separator stripping reads dashes from
+    The dash cases are the point. Separator stripping reads dashes from
     `_is_dash` rather than from a list of its own, because the earlier version
     listed three dash characters while `_is_dash` read a Unicode category --
     one concept with two definitions, which is the defect this whole item
     exists to stop. That widening changed no live result, so when a gate
     reverted it nothing in the suite reddened: the two definitions could drift
-    apart again silently. This test is what reddens.
+    apart again silently. These cases are what reddens, and the minus sign is
+    among them because `_is_dash` names it separately from the category.
 
     The value is invented, as every figure in this file is, because the file is
     a declared copy region of both declarations.
@@ -608,12 +632,14 @@ def test_nothing_between_a_value_and_its_marker_is_read_as_part_of_the_value(gap
     assert _strip_separators("4.2 fs" + gap) == "4.2 fs"
 
 
-def test_a_dash_inside_a_value_is_not_stripped_off_it():
-    """The other direction: stripping stops at the first alphanumeric.
+def test_stripping_stops_at_the_first_character_outside_the_set():
+    """The other direction, and it is not "the first alphanumeric".
 
-    An interval is written with a dash in the middle of it, and the whole
-    interval is the declared spelling. If stripping ate into it, a marker would
-    be read against a truncated value.
+    A trailing full stop is not a separator, so it is not removed -- which is
+    deliberate: a marker that follows a sentence-ending period follows prose,
+    not a value. And a dash inside a declared interval falls within the
+    spelling, so stripping must not eat into it.
     """
     assert _strip_separators("4.2—9.9 fs") == "4.2—9.9 fs"
     assert _strip_separators("4.2—9.9 fs <!-- ") == "4.2—9.9 fs"
+    assert _strip_separators("4.2 fs.") == "4.2 fs."
