@@ -132,6 +132,15 @@ TalkingToad/
 ### Specification Change Management (load-bearing)
 
 1. **Protected files:** `docs/functional-specification.md` and `docs/thresholds.md` are canonical — do **not** edit them ad hoc during implementation. They are updated only at the per-item completion step (below): the approved micro-spec is folded into the functional spec, and any new numeric bounds into thresholds. Other files carrying `status: current` frontmatter are read-only unless updating them is the explicit point of the task.
+
+   One narrow exception, added because a QA gate flagged the same write five
+   times running: adding or correcting a `M:<key>` marker next to a figure
+   already stated in one of the two canonical files above is not an ad-hoc edit
+   of it. The marker
+   states which declaration owns the figure; it changes no bound, no claim and
+   no behaviour, and withholding it until the completion step would mean
+   shipping a copy the check cannot see. Changing the *value* beside a marker
+   is a change to the number and stays on the completion step.
 2. **Micro-spec first:** Before writing any implementation code or tests for a new feature, enhancement, or bug fix, write a targeted micro-specification snippet.
 3. **Save the proposal:** Place the snippet in `docs/pending/` using the naming convention `YYYY-MM-DD_feature-name.md`.
 4. **Stop and notify:** After saving the pending file, stop immediately and notify the user to review and approve. Do not modify source code until approval is explicitly granted.

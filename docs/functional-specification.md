@@ -5470,7 +5470,7 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` | gate 1 |
 | the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` | gate 1 |
 | a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` | gate 2 |
-| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case | gate 3 |
+| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case | gate 2 |
 | a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` | gate 2 |
 | the key removed from the `docs/thresholds.md` row | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
 | the key removed from the §4.37 copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
@@ -5488,6 +5488,13 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a copy's value given a leading digit, so the declared spelling is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 | a copy's number word prefixed, so the declared word is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 | the same prefix written with any dash character, doubled, or non-breaking | `test_a_marker_sits_beside_the_value_it_names` | gates 7, 8 |
+| a copy stating a range whose top is the declared point value | the `_bounded_left` cases | gate 8 |
+| `_bounded_left` replaced with `return True` | the `_bounded_left` cases | gate 12 |
+| its closed-dash rule deleted | the `_bounded_left` cases | gate 12 |
+| its digit-initial exemption restored | the `_bounded_left` cases | gate 12 |
+| a declared figure preceded by a decimal point, so it is a fragment of a longer number | `test_a_value_that_ends_a_longer_token_is_not_the_declared_one` | writing the cases above |
+| `_is_dash` narrowed from the category to a list of forms | `test_every_dash_the_rule_accepts_is_covered_by_the_cases` | gate 12 |
+| a character dropped from the separator set | `test_the_separator_set_is_pinned` and that character's own case | gates 10, 11 |
 
 The right-hand column records which round of review prompted each mutation. The
 middle column names the guard written for it, not the whole red set — cases
@@ -5505,20 +5512,27 @@ one, then a match with no left boundary, so a copy stating a multiple of its
 declared figure read as correct, then a duplicate-key guard blind to a duplicate
 inside one file, then that boundary closed for three dash characters where
 Unicode has a category of them, then a range accepted as the point value at the
-top of it, then a widening of the separator set that no test held in place, and
-a check over that set parametrized from the set itself, so removing a character
-removed its own case. Nothing the crawler ships was involved in any of them.
+top of it, then a widening of the separator set that no test held in
+place, then a hand-written list of gap forms standing in for the set, which
+omitted four characters the set strips, and then the left-boundary rule itself,
+which no test exercised at all: its only caller reads live copies, every live
+copy satisfies it, and replacing its body with `return True` left the whole
+suite green. The mutation probes that found its earlier holes all ran through
+edited copies in the tree, which is evidence about the code and not a test of
+it. Nothing the crawler ships was involved in any of them.
 
 False sentences about the mechanism, which outnumbered the code holes and
 outlasted them. Figures written from memory of a measurement rather than a
 re-run of it. Counts of the review itself, which go stale by the next round and
 were copied into four files before anyone noticed. Claims of completeness —
 "no count is left anywhere" — asserted without running the search that would
-have settled them. Each correction was written the way the thing it corrected
-had been written, and the next round found it false; that is this item's own
-subject turned on the item, and it is the reason this section now states the
-rule, the mechanism and the table, and makes no claim about its own history
-that a reader cannot check from what is in front of them.
+have settled them. Correction after correction was written the way the thing
+it corrected had been written, and the round after found it false — not every
+round, and one found nothing wrong with the guard's logic at all, but often
+enough that the pattern is the point; that is this item's own subject turned on
+the item, and it is the reason this section now
+states the rule, the mechanism and the table, and makes no claim about its own
+history that a reader cannot check from what is in front of them.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so a figure quoted in that file's own docstring reddens the
@@ -5546,6 +5560,14 @@ batch was shipping. Both are now declared regions carrying the key, and
 to the declaration compared against the code, it does not move the number's
 home.
 
+A marker written *inside* a canonical section is not checked against the value
+it follows: the adjacency check walks declared copy regions, and the canonical
+section is where a figure lives rather than a copy of it. No canonical section
+carries a marker today, so nothing is unguarded in the repo as it stands, but a
+marker added inside one would be decoration. A gate raised this twice; it is
+recorded here rather than fixed because the fix would be a second traversal
+guarding nothing that exists.
+
 `tests/test_measured_figures_have_one_home.py` was the third such file: tracked,
 so the superseded scan read it, but named by no declaration, so a current
 spelling could sit in its docstring unmarked, and two did. Declaring the file a
@@ -5562,7 +5584,11 @@ matching the declared spelling and was never looked at; a wrong value beside an
 intact marker was green. `test_a_marker_sits_beside_the_value_it_names` is the
 second direction: the text a marker follows, once `_strip_separators` has
 removed the whitespace, markup and dashes around it, must end with that figure's declared
-spelling, bounded at both ends. Adjacency rather than proximity, and every
+spelling, bounded at both ends. A dash is read as joining what stands either
+side of it only when it is written closed, as a compound number and a range
+both are; written with spaces it is a clause dash, and a range written
+`2.5 — 4.2` is not caught. Spacing is the only signal available, and the
+stricter rule reddened a correct copy. Adjacency rather than proximity, and every
 narrowing of what "beside" and "ends with" mean is a row in the table above. A
 wrong measurement, consistently copied, still passes — that is the one thing no
 amount of agreement can catch.
@@ -5571,7 +5597,7 @@ amount of agreement can catch.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (70 tests). Four of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant, and one per form that may stand between a value and its marker — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (201 tests). Most of its cases are parametrized rather than written one by one — per declared figure, per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), per figure that mirrors a code constant, per form that may stand between a value and its marker, and per dash character Unicode puts in the dash-punctuation category, which is where the bulk of the count comes from. Declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

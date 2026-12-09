@@ -106,6 +106,15 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     inside `twenty-three`, so a copy stating a multiple of the declared figure
     passes as correct.
 
+    A decimal point or a thousands comma between two digits is inside a number,
+    so a declared figure written after one is part of a longer number and not
+    that figure: writing these cases found a declared `2 fs` matching inside
+    `0.2 fs`, a tenth of it, the same defect as the dash forms one place
+    further left. The spelling has to be point-free for that shape to arise --
+    `0.42 fs` does not end with `4.2 fs`, so the comparison never reached the
+    boundary -- which is why the hole survived twelve rounds of looking at the
+    dash.
+
     A dash joins a word-initial spelling to what precedes it -- making the
     spelling a suffix, not a match -- when it is written closed, as a compound
     is: dashes directly against the spelling, and an alphanumeric directly
@@ -142,6 +151,10 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
         return True
     if prefix[-1].isalnum():
         return False
+    if spelling[:1].isdigit() and prefix[-1] in ".,":
+        stem = prefix[:-1]
+        if stem and stem[-1].isdigit():
+            return False
     if _is_dash(prefix[-1]):
         stem = prefix
         while stem and _is_dash(stem[-1]):
@@ -591,19 +604,36 @@ def test_a_declared_code_figure_matches_the_code(name, key, body):
 
 
 _SEPARATOR_PIN = " \t\n`*_|()[]{}<>!#:"
-_DASH_FORMS = ["-", "--", "—", "‑", "−", "–"]
+_PD_DASHES = [chr(c) for c in range(0x110000) if unicodedata.category(chr(c)) == "Pd"]
+_DASH_FORMS = _PD_DASHES + ["−", "--"]
 
 
 def test_the_separator_set_is_pinned():
     """Dropping a character from `_SEPARATORS` has to redden something.
 
     A gate dropped the tab, the backtick, the asterisk and the underscore one
-    at a time and got a green suite each time, because the only test over the
-    set was parametrized from the set itself. This pin is the fixed copy the
-    cases below are generated from, so a character removed from either fails
-    here and in its own case.
+    at a time and got a green suite each time: the cases were a hand-written
+    list of gap forms that happened to omit those four. This pin is a fixed
+    copy of the set, and the cases below are generated from the pin, so a
+    character removed from the set fails here and in its own case.
     """
     assert _SEPARATORS == _SEPARATOR_PIN
+
+
+def test_every_dash_the_rule_accepts_is_covered_by_the_cases():
+    """The dash cases come from Unicode, not from `_is_dash`.
+
+    `_is_dash` reads a category, and the first list that tried to enumerate
+    that category was walked through by a gate on the figure dash. A gate then
+    found the same shape in the test: six forms pinned, far more accepted, and
+    narrowing the function to the six was green. Generating the cases from
+    `unicodedata` keeps the case source independent of the function under test
+    -- narrow the function and every form it drops fails.
+    """
+    assert all(_is_dash(d) for d in _PD_DASHES)
+    assert _is_dash("\u2212")
+    for not_a_dash in ["\u207b", "\u208b", "\u02d7", "\u2043"]:
+        assert not _is_dash(not_a_dash), not_a_dash
 
 
 @pytest.mark.parametrize(
@@ -623,8 +653,12 @@ def test_nothing_between_a_value_and_its_marker_is_read_as_part_of_the_value(gap
     one concept with two definitions, which is the defect this whole item
     exists to stop. That widening changed no live result, so when a gate
     reverted it nothing in the suite reddened: the two definitions could drift
-    apart again silently. These cases are what reddens, and the minus sign is
-    among them because `_is_dash` names it separately from the category.
+    apart again silently. The cases that replaced it were a hand-written list
+    of gap forms, and a hand-written list of forms is not a rule: it omitted
+    four characters the function strips, and a gate removed each of those
+    green. The non-dash cases now come from a pinned copy of the set and the
+    dash cases from Unicode's dash-punctuation category, so narrowing either
+    source reddens.
 
     The value is invented, as every figure in this file is, because the file is
     a declared copy region of both declarations.
@@ -643,3 +677,93 @@ def test_stripping_stops_at_the_first_character_outside_the_set():
     assert _strip_separators("4.2—9.9 fs") == "4.2—9.9 fs"
     assert _strip_separators("4.2—9.9 fs <!-- ") == "4.2—9.9 fs"
     assert _strip_separators("4.2 fs.") == "4.2 fs."
+
+
+# `_bounded_left` decides whether a marker's value is the declared figure or the
+# tail of a longer one. Until a gate replaced its body with `return True` and
+# watched the whole suite stay green, nothing here exercised it: its only caller
+# reads live copies, and every live copy satisfies the rule. The mutation probes
+# that found its holes all ran through edited copies in the tree, which is not a
+# test. These cases are the rule itself, one per branch.
+#
+# Figures are invented throughout, as everywhere in this file, because the file
+# is a declared copy region of both declarations.
+
+
+@pytest.mark.parametrize(
+    "prefix,spelling",
+    [
+        (prefix, spelling)
+        for prefix in ["1", "11", "x", "twenty", "fs"]
+        for spelling in ["4.2 fs", "three"]
+    ]
+    + [("0.", "4.2 fs"), ("1,", "4.2 fs"), ("10.", "4.2 fs")],
+)
+def test_a_value_that_ends_a_longer_token_is_not_the_declared_one(prefix, spelling):
+    assert _bounded_left(prefix, spelling) is False
+
+
+@pytest.mark.parametrize("prefix", ["0.", "1,", "10."])
+def test_a_digit_and_a_point_bound_a_number_and_not_a_word(prefix):
+    """The asymmetry is deliberate, so it is written down.
+
+    `0.` before a figure beginning with a digit is inside a number, and the
+    figure is a fragment of a longer one. The restriction to digit-initial
+    spellings is narrower than it first looks, and a gate said so: a numbered
+    list item reaches this function with its space still in the prefix, which
+    the default branch already handles, so the only case the restriction
+    changes is a word glued straight onto a digit and a point -- which no
+    document writes. The rule is kept digit-only because widening it would buy nothing
+    and could only cost a false red.
+    """
+    assert _bounded_left(prefix, "4.2 fs") is False
+    assert _bounded_left(prefix + " ", "three") is True
+    assert _bounded_left(prefix, "three") is True
+
+
+@pytest.mark.parametrize("dash", _DASH_FORMS)
+def test_a_closed_dash_makes_the_value_the_tail_of_a_range_or_a_compound(dash):
+    """This is the rule a gate found unpinned, and the hole it left open.
+
+    Before it, a copy stating a range passed as the declared figure at the top
+    of the range: a measurement of something else, keyed to this figure, green.
+    The word case is the compound-number form -- a declared number word is the
+    suffix of every larger number word written with a dash.
+    """
+    assert _bounded_left("2.5" + dash, "4.2 fs") is False
+    assert _bounded_left("twenty" + dash, "three") is False
+    assert _bounded_left("2.5" + dash * 2, "4.2 fs") is False
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", " ", "  ", "\n", "(", "`", "about ", "budget of ", "|"]
+)
+def test_a_value_that_starts_a_token_is_the_declared_one(prefix):
+    assert _bounded_left(prefix, "4.2 fs") is True
+    assert _bounded_left(prefix, "three") is True
+
+
+@pytest.mark.parametrize("dash", _DASH_FORMS)
+def test_a_spaced_dash_is_a_clause_dash_and_leaves_the_value_alone(dash):
+    """Spacing is the signal, and this is the half that must stay green.
+
+    The stricter rule -- any dash with an alphanumeric somewhere before it --
+    reddened a correct live copy in
+    `tests/test_image_head_pass_keeps_its_partials.py`, whose sentence ends a
+    clause with a dash and then states a declared figure.
+    """
+    assert _bounded_left("in isolation " + dash + " ", "three") is True
+    assert _bounded_left("in isolation " + dash + " ", "4.2 fs") is True
+
+
+def test_the_documented_false_red_is_pinned_as_well():
+    """A closed clause dash reads as a compound and reddens. That is the cost.
+
+    It is written down where the rule is implemented, and pinned here, because
+    a cost nobody can see is indistinguishable from a bug -- and because
+    silently losing it would mean the rule had been loosened without anyone
+    choosing to.
+    """
+    em_dash = chr(0x2014)
+    assert _bounded_left("reddens" + em_dash, "three") is False
+    assert _bounded_left("reddens" + em_dash, "4.2 fs") is False
