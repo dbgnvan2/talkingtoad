@@ -5392,13 +5392,12 @@ The values were corrected each time. The reason four documents could disagree
 was not.
 
 **Why the existing check did not cover it.**
-`tests/test_spec_test_counts_are_real.py` already enforces the right rule for
-one claim form — a published test count is either measured by a test or it is
-not published — and scopes itself out of the rest: *"It does not extend to the
-document's other integers — 'N cases', 'N red', line ranges — which nothing
-here reads."* `TODO.md` carried the gap and named the blocker: extending it
-*"needs a decision per claim form about what the authoritative measurement
-is"*. This item is that decision, and the answer differs by class:
+`tests/test_spec_test_counts_are_real.py` enforces the right rule for one claim
+form — a published test count is either measured by a test or it is not
+published — and its docstring scopes itself out of the document's other
+integers. `TODO.md` carried the gap and named the blocker: a decision per claim
+form about what the authoritative measurement is. This item is that decision,
+and the answer differs by class:
 
 | Class | Decision |
 |---|---|
@@ -5412,7 +5411,8 @@ value, the spelling it takes in prose, how it was measured, when, and on what
 machine. One region is the figure's canonical home — the spec section — and the
 declaration also names the regions that may restate it: the test file, the
 fix-log entry, the V4 explainer row. A restated figure carries its key,
-`M:<key>`, within a paragraph of the number.
+`M:<key>`, immediately after the number — whitespace and the comment syntax the
+marker is written in may stand between them, nothing else.
 
 The marker carries the identity rather than the spelling, and that is the point.
 A check that hunts figure-shaped strings and compares what it captures is the
@@ -5461,7 +5461,7 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | me |
 | the code constant changed under its declaration | `test_a_declared_code_figure_matches_the_code` | me |
 | a figure stated nowhere in its canonical section | `test_a_declared_figure_appears_in_its_canonical_section` | me |
-| a region anchor broken | 13 of this file's tests, the anchor assertion first | me |
+| a region anchor broken | every check that resolves that region, the anchor assertion first | me |
 | the declaration emptied | `test_the_declaration_parses` | me |
 | a superseded value wrapped across a line | `test_no_governed_file_states_a_superseded_value` | gate 1 |
 | a declaration file deleted | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` | gate 1 |
@@ -5482,30 +5482,29 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a wrong value beside an intact marker with a correct one in the same paragraph | `test_a_marker_sits_beside_the_value_it_names` | gate 5 |
 | a marker shifted off its value to the far end of its paragraph | `test_a_marker_sits_beside_the_value_it_names` | gate 5 |
 | one key declared in two declarations | `test_no_key_is_declared_twice` | gate 5 |
+| one key declared twice inside one declaration, which `yaml.safe_load` hides | `test_no_key_is_declared_twice` | gate 6 |
+| a copy's value given a leading digit, so the declared spelling is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
+| a copy's number word prefixed, so the declared word is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 
-The right-hand column records which round prompted each mutation, so no tally
-of them is published here; the gates prompted the ones that mattered. It says
-prompted rather than written because a finding and the mutation answering it
-sometimes landed a round apart. Three rows were undetectable before gate 3 — the
-two live copies of the production budget and the check's own file sat outside
-every declared region — four more before gate 4, which found that the check read
-only whether a marker was present and never what value sat beside it, and two
-more before gate 5, which found that "beside" was a window wide enough to hold
-a wrong value and a right one at once.
+The right-hand column records which round prompted each mutation, so no tally of
+them is published here. Three rows were undetectable before gate 3, four more
+before gate 4, two more before gate 5 and three more before gate 6: each of
+those rounds found the check narrower than this section said it was, and the
+rows are what closed the gap. The middle column names the guard written for each
+mutation, not the whole red set — cases parametrized over a declaration redden
+with it, so several of these fail more than the named test, and those counts are
+not published because they move with every declaration edit.
 
-The middle column names the guard written for each mutation, not the whole red
-set: cases parametrized over a declaration redden or disappear with it, so
-several of these mutations fail more than the named test. The red counts are
-deliberately not published for the reason given above — they move with every
-declaration edit.
-
-Five gates were needed, and the reports in `docs/cycles/` are the account of
-them; what belongs here is the pattern. Every finding was in the mechanism or in
-a sentence about it, and not one was in its code. The mechanism's holes were
-real — a literal scan a line wrap evaded, a registry of floors that let a
-deletion pass, a case-sensitive scan, a marker check that never read a value,
-then a window that read the wrong one — and each was closed with the mutation
-that found it, which is why the table's right-hand column is mostly gates.
+Six gates were needed, and the reports in `docs/cycles/` are the account of
+them; what belongs here is the pattern. The findings came in two kinds, and both
+were real. Holes in the mechanism, each closed by changing the code: a literal
+scan a line wrap evaded, a registry of floors that let a deletion pass, a
+case-sensitive scan, a marker check that never read a value, then a window that
+read the wrong one, then a match with no left boundary, so a figure ten times
+its declared size read as correct. Nothing the crawler ships was involved in
+any of them. Most rows of the table carry a gate because most of these were
+found by one; a finding and the mutation answering it sometimes landed a round
+apart, which is why the column says prompted.
 
 The sentences were the harder half. Each gate re-measured the duplication counts
 and the code constants and found them right, but a published mutation red count
@@ -5534,14 +5533,13 @@ unchecked unless the value it states is one a declaration has registered as
 superseded, which the repo-wide scan does catch. `_REGISTERED` keeps a region
 from being *removed* silently; it cannot know about a document nobody declared.
 Two such copies were live when this item was first written, and the rule in
-`CLAUDE.md` claimed they could not be: the production image-HEAD budget is
-stated in `docs/thresholds.md`'s row for it and again in §4.37, both outside
-every declared region, with the suite green. A QA gate produced them as a
-counterexample to the rule the batch was shipping. Both are now declared copy
-regions and carry the key, the rule says what the test actually reads, and
-`docs/thresholds.md` keeps ownership of the threshold itself — the marker ties
-its row to the declaration that is compared against the code, it does not move
-the number's home.
+`CLAUDE.md` claimed they could not be: the production image-HEAD budget stood in
+`docs/thresholds.md`'s row for it and again in §4.37, outside every declared
+region, suite green. A gate produced them as a counterexample to the rule the
+batch was shipping. Both are now declared regions carrying the key, and
+`docs/thresholds.md` keeps ownership of the threshold — the marker ties its row
+to the declaration compared against the code, it does not move the number's
+home.
 
 `tests/test_measured_figures_have_one_home.py` was the third such file: tracked,
 so the superseded scan read it, but named by no declaration, so a figure's
@@ -5570,7 +5568,7 @@ passes — that is the one thing no amount of agreement can catch.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (34 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (33 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

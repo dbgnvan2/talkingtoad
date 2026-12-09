@@ -111,14 +111,11 @@ figures:
       a surface count hides two of them.
     measured: 2026-12-08
 
-  one-home/anchor-break-red:
-    value: 13
-    spelling: "13 of this file's tests"
-    how: >-
-      mutation M4 of the six below -- broke the `start` anchor of §4.53's
-      canonical region in the declaration and ran
-      tests/test_measured_figures_have_one_home.py
-    measured: 2026-12-08
+  # one-home/anchor-break-red was declared here and is retired, not moved: it
+  # was a mutation red count, the class this item says not to publish because
+  # it changes with every declaration edit, and a gate found §4.54's table
+  # publishing it in the same breath as the sentence disclaiming it. The
+  # mutation it came from is still in the table; only the number is gone.
 
 # Deliberately NOT declared here: this file's own test count. See the same note
 # in 4.53-image-head-budget.yml -- tests/test_spec_test_counts_are_real.py

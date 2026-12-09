@@ -82,6 +82,23 @@ _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 
+def _bounded_left(prefix: str, spelling: str) -> bool:
+    """True when `spelling` starts a word rather than ending a longer one.
+
+    Without this, a declared `5 s` matches inside `15 s` and a declared `three`
+    inside `twenty-three`, so a copy ten times the declared figure passes as
+    correct. A hyphen counts as part of the word for a spelling that starts with
+    a letter, which is how the compound number words are written, but not for
+    one that starts with a digit, where a hyphen is a range or a dash.
+    """
+    if not prefix:
+        return True
+    last = prefix[-1]
+    if last.isalnum():
+        return False
+    return not (last == "-" and spelling[:1].isalpha())
+
+
 # What may stand between a value and the marker that keys it: whitespace, and
 # the comment and markup syntax the three file types wrap a marker in -- `<!--`
 # in Markdown, `#` and this repo's `#:` block in Python, the brackets and
@@ -102,7 +119,7 @@ _SEPARATORS = " \t\n`*_|()[]{}<>!#:-\u2014\u2013"
 #: published a red count measured before the deletion.
 _REGISTERED = {
     "4.53-image-head-budget.yml": {"figures": 11, "copies": 6},
-    "4.54-measured-figures-one-home.yml": {"figures": 6, "copies": 2},
+    "4.54-measured-figures-one-home.yml": {"figures": 5, "copies": 2},
 }
 
 
@@ -322,6 +339,30 @@ def test_a_copy_outside_the_canonical_section_carries_its_key():
     )
 
 
+class _DuplicateKey(Exception):
+    """A key appearing twice in one mapping, which `yaml.safe_load` hides."""
+
+
+class _RejectDuplicateKeys(yaml.SafeLoader):
+    """`yaml.safe_load` resolves a repeated key to the last one silently."""
+
+
+def _construct_mapping_rejecting_duplicates(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise _DuplicateKey(f"{key!r} declared twice")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_RejectDuplicateKeys.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_rejecting_duplicates,
+)
+
+
 def test_no_key_is_declared_twice():
     """`M:<key>` is the whole identity, and the checks that resolve a key build
     one map across every declaration. A key declared in two files would
@@ -336,9 +377,21 @@ def test_no_key_is_declared_twice():
         if key in seen:
             clashes.append(f"{key}: in {seen[key]} and {where}")
         seen[key] = str(where)
+
+    # Across files is the easy half. Inside one file, `yaml.safe_load` keeps the
+    # last of two identical keys and reports nothing, so the loop above cannot
+    # see a same-file duplicate at all -- and copy-paste inside one declaration
+    # is the likelier mistake. A gate pointed that out after the first version
+    # of this test shipped. Re-read each file with a loader that refuses.
+    for path in sorted(DECL_DIR.glob("*.yml")):
+        try:
+            yaml.load(path.read_text(), Loader=_RejectDuplicateKeys)
+        except _DuplicateKey as exc:
+            clashes.append(f"{exc} in {path.name}")
+
     assert not clashes, (
-        "a figure key is declared in more than one file, so a marker naming it "
-        "resolves to whichever declaration loaded last:\n  " + "\n  ".join(clashes)
+        "a figure key is declared twice, so a marker naming it resolves to "
+        "whichever of the two loaded last:\n  " + "\n  ".join(clashes)
     )
 
 
@@ -366,8 +419,21 @@ def test_a_marker_sits_beside_the_value_it_names():
     wanted is attribution. The first version of this check allowed `_WINDOW`
     characters, and a gate showed what that buys: a wrong value beside the
     marker with a correct one in the same paragraph passed, and so did a marker
-    moved to the far end of the paragraph. Nothing separates a marker from its
-    value in this repo but a space, so nothing needs to.
+    moved to the far end of the paragraph. What separates a marker from its
+    value here is whitespace and the comment or markup syntax the marker itself
+    is written in -- `<!--` in Markdown, `[` or `#: [` in Python -- and
+    `_SEPARATORS` is exactly that set.
+
+    The match needs a left boundary as well as a right one. A declared `5 s` is
+    a suffix of `15 s`, and a declared `three` is a suffix of `twenty-three`,
+    so without one a copy stating a figure ten times its declared size reads as
+    correct. A gate found both forms in this check's first version. The
+    character before the spelling must not be alphanumeric, and must not be a
+    hyphen where the spelling begins with a letter, since that is how the number
+    words ending in another number word are written. (The examples here are
+    invented: this file is a declared copy region, so quoting a real figure to
+    illustrate the bug reddens the suite -- which is how the first draft of this
+    paragraph was caught.)
     """
     spellings = {key: str(body["spelling"]) for _, key, body in _figures()}
     problems = []
@@ -381,7 +447,9 @@ def test_a_marker_sits_beside_the_value_it_names():
                     continue  # test_every_marker_names_a_declared_figure owns this
                 spelling = _squash(spellings[key]).casefold()
                 before = text[:m.start()].rstrip(_SEPARATORS).casefold()
-                if not before.endswith(spelling):
+                if not before.endswith(spelling) or not _bounded_left(
+                    before[: len(before) - len(spelling)], spelling
+                ):
                     quote = _squash(text[max(0, m.start() - 70): m.start()])
                     problems.append(
                         f"{label}: M:{key} does not follow {spellings[key]!r} "
