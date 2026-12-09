@@ -5411,8 +5411,9 @@ value, the spelling it takes in prose, how it was measured, when, and on what
 machine. One region is the figure's canonical home — the spec section — and the
 declaration also names the regions that may restate it: the test file, the
 fix-log entry, the V4 explainer row. A restated figure carries its key,
-`M:<key>`, immediately after the number — whitespace and the comment syntax the
-marker is written in may stand between them, nothing else.
+`M:<key>`, immediately after the number — only whitespace and the comment or
+markup syntax the marker itself is written in may stand between them, which in
+this repo means `<!--` in Markdown and `[` or `#: [` in Python.
 
 The marker carries the identity rather than the spelling, and that is the point.
 A check that hunts figure-shaped strings and compares what it captures is the
@@ -5438,12 +5439,11 @@ caught instead by the scan going red on a file nobody meant the first time a
 spelling is declared. Two spellings were narrowed or dropped exactly that way,
 and the declaration records both.
 
-**Exemptions, each a record rather than a claim.** `docs/cycles/` holds external
-gate reports quoted verbatim; `docs/pending/` holds proposals that the fold
-supersedes; `docs/legacy_changelog.md` is history; `docs/measurements/` states
-the values. Correcting any of those would falsify the record. A pushed commit
-message is in the same class and cannot be edited at all, so a figure in one is
-a snapshot, not a current claim.
+**Exemptions, each a record rather than a claim.** `docs/cycles/` quotes gate
+reports verbatim, `docs/pending/` holds proposals the fold supersedes,
+`docs/legacy_changelog.md` is history, `docs/measurements/` states the values —
+correcting any of them would falsify the record. A pushed commit message is the
+same class and cannot be edited at all.
 
 **Mutations.** Each on a copy of the tree that keeps `.git`, each caught by the
 guard written for it. The copy must keep it: the repo-wide scan reads
@@ -5485,12 +5485,14 @@ the same defect as §4.53's, committed inside the section fixing it.
 | one key declared twice inside one declaration, which `yaml.safe_load` hides | `test_no_key_is_declared_twice` | gate 6 |
 | a copy's value given a leading digit, so the declared spelling is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 | a copy's number word prefixed, so the declared word is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
+| the same prefix written with an en dash, em dash or spaced hyphen | `test_a_marker_sits_beside_the_value_it_names` | gate 7 |
 
-The right-hand column records which round prompted each mutation, so no tally of
-them is published here. Three rows were undetectable before gate 3, four more
-before gate 4, two more before gate 5 and three more before gate 6: each of
-those rounds found the check narrower than this section said it was, and the
-rows are what closed the gap. The middle column names the guard written for each
+The right-hand column records which round prompted each mutation, and is the
+only place that is counted: the tally this paragraph used to carry disagreed
+with the column in three of its four numbers, which is the item's own subject
+turned on the item. What the column shows is that gates 3 through 7 each found
+the check narrower than this section claimed, and that the rows added in those
+rounds are what closed the gap. The middle column names the guard written for each
 mutation, not the whole red set — cases parametrized over a declaration redden
 with it, so several of these fail more than the named test, and those counts are
 not published because they move with every declaration edit.
@@ -5500,9 +5502,11 @@ them; what belongs here is the pattern. The findings came in two kinds, and both
 were real. Holes in the mechanism, each closed by changing the code: a literal
 scan a line wrap evaded, a registry of floors that let a deletion pass, a
 case-sensitive scan, a marker check that never read a value, then a window that
-read the wrong one, then a match with no left boundary, so a figure ten times
-its declared size read as correct. Nothing the crawler ships was involved in
-any of them. Most rows of the table carry a gate because most of these were
+read the wrong one, then a match with no left boundary, so a copy stating a
+multiple of its declared figure read as correct, then a duplicate-key guard
+blind to a duplicate inside one file, then that same boundary closed for the
+ASCII hyphen only, so an en dash walked through it. Nothing the crawler ships
+was involved in any of them. Most rows of the table carry a gate because most of these were
 found by one; a finding and the mutation answering it sometimes landed a round
 apart, which is why the column says prompted.
 
@@ -5517,15 +5521,15 @@ timing either, and none was asked to: those are declared, and a reader pricing a
 green run should price them that way.
 
 The control run is green, and it was not at first: the check governs the file
-that implements it, so quoting a superseded value in that file's own docstring
-reddened the unmutated probe. The quotes came out and the docstring says why.
+that implements it, so a figure quoted in that file's own docstring reddens the
+unmutated probe. It happened three times, once per boundary the check gained.
 
-**What this does not cover,** stated so a green run is not read for more than it
-says. Three things, each of which a green run says nothing about.
+**What this does not cover,** so a green run is not read for more than it says.
+Three things, and it is silent on all of them.
 
-A false *description*: gate 2's second finding was a sentence that described a
-wiring pin as a bound on a number. Nothing here reads prose for meaning, and a
-declaration cannot make a sentence true.
+A false *description* — one gate's finding was a sentence calling a wiring pin a
+bound on a number. Nothing here reads prose for meaning, and a declaration
+cannot make a sentence true.
 
 A copy in a file no declaration names as a copy region: the marker checks run
 inside declared regions only, so a figure restated in some fourth document is
@@ -5542,11 +5546,10 @@ to the declaration compared against the code, it does not move the number's
 home.
 
 `tests/test_measured_figures_have_one_home.py` was the third such file: tracked,
-so the superseded scan read it, but named by no declaration, so a figure's
-current spelling could sit in its docstring unmarked. Two did, and a gate found
-them twice, not the suite. Documenting that was the first answer; declaring the
-file a copy region of both declarations is the fix, and it is what is in place.
-It quotes no figure today, and that is now a test rather than a resolution.
+so the superseded scan read it, but named by no declaration, so a current
+spelling could sit in its docstring unmarked, and two did. Declaring the file a
+copy region of both declarations is the fix. It quotes no figure today, and that
+is a test rather than a resolution.
 
 Whether a figure is *true*: wall-clock figures and mutation red counts are
 declared, not re-measured. What the check guards is agreement — between a
@@ -5556,13 +5559,12 @@ marker standing without its declared value. Until gate 4 only the first of those
 two directions existed, so a copy whose number had drifted simply stopped
 matching the declared spelling and was never looked at; a wrong value beside an
 intact marker was green. `test_a_marker_sits_beside_the_value_it_names` is the
-second direction: the text a marker follows, once whitespace and the comment
-syntax around it are stripped, must end with that figure's declared spelling.
-Adjacency rather than proximity, because the first version of it allowed a
-window, and gate 5 showed what a window buys — a wrong value beside the marker
-with a correct one in the same paragraph passed, and so did a marker shifted to
-the far end of the paragraph. A wrong measurement, consistently copied, still
-passes — that is the one thing no amount of agreement can catch.
+second direction: the text a marker follows, once whitespace and the comment or
+markup syntax around it are stripped, must end with that figure's declared
+spelling, bounded at both ends. Adjacency rather than proximity, and every
+narrowing of what "beside" and "ends with" mean is a row in the table above. A
+wrong measurement, consistently copied, still passes — that is the one thing no
+amount of agreement can catch.
 
 **Scope held deliberately narrow.** §4.53 is retrofitted as the worked example.
 The specification's older sections come under the rule when they are next

@@ -82,21 +82,42 @@ _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 
+_DASHES = "-\u2013\u2014"
+
+
 def _bounded_left(prefix: str, spelling: str) -> bool:
     """True when `spelling` starts a word rather than ending a longer one.
 
     Without this, a declared `5 s` matches inside `15 s` and a declared `three`
-    inside `twenty-three`, so a copy ten times the declared figure passes as
-    correct. A hyphen counts as part of the word for a spelling that starts with
-    a letter, which is how the compound number words are written, but not for
-    one that starts with a digit, where a hyphen is a range or a dash.
+    inside `twenty-three`, so a copy stating a multiple of the declared figure
+    passes as correct.
+
+    A dash between two words joins them, so a word-initial spelling preceded by
+    one is a suffix, not a match. The first version of this helper read only the
+    ASCII hyphen, and a gate got `twenty\u2013three` and `twenty - three` past it on
+    the en dash and on spacing. Any of the three dashes counts, spaced or not,
+    when a letter stands before it.
+
+    A dash with a digit before it is a range or an interval, not a compound
+    word, so `10\u201330 s` keeps its own declared spelling. The cost of the rule is
+    one false red: a clause-ending dash immediately before a number word --
+    "and it reddens -- three [M:...]", were `three` a declared spelling --
+    reads as a compound. That fails loudly and a rewording clears it, which is
+    the right way round for a check whose job is to notice drift. (The example
+    is invented for the same reason as the ones above: a real spelling written
+    here would need a marker, this file being a declared copy region.)
     """
     if not prefix:
         return True
-    last = prefix[-1]
-    if last.isalnum():
+    if prefix[-1].isalnum():
         return False
-    return not (last == "-" and spelling[:1].isalpha())
+    if spelling[:1].isalpha():
+        stem = prefix.rstrip()
+        if stem and stem[-1] in _DASHES:
+            root = stem[:-1].rstrip()
+            if root and root[-1].isalpha():
+                return False
+    return True
 
 
 # What may stand between a value and the marker that keys it: whitespace, and
