@@ -1,9 +1,8 @@
 # Measured figures for functional-specification §4.53.
 #
 # Why this file exists: §4.54. The short version is that §4.53's figures were
-# written out in prose in every document that describes the item, and three QA
-# gates in a row rejected the batch over a copy that disagreed with its
-# siblings. The size of that duplication is measured in
+# written out in prose in every document that describes the item, and gate
+# after gate rejected the batch over a copy that disagreed with its siblings. The size of that duplication is measured in
 # 4.54-measured-figures-one-home.yml and stated in §4.54; this comment used to
 # restate it from memory and had it wrong, which is the fourth instance of the
 # same defect and the reason the rule is not "be careful".

@@ -5379,8 +5379,8 @@ when this sentence first tried to. It was written from memory of the counting ra
 re-run of it, which is the same failure one paragraph up, committed by the
 section describing it.
 
-That is what happened. Three QA gates in a row rejected the §4.53 batch, none of
-them finding a defect in its code:
+That is what happened. Gate after gate rejected the §4.53 batch over its
+copies:
 
 | Gate | Finding | Copies carrying the wrong value |
 |---|---|---|
@@ -5411,9 +5411,11 @@ value, the spelling it takes in prose, how it was measured, when, and on what
 machine. One region is the figure's canonical home — the spec section — and the
 declaration also names the regions that may restate it: the test file, the
 fix-log entry, the V4 explainer row. A restated figure carries its key,
-`M:<key>`, immediately after the number — only whitespace and the comment or
-markup syntax the marker itself is written in may stand between them, which in
-this repo means `<!--` in Markdown and `[` or `#: [` in Python.
+`M:<key>`, immediately after the number. `_strip_separators` is the one
+definition of what may stand between them: whitespace, the comment or markup
+syntax the marker itself is written in (`<!--` in Markdown, `[` or `#: [` in
+Python), and dash punctuation, which a document uses to set a marker off from
+the value it follows.
 
 The marker carries the identity rather than the spelling, and that is the point.
 A check that hunts figure-shaped strings and compares what it captures is the
@@ -5488,7 +5490,7 @@ the same defect as §4.53's, committed inside the section fixing it.
 | the same prefix written with any dash character, doubled, or non-breaking | `test_a_marker_sits_beside_the_value_it_names` | gates 7, 8 |
 
 The right-hand column records which round prompted each mutation, and is the
-only place that is counted: the tally this paragraph used to carry disagreed
+only place in this section that names a round: the tally this paragraph used to carry disagreed
 with the column in three of its four numbers, which is the item's own subject
 turned on the item. What the column shows is that successive review rounds each
 found the check narrower than this section claimed, and that the rows marked to
@@ -5521,9 +5523,10 @@ did not hold — this section stated how many of its tests fail in a `.git`-less
 copy, and by the time it was read, two `superseded:` entries of my own had
 raised the real number. That is the whole failure in one line: a figure written
 from memory of a measurement, inside the section forbidding exactly that, four
-times over. No red count is published here now. No gate re-measured a wall-clock
-timing either, and none was asked to: those are declared, and a reader pricing a
-green run should price them that way.
+repeatedly. No red count is published here now. A wall-clock timing was
+re-measured once, by the gate that found a runtime figure here belonged to an
+earlier draft's budget; otherwise the timings are declared rather than
+re-measured, and a reader pricing a green run should price them that way.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so a figure quoted in that file's own docstring reddens the
@@ -5565,8 +5568,8 @@ marker standing without its declared value. Until gate 4 only the first of those
 two directions existed, so a copy whose number had drifted simply stopped
 matching the declared spelling and was never looked at; a wrong value beside an
 intact marker was green. `test_a_marker_sits_beside_the_value_it_names` is the
-second direction: the text a marker follows, once whitespace and the comment or
-markup syntax around it are stripped, must end with that figure's declared
+second direction: the text a marker follows, once `_strip_separators` has
+removed the whitespace, markup and dashes around it, must end with that figure's declared
 spelling, bounded at both ends. Adjacency rather than proximity, and every
 narrowing of what "beside" and "ends with" mean is a row in the table above. A
 wrong measurement, consistently copied, still passes — that is the one thing no
@@ -5576,7 +5579,7 @@ amount of agreement can catch.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (33 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (46 tests). Four of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant, and one per form a document may put between a value and its marker — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

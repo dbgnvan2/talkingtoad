@@ -8,10 +8,10 @@ dependency set -- used to be written out in prose in every document that
 described the change it belonged to. The size of that duplication for item
 §4.53 is measured in `docs/measurements/4.54-measured-figures-one-home.yml` and
 stated in §4.54; it is not restated here, and neither is any figure this file
-governs. Three QA gates in a row rejected that batch over those copies, and none
-of them found a defect in its code: one copy carried a runtime figure from an
-earlier draft's budget into a claim about the production one, and several copies
-carried a test count that belonged to a superseded draft.
+governs. That batch was rejected over those copies again and again: one copy
+carried a runtime figure from an earlier draft's budget into a claim about the
+production one, and several copies carried a test count that belonged to a
+superseded draft.
 
 No figure and no stale spelling is quoted anywhere in this file, and both
 halves of that are now enforced. A *superseded* spelling written into this
@@ -22,9 +22,8 @@ stale timing came out of the text. A figure's *current* spelling written here
 reddens it too, because both declarations now name this file as a copy region,
 so an unmarked copy of a declared figure in it fails
 `test_a_copy_outside_the_canonical_section_carries_its_key`. That second half
-was unenforced for three gates, and two figures sat here unmarked across two of
-them; documenting the gap was the first answer and declaring the region was the
-right one. Where a stale value does have to be written down -- the
+went unenforced while two figures sat here unmarked; documenting the gap was
+the first answer and declaring the region was the right one. Where a stale value does have to be written down -- the
 declaration's `superseded:` list, a QA gate report -- the path is exempt and
 says why.
 
@@ -86,9 +85,9 @@ _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 def _is_dash(ch: str) -> bool:
     """Any dash, not a list of the ones that came to mind.
 
-    Two rounds were spent on this. The first version read the ASCII hyphen
-    alone, and a gate walked an en dash through it; the second listed three
-    characters, and the next gate walked U+2011 NON-BREAKING HYPHEN, U+2012
+    This took more than one attempt. The first version read the ASCII hyphen
+    alone, and a gate walked an en dash through it; the next listed three
+    characters, and the gate after that walked U+2011 NON-BREAKING HYPHEN, U+2012
     FIGURE DASH and several more through that. The answer is a category, not a
     longer list: `Pd` is Unicode's dash punctuation, and U+2212 MINUS SIGN is
     named beside it because it is `Sm` and is the one a document is likeliest to
@@ -249,8 +248,8 @@ def _occurrences(text: str, spelling: str) -> list[int]:
     what a spelling may be -- one of the §4.54 declaration's stale phrases had
     to be lengthened, because folded it matched an unrelated P5.2 line in
     `TODO.md`. That is the cost of folding, and the declaration records it
-    where the phrase is; `test_a_declared_spelling_is_specific_enough...` is
-    the rule it is paid against.
+    where the phrase is; the rule it is paid against is
+    `test_a_declared_spelling_is_long_enough_to_be_worth_scanning_for`.
     """
     pattern = re.escape(_squash(spelling))
     if spelling[:1].isalnum():
@@ -586,3 +585,35 @@ def test_a_declared_code_figure_matches_the_code(name, key, body):
         f"A declaration that disagrees with the code it describes is worse "
         f"than no declaration."
     )
+
+
+@pytest.mark.parametrize(
+    "gap",
+    ["", " ", "  ", "\n", " ", " <!-- ", " [", " #: [", " | ", " -- ", " — ", "‑"],
+)
+def test_nothing_between_a_value_and_its_marker_is_read_as_part_of_the_value(gap):
+    """`_strip_separators` is pinned, dashes included.
+
+    The dash forms here are the point. Separator stripping reads dashes from
+    `_is_dash` rather than from a list of its own, because the earlier version
+    listed three dash characters while `_is_dash` read a Unicode category --
+    one concept with two definitions, which is the defect this whole item
+    exists to stop. That widening changed no live result, so when a gate
+    reverted it nothing in the suite reddened: the two definitions could drift
+    apart again silently. This test is what reddens.
+
+    The value is invented, as every figure in this file is, because the file is
+    a declared copy region of both declarations.
+    """
+    assert _strip_separators("4.2 fs" + gap) == "4.2 fs"
+
+
+def test_a_dash_inside_a_value_is_not_stripped_off_it():
+    """The other direction: stripping stops at the first alphanumeric.
+
+    An interval is written with a dash in the middle of it, and the whole
+    interval is the declared spelling. If stripping ate into it, a marker would
+    be read against a truncated value.
+    """
+    assert _strip_separators("4.2—9.9 fs") == "4.2—9.9 fs"
+    assert _strip_separators("4.2—9.9 fs <!-- ") == "4.2—9.9 fs"
