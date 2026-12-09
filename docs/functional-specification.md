@@ -5418,8 +5418,11 @@ The marker carries the identity rather than the spelling, and that is the point.
 A check that hunts figure-shaped strings and compares what it captures is the
 shape of `_CLAIM` in the older check, whose docstring records the cost: *"A
 parity check that reads one of two spellings reports a clean class it never
-looked at."* Here a rephrasing cannot hide a copy — it can only remove one,
-which the presence check catches. It also settles the case of two figures
+looked at."* Here a rephrasing cannot hide a copy: the marker still names the
+figure, and `test_a_marker_sits_beside_the_value_it_names` requires the declared
+spelling to be what the marker follows, so a rewritten value reddens rather than
+disappearing. Removing the marker instead is what the presence check catches.
+Identity also settles the case of two figures
 sharing a spelling: §4.53 has two red counts that are both "seven", and an
 occurrence is satisfied by a marker for any figure spelled that way, with the
 marker saying which.
@@ -5452,7 +5455,7 @@ whenever a declaration gains or loses one, and the first version of this
 paragraph had already carried a count across the change that invalidated it —
 the same defect as §4.53's, committed inside the section fixing it.
 
-| Mutation | Guard that catches it on its own | Written by |
+| Mutation | Guard that catches it on its own | Prompted by |
 |---|---|---|
 | a superseded value reinstated in a governed file | `test_no_governed_file_states_a_superseded_value` | me |
 | a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | me |
@@ -5476,13 +5479,19 @@ the same defect as §4.53's, committed inside the section fixing it.
 | a copy's value rewritten in words beside its intact marker | `test_a_marker_sits_beside_the_value_it_names` | gate 4 |
 | a second, drifted copy of one figure beside its own marker, within one window of a correct copy | `test_a_marker_sits_beside_the_value_it_names` | me |
 | the engine's production default changed with every document left alone | `test_a_declared_code_figure_matches_the_code` | me |
+| a wrong value beside an intact marker with a correct one in the same paragraph | `test_a_marker_sits_beside_the_value_it_names` | gate 5 |
+| a marker shifted off its value to the far end of its paragraph | `test_a_marker_sits_beside_the_value_it_names` | gate 5 |
+| one key declared in two declarations | `test_no_key_is_declared_twice` | gate 5 |
 
-The right-hand column records where each mutation came from, so no tally of
-them is published here; the gates wrote the ones that mattered. Three rows were
-undetectable before gate 3 — the two live copies of the production budget and
-the check's own file sat outside every declared region — and four more were
-undetectable before gate 4, because the check read only whether a marker was
-present and never what value sat beside it.
+The right-hand column records which round prompted each mutation, so no tally
+of them is published here; the gates prompted the ones that mattered. It says
+prompted rather than written because a finding and the mutation answering it
+sometimes landed a round apart. Three rows were undetectable before gate 3 — the
+two live copies of the production budget and the check's own file sat outside
+every declared region — four more before gate 4, which found that the check read
+only whether a marker was present and never what value sat beside it, and two
+more before gate 5, which found that "beside" was a window wide enough to hold
+a wrong value and a right one at once.
 
 The middle column names the guard written for each mutation, not the whole red
 set: cases parametrized over a declaration redden or disappear with it, so
@@ -5490,37 +5499,23 @@ several of these mutations fail more than the named test. The red counts are
 deliberately not published for the reason given above — they move with every
 declaration edit.
 
-Four gates were needed. The first rejected this item for demonstrated
-vacuities, one mutation each: the repo-wide scan was a
-literal match over raw text, so an ordinary Markdown line wrap evaded it;
-deleting a declaration file or a copy region left the suite green, because the
-only floor was a total across all files that a second declaration had already
-lifted; and the check's own test file and §4.53's declaration header still
-carried the figure this section retracts, in a word form the scan was not
-looking for. §4.53's header is the only one that restated it as fact; §4.54's
-quotes the rejected draft's figures as the record of what was retracted, which
-is what `docs/measurements/` being exempt is for.
-The second rejected the repair: the scan was still case-sensitive, so
-capitalising a stale phrase's first word walked past it; `_REGISTERED` pinned
-floors rather than sizes, so a figure could still be added unregistered or
-deleted green; and this paragraph's own account of the `.git` requirement had
-carried a red count across the change that invalidated it. Every scan now runs
-over whitespace-collapsed, case-folded text — the region anchors excepted, and
-they fail loudly rather than silently — and `_REGISTERED` holds exact sizes.
+Five gates were needed, and the reports in `docs/cycles/` are the account of
+them; what belongs here is the pattern. Every finding was in the mechanism or in
+a sentence about it, and not one was in its code. The mechanism's holes were
+real — a literal scan a line wrap evaded, a registry of floors that let a
+deletion pass, a case-sensitive scan, a marker check that never read a value,
+then a window that read the wrong one — and each was closed with the mutation
+that found it, which is why the table's right-hand column is mostly gates.
 
-Every gate's findings were in the mechanism and its prose, never in its code.
-Not all in the figures either, and the distinction matters: each gate
-independently re-measured the duplication counts and the code constants, and
-every one of those held, but gate 2 re-measured a published mutation red count
-and it did not — this section had said five tests fail in a `.git`-less copy
-where seven do, because two of my own `superseded:` entries had been added in
-between. That is why no red count is published here now. No gate re-measured a
-wall-clock timing, and none was asked to: that is the class this section says
-below is declared rather than re-measured, and a reader pricing a green run
-should price it that way. The first version of this sentence claimed all three
-gates had re-measured everything, which gate 3 refuted from gate 1's own
-report — the fourth figure in this section to be published without a
-measurement behind it, and the reason the paragraph above is phrased as it is.
+The sentences were the harder half. Each gate re-measured the duplication counts
+and the code constants and found them right, but a published mutation red count
+did not hold — this section stated how many of its tests fail in a `.git`-less
+copy, and by the time it was read, two `superseded:` entries of my own had
+raised the real number. That is the whole failure in one line: a figure written
+from memory of a measurement, inside the section forbidding exactly that, four
+times over. No red count is published here now. No gate re-measured a wall-clock
+timing either, and none was asked to: those are declared, and a reader pricing a
+green run should price them that way.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so quoting a superseded value in that file's own docstring
@@ -5561,17 +5556,21 @@ declaration and the code it names, and between a declaration and every copy of
 it, in both directions: a declared value standing without its marker, and a
 marker standing without its declared value. Until gate 4 only the first of those
 two directions existed, so a copy whose number had drifted simply stopped
-matching the declared spelling and was never looked at; `12 s` beside an intact
-`M:image-head/production-default-s` was green. `test_a_marker_sits_beside_the_value_it_names`
-is the second direction, and it is what makes a marker mean something rather
-than decorate a number. A wrong measurement, consistently copied, still
+matching the declared spelling and was never looked at; a wrong value beside an
+intact marker was green. `test_a_marker_sits_beside_the_value_it_names` is the
+second direction: the text a marker follows, once whitespace and the comment
+syntax around it are stripped, must end with that figure's declared spelling.
+Adjacency rather than proximity, because the first version of it allowed a
+window, and gate 5 showed what a window buys — a wrong value beside the marker
+with a correct one in the same paragraph passed, and so did a marker shifted to
+the far end of the paragraph. A wrong measurement, consistently copied, still
 passes — that is the one thing no amount of agreement can catch.
 
 **Scope held deliberately narrow.** §4.53 is retrofitted as the worked example.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (33 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (34 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

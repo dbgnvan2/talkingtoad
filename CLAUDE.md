@@ -296,7 +296,9 @@ as an instruction nobody could follow.)
   So a copy in a document no declaration lists is unchecked — adding the region is part of
   adding the copy, not an optional extra. Where a figure is also a production threshold,
   `docs/thresholds.md` still owns the number; the declaration mirrors it and is what gets
-  compared against the code. Published test counts are exempt —
+  compared against the constant its `code:` pointer names — for the image-HEAD budget that
+  pointer reaches the engine's own default, so changing the default with the documents left
+  alone reddens. Published test counts are exempt —
   `tests/test_spec_test_counts_are_real.py` already re-collects those live, and two owners for
   one number is the defect this rule prevents. See `docs/functional-specification.md` §4.54.
 - **CI runs the pinned set on two interpreters** (`.github/workflows/tests.yml`): **3.11**, the `Dockerfile` pin — what ships — and **3.14**, what development runs. Both must pass. It installs `requirements.txt` and nothing else, so a dependency the code needs but does not declare fails there.

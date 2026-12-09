@@ -35,9 +35,11 @@ Why the check is built this way:
   That is the shape of `_CLAIM` in `test_spec_test_counts_are_real.py`, whose
   docstring records what it cost: *"A parity check that reads one of two
   spellings reports a clean class it never looked at."* Here a copy declares
-  which figure it is (``M:<key>``) and the test checks the value next to it, so
-  a rephrasing cannot hide a copy -- it can only remove one, which the presence
-  check below catches.
+  which figure it is (``M:<key>``), and
+  `test_a_marker_sits_beside_the_value_it_names` requires the declared spelling
+  to be what that marker follows. So a rephrasing cannot hide a copy -- it
+  reddens there. Removing the marker instead is what the presence check below
+  catches.
 
 * **The regions are bounded, and that is not a loophole.** The documents that
   describe an item in this repo are a known, small set: the spec section, the
@@ -79,6 +81,14 @@ DECL_DIR = ROOT / "docs" / "measurements"
 _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
+
+# What may stand between a value and the marker that keys it: whitespace, and
+# the comment and markup syntax the three file types wrap a marker in -- `<!--`
+# in Markdown, `#` and this repo's `#:` block in Python, the brackets and
+# backticks either uses, and the line wrap that can put a marker on the line
+# after its value. Not digits, not letters, not sentence punctuation: a marker
+# that follows any of those follows a different value than the one it names.
+_SEPARATORS = " \t\n`*_|()[]{}<>!#:-\u2014\u2013"
 
 #: Which declarations must exist, and the exact size of each. Pinned
 #: because coverage that can be deleted silently is not coverage: a QA gate
@@ -312,6 +322,26 @@ def test_a_copy_outside_the_canonical_section_carries_its_key():
     )
 
 
+def test_no_key_is_declared_twice():
+    """`M:<key>` is the whole identity, and the checks that resolve a key build
+    one map across every declaration. A key declared in two files would
+    therefore take whichever value loaded last, and both copies of it would
+    pass against that one -- a gate raised this while finding nothing else
+    wrong with the resolution. Keys are namespaced by item (`image-head/...`,
+    `one-home/...`) so a collision is unlikely; unlikely is not checked.
+    """
+    seen: dict[str, str] = {}
+    clashes = []
+    for where, key, _ in _figures():
+        if key in seen:
+            clashes.append(f"{key}: in {seen[key]} and {where}")
+        seen[key] = str(where)
+    assert not clashes, (
+        "a figure key is declared in more than one file, so a marker naming it "
+        "resolves to whichever declaration loaded last:\n  " + "\n  ".join(clashes)
+    )
+
+
 def test_a_marker_sits_beside_the_value_it_names():
     """The other direction, and the one that makes a marker mean anything.
 
@@ -326,15 +356,18 @@ def test_a_marker_sits_beside_the_value_it_names():
     that does. The figures are deliberately not quoted here: this file is now a
     declared copy region of both declarations, so the rule applies to it.
 
-    So this one starts from the marker: every marker in a declared copy region
-    must have its own figure's declared spelling within `_WINDOW` characters.
-    A changed value, a rephrased value and a deleted value all remove that
-    spelling and redden here.
+    So this one starts from the marker and reads backwards: the text
+    immediately before a marker, once trailing whitespace and inline markup are
+    stripped, must end with its figure's declared spelling. A changed value, a
+    rephrased value and a deleted value all remove that spelling from that
+    position and redden here.
 
-    Occurrences are consumed, one per marker. Two markers for the same figure
-    inside one window would otherwise both be satisfied by a single correct
-    copy, which is how a second, drifted copy of the same figure beside its own
-    marker would have gone unseen.
+    Adjacency rather than a window, because a window is proximity and what is
+    wanted is attribution. The first version of this check allowed `_WINDOW`
+    characters, and a gate showed what that buys: a wrong value beside the
+    marker with a correct one in the same paragraph passed, and so did a marker
+    moved to the far end of the paragraph. Nothing separates a marker from its
+    value in this repo but a space, so nothing needs to.
     """
     spellings = {key: str(body["spelling"]) for _, key, body in _figures()}
     problems = []
@@ -342,28 +375,23 @@ def test_a_marker_sits_beside_the_value_it_names():
         for copy in data.get("copies") or []:
             label = f"{copy['path']}"
             text = _region(copy, f"{path.name} copy {label}")
-            taken: set[tuple[str, int]] = set()
             for m in _MARKER.finditer(text):
                 key = m.group("key")
                 if key not in spellings:
                     continue  # test_every_marker_names_a_declared_figure owns this
-                spelling = spellings[key]
-                here = m.start()
-                free = [at for at in _occurrences(text, spelling)
-                        if abs(at - here) <= _WINDOW
-                        and (spelling, at) not in taken]
-                if not free:
-                    quote = _squash(text[max(0, here - 90): here + 25])
+                spelling = _squash(spellings[key]).casefold()
+                before = text[:m.start()].rstrip(_SEPARATORS).casefold()
+                if not before.endswith(spelling):
+                    quote = _squash(text[max(0, m.start() - 70): m.start()])
                     problems.append(
-                        f"{label}: M:{key} has no unclaimed {spelling!r} within "
-                        f"{_WINDOW} characters -- ...{quote}..."
+                        f"{label}: M:{key} does not follow {spellings[key]!r} "
+                        f"-- ...{quote}<marker>"
                     )
-                    continue
-                taken.add((spelling, min(free, key=lambda at: abs(at - here))))
     assert not problems, (
-        "a marker names a figure whose declared value is not beside it, so the "
-        "copy and the declaration disagree or the copy has been rephrased past "
-        "the check:\n  " + "\n  ".join(problems)
+        "a marker names a figure whose declared value is not the value it "
+        "follows, so the copy and the declaration disagree, or the copy has "
+        "been rephrased, or the marker has drifted away from what it keys:\n  "
+        + "\n  ".join(problems)
         + "\nEither correct the copy, or re-measure and update the declaration "
           "(and register the old spelling as superseded)."
     )
