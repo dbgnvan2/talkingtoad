@@ -289,8 +289,10 @@ as an instruction nobody could follow.)
   `docs/measurements/<item>-<slug>.yml` and stated once in its canonical section of
   `docs/functional-specification.md`. Every other place that states it must be listed as a
   `copies:` region in the declaration and carry the key `M:<key>` next to the value.
-  `tests/test_measured_figures_have_one_home.py` enforces the marker **inside those declared
-  regions only**; repo-wide it enforces only that no governed file states a *superseded* value.
+  `tests/test_measured_figures_have_one_home.py` checks declared regions in both directions —
+  a declared value with no marker beside it, and a marker with no declared value beside it, so
+  a copy that drifts or is rephrased reddens — but **inside those declared regions only**;
+  repo-wide it enforces only that no governed file states a *superseded* value.
   So a copy in a document no declaration lists is unchecked — adding the region is part of
   adding the copy, not an optional extra. Where a figure is also a production threshold,
   `docs/thresholds.md` still owns the number; the declaration mirrors it and is what gets

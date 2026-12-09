@@ -13,19 +13,20 @@ of them found a defect in its code: one copy carried a runtime figure from an
 earlier draft's budget into a claim about the production one, and several copies
 carried a test count that belonged to a superseded draft.
 
-No figure and no stale spelling is quoted anywhere in this file, and that is a
-rule held by hand, not by a test. Half of it is enforced: this file is tracked,
-and the repo-wide scan below reads every tracked `.md`, `.py`, `.yml` and
-`.yaml` outside the
-declared exemptions, so a *superseded* spelling written into this docstring
-reddens the suite -- a mutation run found exactly that, the control going red
-until a stale timing came out of the text. The other half is not enforced at
-all: no declaration names this file as a copy region, so a figure's *current*
-spelling can sit here unmarked and unread, and two did until a QA gate found
-them. Hence the rule is stated as "no figures", which is checkable by reading,
-rather than "no stale figures", which was true and useless. Where a stale value
-does have to be written down -- the declaration's `superseded:` list, a QA gate
-report -- the path is exempt and says why.
+No figure and no stale spelling is quoted anywhere in this file, and both
+halves of that are now enforced. A *superseded* spelling written into this
+docstring reddens the suite, because the file is tracked and the repo-wide scan
+below reads every tracked `.md`, `.py`, `.yml` and `.yaml` outside the declared
+exemptions -- a mutation run found exactly that, the control going red until a
+stale timing came out of the text. A figure's *current* spelling written here
+reddens it too, because both declarations now name this file as a copy region,
+so an unmarked copy of a declared figure in it fails
+`test_a_copy_outside_the_canonical_section_carries_its_key`. That second half
+was unenforced for three gates, and two figures sat here unmarked across two of
+them; documenting the gap was the first answer and declaring the region was the
+right one. Where a stale value does have to be written down -- the
+declaration's `superseded:` list, a QA gate report -- the path is exempt and
+says why.
 
 Why the check is built this way:
 
@@ -44,7 +45,8 @@ Why the check is built this way:
   specification for a bare timing would report the figure belonging to some
   other item's timeout. So the marker checks run inside declared regions, and
   the one check that *does* run repo-wide is the superseded-value scan, whose
-  strings are specific enough to mean only one thing.
+  strings have to mean only one thing -- a property no test establishes, see
+  `test_a_declared_spelling_is_long_enough_to_be_worth_scanning_for`.
 
 * **Timings are not re-measured.** Wall-clock figures are declared, not
   asserted: re-measuring one means asserting on the clock, which is the flake
@@ -307,6 +309,63 @@ def test_a_copy_outside_the_canonical_section_carries_its_key():
         + "\n  ".join(problems)
         + "\nEither carry the key next to it, or point at the canonical "
           "section instead of restating the number."
+    )
+
+
+def test_a_marker_sits_beside_the_value_it_names():
+    """The other direction, and the one that makes a marker mean anything.
+
+    The check above starts from a declared spelling and asks for a marker. On
+    its own that catches an *unmarked* copy and nothing else, because a copy
+    whose number has drifted no longer matches the spelling and so is never
+    looked at. A QA gate measured the hole three ways on the shipped
+    version: the production image-HEAD budget beside its marker in the spec
+    given a different number, the same done to its `docs/thresholds.md` row,
+    and the same value rewritten in words -- all three green. §4.54 claimed the
+    check "guards agreement between copies"; it did not, and this is the check
+    that does. The figures are deliberately not quoted here: this file is now a
+    declared copy region of both declarations, so the rule applies to it.
+
+    So this one starts from the marker: every marker in a declared copy region
+    must have its own figure's declared spelling within `_WINDOW` characters.
+    A changed value, a rephrased value and a deleted value all remove that
+    spelling and redden here.
+
+    Occurrences are consumed, one per marker. Two markers for the same figure
+    inside one window would otherwise both be satisfied by a single correct
+    copy, which is how a second, drifted copy of the same figure beside its own
+    marker would have gone unseen.
+    """
+    spellings = {key: str(body["spelling"]) for _, key, body in _figures()}
+    problems = []
+    for path, data in _declarations():
+        for copy in data.get("copies") or []:
+            label = f"{copy['path']}"
+            text = _region(copy, f"{path.name} copy {label}")
+            taken: set[tuple[str, int]] = set()
+            for m in _MARKER.finditer(text):
+                key = m.group("key")
+                if key not in spellings:
+                    continue  # test_every_marker_names_a_declared_figure owns this
+                spelling = spellings[key]
+                here = m.start()
+                free = [at for at in _occurrences(text, spelling)
+                        if abs(at - here) <= _WINDOW
+                        and (spelling, at) not in taken]
+                if not free:
+                    quote = _squash(text[max(0, here - 90): here + 25])
+                    problems.append(
+                        f"{label}: M:{key} has no unclaimed {spelling!r} within "
+                        f"{_WINDOW} characters -- ...{quote}..."
+                    )
+                    continue
+                taken.add((spelling, min(free, key=lambda at: abs(at - here))))
+    assert not problems, (
+        "a marker names a figure whose declared value is not beside it, so the "
+        "copy and the declaration disagree or the copy has been rephrased past "
+        "the check:\n  " + "\n  ".join(problems)
+        + "\nEither correct the copy, or re-measure and update the declaration "
+          "(and register the old spelling as superseded)."
     )
 
 

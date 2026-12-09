@@ -5369,9 +5369,13 @@ a surface count hides.) Nothing read any of them,
 so a copy that disagreed with its siblings was found only by a human reading all
 four side by side. The method is in
 `docs/measurements/4.54-measured-figures-one-home.yml`, which also records that
-the first draft of this paragraph had the figure count, the of-which count and
-the surface count all wrong, published no occurrence count at all, and got only
-the 33 right. It was written from memory of the counting rather than from a
+the first draft of this paragraph had the figure count and the of-which count
+wrong, published no occurrence count at all, got the 33 right, and was half
+right on the surfaces: it gave them as a range rather than a number, and the
+lower end of that range was right while the upper counted the exempt
+`docs/pending/` proposal as a surface. The draft's own wording is quoted in the
+declaration, which is exempt; reprinting it here reddens the suite, as it did
+when this sentence first tried to. It was written from memory of the counting rather than from a
 re-run of it, which is the same failure one paragraph up, committed by the
 section describing it.
 
@@ -5424,8 +5428,12 @@ marker saying which.
 describe an item here are a known, small set, so the marker checks run inside
 declared regions; scanning a 6,000-line specification for a bare `10 s` would
 report a figure belonging to some other item's timeout. The one check that runs
-repo-wide is the superseded-value scan, whose strings are specific enough to
-mean one thing, and which is how an *unmarked* stale copy is caught.
+repo-wide is the superseded-value scan, which is how an *unmarked* stale copy
+is caught. Its strings have to mean one thing, and nothing establishes that they
+do: the test over them is a length floor, named for what it is, and breadth is
+caught instead by the scan going red on a file nobody meant the first time a
+spelling is declared. Two spellings were narrowed or dropped exactly that way,
+and the declaration records both.
 
 **Exemptions, each a record rather than a claim.** `docs/cycles/` holds external
 gate reports quoted verbatim; `docs/pending/` holds proposals that the fold
@@ -5444,39 +5452,46 @@ whenever a declaration gains or loses one, and the first version of this
 paragraph had already carried a count across the change that invalidated it —
 the same defect as §4.53's, committed inside the section fixing it.
 
-| Mutation | Guard that catches it on its own |
-|---|---|
-| a superseded value reinstated in a governed file | `test_no_governed_file_states_a_superseded_value` |
-| a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` |
-| the code constant changed under its declaration | `test_a_declared_code_figure_matches_the_code` |
-| a figure stated nowhere in its canonical section | `test_a_declared_figure_appears_in_its_canonical_section` |
-| a region anchor broken | 13 of this file's tests, the anchor assertion first |
-| the declaration emptied | `test_the_declaration_parses` |
-| a superseded value wrapped across a line | `test_no_governed_file_states_a_superseded_value` |
-| a declaration file deleted | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
-| a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` |
-| the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` |
-| a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` |
-| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case |
-| a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` |
-| the key removed from the `docs/thresholds.md` row | `test_a_copy_outside_the_canonical_section_carries_its_key` |
-| the key removed from the §4.37 copy | `test_a_copy_outside_the_canonical_section_carries_its_key` |
-| a figure quoted in the check's own file | `test_a_copy_outside_the_canonical_section_carries_its_key` |
-| a declaration registered at zero figures | `test_every_declaration_is_registered_at_its_size` |
+| Mutation | Guard that catches it on its own | Written by |
+|---|---|---|
+| a superseded value reinstated in a governed file | `test_no_governed_file_states_a_superseded_value` | me |
+| a marker removed from a copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | me |
+| the code constant changed under its declaration | `test_a_declared_code_figure_matches_the_code` | me |
+| a figure stated nowhere in its canonical section | `test_a_declared_figure_appears_in_its_canonical_section` | me |
+| a region anchor broken | 13 of this file's tests, the anchor assertion first | me |
+| the declaration emptied | `test_the_declaration_parses` | me |
+| a superseded value wrapped across a line | `test_no_governed_file_states_a_superseded_value` | gate 1 |
+| a declaration file deleted | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` | gate 1 |
+| a copy region removed from a declaration | `test_every_declaration_is_registered_at_its_size` | gate 1 |
+| the retracted duplication figure written back in word form | `test_no_governed_file_states_a_superseded_value` | gate 1 |
+| a stale phrase written back with its first letter capitalised | `test_no_governed_file_states_a_superseded_value` | gate 2 |
+| a figure added to a declaration without registering it | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses`, and the figure's own canonical-section case | gate 2 |
+| a figure deleted from a declaration | `test_every_declaration_is_registered_at_its_size`, `test_the_declaration_parses` | gate 2 |
+| the key removed from the `docs/thresholds.md` row | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
+| the key removed from the §4.37 copy | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
+| a figure quoted in the check's own file | `test_a_copy_outside_the_canonical_section_carries_its_key` | gate 3 |
+| a declaration registered at zero figures | `test_every_declaration_is_registered_at_its_size` | gate 3 |
+| the §4.37 copy's value changed beside its intact marker | `test_a_marker_sits_beside_the_value_it_names` | gate 4 |
+| the `docs/thresholds.md` row's value changed beside its intact marker | `test_a_marker_sits_beside_the_value_it_names` | gate 4 |
+| a copy's value rewritten in words beside its intact marker | `test_a_marker_sits_beside_the_value_it_names` | gate 4 |
+| a second, drifted copy of one figure beside its own marker, within one window of a correct copy | `test_a_marker_sits_beside_the_value_it_names` | me |
+| the engine's production default changed with every document left alone | `test_a_declared_code_figure_matches_the_code` | me |
 
-The last four came out of gate 3, and the first three of them are the ones that
-matter most: before it, the two live copies of the production budget and the
-check's own file were outside every declared region, so none of those three
-mutations was detectable at all. They are now.
+The right-hand column records where each mutation came from, so no tally of
+them is published here; the gates wrote the ones that mattered. Three rows were
+undetectable before gate 3 — the two live copies of the production budget and
+the check's own file sat outside every declared region — and four more were
+undetectable before gate 4, because the check read only whether a marker was
+present and never what value sat beside it.
 
-The column names the guard written for each mutation, not the whole red set:
-cases parametrized over a declaration redden or disappear with it, so several of
-these mutations fail more than the named test. The red counts are deliberately
-not published for the reason given above — they move with every declaration
-edit.
+The middle column names the guard written for each mutation, not the whole red
+set: cases parametrized over a declaration redden or disappear with it, so
+several of these mutations fail more than the named test. The red counts are
+deliberately not published for the reason given above — they move with every
+declaration edit.
 
-The last seven are the gate's, not mine, and two gates were needed. The first
-rejected this item for three demonstrated vacuities: the repo-wide scan was a
+Four gates were needed. The first rejected this item for demonstrated
+vacuities, one mutation each: the repo-wide scan was a
 literal match over raw text, so an ordinary Markdown line wrap evaded it;
 deleting a declaration file or a copy region left the suite green, because the
 only floor was a total across all files that a second declaration had already
@@ -5493,9 +5508,13 @@ carried a red count across the change that invalidated it. Every scan now runs
 over whitespace-collapsed, case-folded text — the region anchors excepted, and
 they fail loudly rather than silently — and `_REGISTERED` holds exact sizes.
 
-Both gates' findings were in the mechanism and its prose, not in the figures:
-each gate independently re-measured the duplication counts, the code constants
-and the mutation red counts, and every one of those held. No gate re-measured a
+Every gate's findings were in the mechanism and its prose, never in its code.
+Not all in the figures either, and the distinction matters: each gate
+independently re-measured the duplication counts and the code constants, and
+every one of those held, but gate 2 re-measured a published mutation red count
+and it did not — this section had said five tests fail in a `.git`-less copy
+where seven do, because two of my own `superseded:` entries had been added in
+between. That is why no red count is published here now. No gate re-measured a
 wall-clock timing, and none was asked to: that is the class this section says
 below is declared rather than re-measured, and a reader pricing a green run
 should price it that way. The first version of this sentence claimed all three
@@ -5537,15 +5556,22 @@ file a copy region of both declarations is the fix, and it is what is in place.
 It quotes no figure today, and that is now a test rather than a resolution.
 
 Whether a figure is *true*: wall-clock figures and mutation red counts are
-declared, not re-measured. The check guards agreement between copies and
-agreement between a declaration and the code it names. A wrong measurement,
-consistently copied, passes.
+declared, not re-measured. What the check guards is agreement — between a
+declaration and the code it names, and between a declaration and every copy of
+it, in both directions: a declared value standing without its marker, and a
+marker standing without its declared value. Until gate 4 only the first of those
+two directions existed, so a copy whose number had drifted simply stopped
+matching the declared spelling and was never looked at; `12 s` beside an intact
+`M:image-head/production-default-s` was green. `test_a_marker_sits_beside_the_value_it_names`
+is the second direction, and it is what makes a marker mean something rather
+than decorate a number. A wrong measurement, consistently copied, still
+passes — that is the one thing no amount of agreement can catch.
 
 **Scope held deliberately narrow.** §4.53 is retrofitted as the worked example.
 The specification's older sections come under the rule when they are next
 edited; `TODO.md` records that rather than claiming the class closed.
 
-**Tests.** `tests/test_measured_figures_have_one_home.py` (32 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
+**Tests.** `tests/test_measured_figures_have_one_home.py` (33 tests). Three of its checks are parametrized — one case per declared figure, one per figure carrying superseded spellings (every stale spelling that figure has is checked in the one case, not one case each), one per figure that mirrors a code constant — so declaring a further item's figures adds cases to this file rather than needing new ones written.
 
 ## 5. Fix capabilities
 

@@ -63,8 +63,8 @@ figures:
     # Two spellings were tried here and narrowed or dropped. "five documents"
     # matches an unrelated sentence in docs/review/OLD/. Bare "five surfaces"
     # matches TODO.md's P5.2 line "Five surfaces, not two" once the scan folds
-    # case, which it must. Both are the over-broad spelling the specificity
-    # rule is meant to keep out of this list, and narrowing is the price of
+    # case, which it must. Both are the over-broad spelling that belongs
+    # nowhere in this list, and narrowing is the price of
     # case folding.
     #
     # The gap this leaves, stated rather than papered over: a bare "five
