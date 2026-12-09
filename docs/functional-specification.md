@@ -5490,9 +5490,10 @@ the same defect as §4.53's, committed inside the section fixing it.
 The right-hand column records which round prompted each mutation, and is the
 only place that is counted: the tally this paragraph used to carry disagreed
 with the column in three of its four numbers, which is the item's own subject
-turned on the item. What the column shows is that gates 3 through 7 each found
-the check narrower than this section claimed, and that the rows added in those
-rounds are what closed the gap. The middle column names the guard written for each
+turned on the item. What the column shows is that successive review rounds each
+found the check narrower than this section claimed, and that the rows marked to
+them are what closed the gap — the latest of them by widening a row rather than
+adding one. The middle column names the guard written for each
 mutation, not the whole red set — cases parametrized over a declaration redden
 with it, so several of these fail more than the named test, and those counts are
 not published because they move with every declaration edit.
@@ -5512,8 +5513,10 @@ was involved in any of them. Most rows of the table carry a gate because most of
 found by one; a finding and the mutation answering it sometimes landed a round
 apart, which is why the column says prompted.
 
-The sentences were the harder half. Each gate re-measured the duplication counts
-and the code constants and found them right, but a published mutation red count
+The sentences were the harder half. The rounds that re-measured the duplication
+counts and the code constants found them right — not every round re-measured
+them, and the claim that all of them had was itself one of the findings — but a
+published mutation red count
 did not hold — this section stated how many of its tests fail in a `.git`-less
 copy, and by the time it was read, two `superseded:` entries of my own had
 raised the real number. That is the whole failure in one line: a figure written

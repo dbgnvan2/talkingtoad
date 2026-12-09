@@ -87,11 +87,15 @@ def _is_dash(ch: str) -> bool:
     """Any dash, not a list of the ones that came to mind.
 
     Two rounds were spent on this. The first version read the ASCII hyphen
-    alone, and a gate walked an en dash through it; the second read three
+    alone, and a gate walked an en dash through it; the second listed three
     characters, and the next gate walked U+2011 NON-BREAKING HYPHEN, U+2012
-    FIGURE DASH and four others through that. `Pd` is the Unicode category for
-    dash punctuation and covers all of them; U+2212 MINUS SIGN is `Sm` and is
-    named separately, being the one a document is likeliest to paste in.
+    FIGURE DASH and several more through that. The answer is a category, not a
+    longer list: `Pd` is Unicode's dash punctuation, and U+2212 MINUS SIGN is
+    named beside it because it is `Sm` and is the one a document is likeliest to
+    paste in. The superscript, subscript and modifier minus signs (U+207B,
+    U+208B, U+02D7) and the hyphen bullet (U+2043) are outside both and are not
+    read as dashes; a gate confirmed they pass, and nothing in this repo writes
+    a compound number with one.
     """
     return unicodedata.category(ch) == "Pd" or ch == "\u2212"
 
@@ -106,8 +110,9 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     A dash joins a word-initial spelling to what precedes it -- making the
     spelling a suffix, not a match -- when it is written closed, as a compound
     is: dashes directly against the spelling, and an alphanumeric directly
-    against the dashes. Any number of dashes of any kind, so `twenty-three`,
-    `twenty\u2013three`, `twenty--three` and `3-three` are all suffixes.
+    against the dashes. Any number of them, of any kind `_is_dash` reads, so
+    `twenty-three`, `twenty–three`, `twenty--three` and `3-three` are all
+    suffixes.
 
     Spacing is what separates that from a clause dash, and it has to be,
     because a stricter rule fires on correct prose: the version that accepted
@@ -115,11 +120,13 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     `tests/test_image_head_pass_keeps_its_partials.py`, whose sentence ends a
     clause with `--` and then states a declared figure; the dash joins nothing
     there, and quoting that sentence here would itself need a marker.
-    The trade is deliberate and leaves two gaps. A spaced compound
-    (`twenty - three`) reads as a clause dash and passes; nobody writes a
-    number that way, and a gate that tried it had to construct it. A closed
-    clause dash (`reddens\u2014three`) reads as a compound and reddens; that is the
-    one false red, it fails loudly, and a space clears it.
+    The trade is deliberate, and what it leaves is this. "Closed" means an
+    alphanumeric directly against the dashes, so a dash whose left neighbour is
+    punctuation or a combining mark (`twenty(—three`) is not read as joining,
+    and neither is a spaced compound (`twenty - three`); nobody writes a number
+    either way, and the gate that tried them had to construct them. In the other
+    direction a closed clause dash (`reddens—three`) reads as a compound and
+    reddens: that is the false red, it fails loudly, and a space clears it.
 
     A dash before a *digit*-initial spelling is left alone throughout, because
     that is how an interval is written and the interval's own figure is what its
@@ -148,7 +155,21 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
 # backticks either uses, and the line wrap that can put a marker on the line
 # after its value. Not digits, not letters, not sentence punctuation: a marker
 # that follows any of those follows a different value than the one it names.
-_SEPARATORS = " \t\n`*_|()[]{}<>!#:-\u2014\u2013"
+_SEPARATORS = " \t\n`*_|()[]{}<>!#:"
+
+
+def _strip_separators(text: str) -> str:
+    """Drop the whitespace and markup between a value and its marker.
+
+    Dashes come from `_is_dash` rather than from `_SEPARATORS`, so the two
+    places this file reasons about a dash read the same set. The earlier
+    version listed three dash characters here while `_is_dash` read a Unicode
+    category, which is two definitions of one thing -- the shape of defect
+    this whole item is about.
+    """
+    while text and (text[-1] in _SEPARATORS or _is_dash(text[-1])):
+        text = text[:-1]
+    return text
 
 #: Which declarations must exist, and the exact size of each. Pinned
 #: because coverage that can be deleted silently is not coverage: a QA gate
@@ -465,15 +486,17 @@ def test_a_marker_sits_beside_the_value_it_names():
     moved to the far end of the paragraph. What separates a marker from its
     value here is whitespace and the comment or markup syntax the marker itself
     is written in -- `<!--` in Markdown, `[` or `#: [` in Python -- and
-    `_SEPARATORS` is exactly that set.
+    `_strip_separators` is exactly that set, dashes included.
 
     The match needs a left boundary as well as a right one. A declared `5 s` is
     a suffix of `15 s`, and a declared `three` is a suffix of `twenty-three`,
     so without one a copy stating a figure ten times its declared size reads as
     correct. A gate found both forms in this check's first version. The
-    character before the spelling must not be alphanumeric, and must not be a
-    hyphen where the spelling begins with a letter, since that is how the number
-    words ending in another number word are written. (The examples here are
+    character before the spelling must not be alphanumeric, and where the
+    spelling begins with a letter it must not be a dash written closed against
+    the previous word, since that is how the number words ending in another
+    number word are written. `_bounded_left` owns that rule and states what it
+    does and does not read as closed. (The examples here are
     invented: this file is a declared copy region, so quoting a real figure to
     illustrate the bug reddens the suite -- which is how the first draft of this
     paragraph was caught.)
@@ -489,7 +512,7 @@ def test_a_marker_sits_beside_the_value_it_names():
                 if key not in spellings:
                     continue  # test_every_marker_names_a_declared_figure owns this
                 spelling = _squash(spellings[key]).casefold()
-                before = text[:m.start()].rstrip(_SEPARATORS).casefold()
+                before = _strip_separators(text[: m.start()]).casefold()
                 if not before.endswith(spelling) or not _bounded_left(
                     before[: len(before) - len(spelling)], spelling
                 ):
