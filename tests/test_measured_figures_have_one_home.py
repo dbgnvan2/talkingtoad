@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import unicodedata
 import subprocess
 from pathlib import Path
 
@@ -82,7 +83,17 @@ _WINDOW = 300
 
 _MARKER = re.compile(r"M:(?P<key>[a-z0-9][a-z0-9/_-]*)")
 
-_DASHES = "-\u2013\u2014"
+def _is_dash(ch: str) -> bool:
+    """Any dash, not a list of the ones that came to mind.
+
+    Two rounds were spent on this. The first version read the ASCII hyphen
+    alone, and a gate walked an en dash through it; the second read three
+    characters, and the next gate walked U+2011 NON-BREAKING HYPHEN, U+2012
+    FIGURE DASH and four others through that. `Pd` is the Unicode category for
+    dash punctuation and covers all of them; U+2212 MINUS SIGN is `Sm` and is
+    named separately, being the one a document is likeliest to paste in.
+    """
+    return unicodedata.category(ch) == "Pd" or ch == "\u2212"
 
 
 def _bounded_left(prefix: str, spelling: str) -> bool:
@@ -92,31 +103,42 @@ def _bounded_left(prefix: str, spelling: str) -> bool:
     inside `twenty-three`, so a copy stating a multiple of the declared figure
     passes as correct.
 
-    A dash between two words joins them, so a word-initial spelling preceded by
-    one is a suffix, not a match. The first version of this helper read only the
-    ASCII hyphen, and a gate got `twenty\u2013three` and `twenty - three` past it on
-    the en dash and on spacing. Any of the three dashes counts, spaced or not,
-    when a letter stands before it.
+    A dash joins a word-initial spelling to what precedes it -- making the
+    spelling a suffix, not a match -- when it is written closed, as a compound
+    is: dashes directly against the spelling, and an alphanumeric directly
+    against the dashes. Any number of dashes of any kind, so `twenty-three`,
+    `twenty\u2013three`, `twenty--three` and `3-three` are all suffixes.
 
-    A dash with a digit before it is a range or an interval, not a compound
-    word, so `10\u201330 s` keeps its own declared spelling. The cost of the rule is
-    one false red: a clause-ending dash immediately before a number word --
-    "and it reddens -- three [M:...]", were `three` a declared spelling --
-    reads as a compound. That fails loudly and a rewording clears it, which is
-    the right way round for a check whose job is to notice drift. (The example
-    is invented for the same reason as the ones above: a real spelling written
-    here would need a marker, this file being a declared copy region.)
+    Spacing is what separates that from a clause dash, and it has to be,
+    because a stricter rule fires on correct prose: the version that accepted
+    any dash with a letter somewhere before it reddened a live copy in
+    `tests/test_image_head_pass_keeps_its_partials.py`, whose sentence ends a
+    clause with `--` and then states a declared figure; the dash joins nothing
+    there, and quoting that sentence here would itself need a marker.
+    The trade is deliberate and leaves two gaps. A spaced compound
+    (`twenty - three`) reads as a clause dash and passes; nobody writes a
+    number that way, and a gate that tried it had to construct it. A closed
+    clause dash (`reddens\u2014three`) reads as a compound and reddens; that is the
+    one false red, it fails loudly, and a space clears it.
+
+    A dash before a *digit*-initial spelling is left alone throughout, because
+    that is how an interval is written and the interval's own figure is what its
+    marker keys.
+
+    (The examples are invented for the same reason as the ones above: a real
+    spelling written here would need a marker, this file being a declared copy
+    region.)
     """
     if not prefix:
         return True
     if prefix[-1].isalnum():
         return False
-    if spelling[:1].isalpha():
-        stem = prefix.rstrip()
-        if stem and stem[-1] in _DASHES:
-            root = stem[:-1].rstrip()
-            if root and root[-1].isalpha():
-                return False
+    if spelling[:1].isalpha() and _is_dash(prefix[-1]):
+        stem = prefix
+        while stem and _is_dash(stem[-1]):
+            stem = stem[:-1]
+        if stem and stem[-1].isalnum():
+            return False
     return True
 
 

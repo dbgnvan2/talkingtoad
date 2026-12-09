@@ -5485,7 +5485,7 @@ the same defect as §4.53's, committed inside the section fixing it.
 | one key declared twice inside one declaration, which `yaml.safe_load` hides | `test_no_key_is_declared_twice` | gate 6 |
 | a copy's value given a leading digit, so the declared spelling is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
 | a copy's number word prefixed, so the declared word is its suffix | `test_a_marker_sits_beside_the_value_it_names` | gate 6 |
-| the same prefix written with an en dash, em dash or spaced hyphen | `test_a_marker_sits_beside_the_value_it_names` | gate 7 |
+| the same prefix written with any dash character, doubled, or non-breaking | `test_a_marker_sits_beside_the_value_it_names` | gates 7, 8 |
 
 The right-hand column records which round prompted each mutation, and is the
 only place that is counted: the tally this paragraph used to carry disagreed
@@ -5497,15 +5497,17 @@ mutation, not the whole red set — cases parametrized over a declaration redden
 with it, so several of these fail more than the named test, and those counts are
 not published because they move with every declaration edit.
 
-Six gates were needed, and the reports in `docs/cycles/` are the account of
-them; what belongs here is the pattern. The findings came in two kinds, and both
+The reports in `docs/cycles/` are the account of the review rounds, and are
+where they are counted if anyone needs to; what belongs here is the pattern. The findings came in two kinds, and both
 were real. Holes in the mechanism, each closed by changing the code: a literal
 scan a line wrap evaded, a registry of floors that let a deletion pass, a
 case-sensitive scan, a marker check that never read a value, then a window that
 read the wrong one, then a match with no left boundary, so a copy stating a
 multiple of its declared figure read as correct, then a duplicate-key guard
-blind to a duplicate inside one file, then that same boundary closed for the
-ASCII hyphen only, so an en dash walked through it. Nothing the crawler ships
+blind to a duplicate inside one file, then that boundary closed for three dash
+characters where Unicode has a category of them. A dash is read as joining two
+words only when it is written closed, as a compound is; spaced, it is a clause
+dash, and the stricter rule reddened a correct copy. Nothing the crawler ships
 was involved in any of them. Most rows of the table carry a gate because most of these were
 found by one; a finding and the mutation answering it sometimes landed a round
 apart, which is why the column says prompted.
@@ -5522,7 +5524,8 @@ green run should price them that way.
 
 The control run is green, and it was not at first: the check governs the file
 that implements it, so a figure quoted in that file's own docstring reddens the
-unmutated probe. It happened three times, once per boundary the check gained.
+unmutated probe. That has happened each time the check was widened and the
+docstring explaining the widening reached for a real figure to illustrate it.
 
 **What this does not cover,** so a green run is not read for more than it says.
 Three things, and it is silent on all of them.
