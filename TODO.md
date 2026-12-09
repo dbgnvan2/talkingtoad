@@ -1210,3 +1210,15 @@ regression of a decision rather than an improvement.
 | `save_pages` inserts positionally over 40 columns | **CONFIRMED latent only, and already guarded.** Alignment is correct today on fresh and ALTER-migrated databases (40 placeholders, 40 physical columns, 40-wide tuple). Mutation-tested: shifting `_page_to_row` by one turns 37 cases in `tests/test_store_roundtrip_contract.py` red, because that test enumerates the model's fields by reflection. Naming the columns is hygiene — the module already states the rule for the ledger at `:2066-2067` — not a dashboard defect. |
 | Eight `crawl_jobs` columns written and never read | **ALREADY FIXED** by `fd1c580` (N1/N2, §4.23). All eight round-trip; a reflective sweep of `update_job`'s 32-name allowlist against `_row_to_job` finds no remaining drop. The progress bar works end to end — store, `crawl.py:1499-1501`, and `Progress.jsx:74-85`. |
 | Duplicate trailing-slash rows double-weight the health score | **ALREADY FIXED.** Migration `2be7583` with `tests/test_migrate_duplicate_origin_rows.py`; `docs/functional-specification.md:1298-1307` records it. Measured: 0 duplicate job/url groups across 16,752 page rows in 167 pre-ND3 jobs. One correction to the lead: it concerned the bare origin (`https://site.ca` vs `/`), not arbitrary `/page` vs `/page/`. Residual: the schema still lacks `UNIQUE(job_id, url)` and `page_norm_urls` lacks `DISTINCT`, so nothing structurally prevents recurrence — logged in TODO.md. Separately, the `issues` table still holds both spellings for 61 jobs / 718 page-groups, but scoring `RTRIM`s them and only 2 groups share a code under both spellings, so the score is unaffected. |
+
+## Latent, from the §4.54 gate loop (2026-12-09)
+
+Two findings a QA gate raised against `tests/test_measured_figures_have_one_home.py`
+and classed as tightening-only: both would make `_bounded_left` stricter, neither
+can let a wrong value through, so neither was fixed inside the gate loop. Recorded
+here rather than left in a gate report nobody re-reads.
+
+| Item | Finding |
+|---|---|
+| The decimal-point condition is one-sided | `_bounded_left` rejects a declared figure preceded by a digit-and-point (`0.` before `2 fs`). It does not look at what follows the match, so a declared `2 fs` inside `2 fs.5` would still pass if any document wrote that. Nothing does, and the right-hand `\b` in `_occurrences` already blocks the alphanumeric case. Changing it would only tighten. |
+| `stem and stem[-1].isdigit()` is unpinned on the `stem` half | Mutating `if stem and stem[-1].isdigit():` to `if stem:` leaves all 201 cases green, as does `.isdigit()` → `.isalnum()` on that half. Both mutations only tighten the rule, so they are a false-red risk rather than a hole; removing the `stem and` guard entirely would `IndexError` on a prefix of exactly `.`. A case for each would pin the intent. |
